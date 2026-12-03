@@ -30,7 +30,7 @@ class Config:
     iso_to: float = 4.0                            # big blind's raise over a limp
     preflop_raises: int = 3                        # sized raises before only all-in remains (open, 3-bet, 4-bet)
     limp: bool = True                              # may the small blind just call first in
-    postflop: tuple = (Sizes((.33, .75, 1.25)), Sizes((.33, .75, 1.25)), Sizes((.5, 1.0)))
+    postflop: tuple = (Sizes((.33, .75, 1.25)), Sizes((.33, .75, 1.25)), Sizes((.33, .75, 1.25)))
 
 
 class Node:

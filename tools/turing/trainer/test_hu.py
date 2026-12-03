@@ -23,7 +23,7 @@ import solve  # noqa: E402
 from poker import NH, Deck, Showdown, hand_values, texture_class  # noqa: E402
 from hu_export import compile_game, default_config, write  # noqa: E402
 
-NB, NTEX = 10, 4      # NB: --nb (10 for cuda/cuda2, 24 for cuda3)
+NB, NTEX = 32, 4      # NB: --nb (32, the kernel in cuda/; the first blueprints had 10)
 DEV = torch.device('cuda')
 
 
@@ -31,9 +31,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stack', type=float, default=20)
     ap.add_argument('--boards', type=int, default=24)
-    ap.add_argument('--pcfr', default=os.path.join(HERE, 'cuda', 'pcfr_hu3'))
-    ap.add_argument('--buckets', default=os.path.join(HERE, 'cuda', 'data', 'buckets2.bin'))
-    ap.add_argument('--nb', type=int, default=24)
+    ap.add_argument('--pcfr', default=os.path.join(HERE, 'cuda', 'pcfr_hu4'))
+    ap.add_argument('--buckets', default=os.path.join(HERE, 'cuda', 'data', 'buckets4.bin'))
+    ap.add_argument('--nb', type=int, default=32)
     a = ap.parse_args()
     global NB
     NB = solve.NB = a.nb

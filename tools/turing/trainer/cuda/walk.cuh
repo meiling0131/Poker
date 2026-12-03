@@ -60,7 +60,8 @@ struct WalkSM {
   float Tot[3][2][NB];               // street-start reach by bucket
   float F[3][2][NB + 1];             // multiplier from this street's start to the next street's start
   float lm[MAXD][2][NB + 1];         // per level: reach multiplier since the street start
-  float lsig[MAXD][NB][NSL];
+  int lrow[MAXD];                    // per level: where its node's strategy starts in P.sig (read through the
+                                     // read-only cache, not kept here: that leaves room for 32 buckets at 2 blocks/SM)
   float lQ[MAXD][NB][NSL];
   float lW[MAXD][2][NB];             // per level: bucket sums of each player's values
   float Wpart[2][NB + 1];
@@ -298,15 +299,15 @@ __global__ void __launch_bounds__(WNT, 2) walk_kernel(WalkParams P) {
         switch (op.code) {
         case OP_ACT_ENTER:
           if (tid < NB) {
-            const float* src = P.sig + ((size_t)__ldg(P.pf + S.coff + op.a) * NTEX + S.ctex) * (NB * NSL) + tid * NSL;
-            for (int sl = 0; sl < NSL; sl++) { S.lsig[d][tid][sl] = __ldg(src + sl); S.lQ[d][tid][sl] = 0.f; }
+            S.lrow[d] = (int)(((size_t)__ldg(P.pf + S.coff + op.a) * NTEX + S.ctex) * (NB * NSL));   // every lane, same value
+            for (int sl = 0; sl < NSL; sl++) S.lQ[d][tid][sl] = 0.f;
             S.lW[d][0][tid] = 0.f; S.lW[d][1][tid] = 0.f;
           }
           break;
         case OP_CHILD:
           if (tid < NB) {
             const int p = op.b;
-            S.lm[op.i][p][tid] = S.lm[d][p][tid] * S.lsig[d][tid][op.a];      // op.i: the child's level
+            S.lm[op.i][p][tid] = S.lm[d][p][tid] * __ldg(P.sig + S.lrow[d] + tid * NSL + op.a);   // op.i: the child's level
             S.lm[op.i][1 - p][tid] = S.lm[d][1 - p][tid];
           }
           break;
@@ -315,22 +316,22 @@ __global__ void __launch_bounds__(WNT, 2) walk_kernel(WalkParams P) {
             const int p = op.b;
             const float w = S.lW[op.i][p][tid];
             S.lQ[d][tid][op.a] = w;
-            S.lW[d][p][tid] += S.lsig[d][tid][op.a] * w;
+            S.lW[d][p][tid] += __ldg(P.sig + S.lrow[d] + tid * NSL + op.a) * w;
             S.lW[d][1 - p][tid] += S.lW[op.i][1 - p][tid];
           }
           break;
         case OP_ACT_EXIT:
           if (tid < NB) {
             const int p = op.b & 1, s = op.b >> 1, b = tid;
-            float ev = 0.f;
-            for (int sl = 0; sl < NSL; sl++) ev += S.lsig[d][b][sl] * S.lQ[d][b][sl];
-            const size_t row = ((size_t)(op.i * NTEX + S.tex[s]) * NB + b) * NSL;
+            const size_t row = ((size_t)(op.i * NTEX + S.tex[s]) * NB + b) * NSL;   // also this node's strategy in P.sig
+            float sg[NSL], ev = 0.f;
+            for (int sl = 0; sl < NSL; sl++) { sg[sl] = __ldg(P.sig + row + sl); ev += sg[sl] * S.lQ[d][b][sl]; }
             const float reach = S.lm[d][p][b] * S.Tot[s][p][b];
             for (int sl = 0; sl < NSL; sl++) {
               if (!(op.a >> sl & 1)) continue;
               const float r = S.lQ[d][b][sl] - ev;
               if (r != 0.f) atomicAdd(P.rinc + row + sl, r);
-              const float w = S.lsig[d][b][sl] * reach;
+              const float w = sg[sl] * reach;
               if (w != 0.f) atomicAdd(P.sinc + row + sl, (double)w);
             }
           }

@@ -10,7 +10,7 @@ import {BB} from './settings.js';
 import {canRaise,maxRaiseTo,minRaiseTo,potTotal} from './table.js';
 import {BOT} from './config.js';
 
-const VER='1';                   // bump when turing.wasm or blueprints.bin change, so browsers fetch the new ones
+const VER='2';                   // bump when turing.wasm or blueprints.bin change, so browsers fetch the new ones
 let W=null,LOADING=null;
 
 export const turingReady=()=>!!W;

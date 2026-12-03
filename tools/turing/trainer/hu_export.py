@@ -152,7 +152,8 @@ def write(path, cfg, g):
 
 
 def default_config(stack):
-    return Config(stack, postflop=(Sizes((.33, .75, 1.25)), Sizes((.33, .75, 1.25)), Sizes((.5, 1.0))))
+    # three bet sizes on every street: the river too, since the browser's bot plays the river from the blueprint
+    return Config(stack, postflop=(Sizes((.33, .75, 1.25)), Sizes((.33, .75, 1.25)), Sizes((.33, .75, 1.25))))
 
 
 def main():
