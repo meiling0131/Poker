@@ -11,10 +11,10 @@
 
 constexpr int NH = 1326;            // two-card hands
 #ifndef PCFR_NB
-#define PCFR_NB 24
+#define PCFR_NB 32
 #endif
 constexpr int NB = PCFR_NB;         // buckets per street
-constexpr int NE = 8, NPB = 3;      // flop / turn: expected-strength bins x potential bins within each
+constexpr int NE = 8, NPB = PCFR_NB / 8;   // flop / turn: expected-strength bins x potential bins within each
 static_assert(NE * NPB == NB, "flop / turn buckets are expected-strength bins x potential bins");
 constexpr int BUCKET_BITS = NB < 16 ? 4 : NB < 32 ? 5 : 6;   // bucket numbers 0..NB (NB: padding) for radix sorts
 constexpr int NSL = 6;              // action slots

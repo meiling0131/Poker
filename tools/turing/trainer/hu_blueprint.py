@@ -115,7 +115,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--stack', type=float, required=True)
     ap.add_argument('--ckpt', required=True)
-    ap.add_argument('--buckets', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cuda', 'data', 'buckets2.bin'))
+    ap.add_argument('--buckets', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cuda', 'data', 'buckets4.bin'))
     ap.add_argument('--out', required=True)
     ap.add_argument('--show', action='store_true', help='print the small blind opening strategy by class')
     a = ap.parse_args()

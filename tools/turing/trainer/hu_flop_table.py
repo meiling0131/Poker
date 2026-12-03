@@ -1,6 +1,6 @@
 """The bot's flop table (flop.bkt) from a bucket file.
 
-  python3 hu_flop_table.py --buckets cuda3/data/buckets2.bin --out ../bot/data3/flop.bkt
+  python3 hu_flop_table.py --buckets cuda/data/buckets4.bin --out out/blueprints/flop.bkt
 
 Version 1 bucket files give "HUFB" + the table; version 2 give "HUF2" + the abstraction exactly as the bucket file
 stores it (strength bins, potential bins, buckets, then the flop / turn / river edges) + the table, so the bot can

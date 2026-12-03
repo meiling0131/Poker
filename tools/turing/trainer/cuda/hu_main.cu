@@ -1,6 +1,6 @@
 // pcfr_hu: heads-up blueprint trainer (preflop on the host, every postflop line on the GPU).
-//   pcfr_hu3 precompute --out data/buckets2.bin
-//   pcfr_hu3 train --prog out/hu100.prog --buckets data/buckets2.bin --ckpt out/hu100.ckpt [--gpus N]
+//   pcfr_hu4 precompute --out data/buckets4.bin
+//   pcfr_hu4 train --prog out/hu100.prog --buckets data/buckets4.bin --ckpt out/hu100.ckpt [--gpus N]
 //                 [--batch 8192] [--minutes 0] [--iters 0] [--report 50] [--save 200] [--seed 1] [--resume]
 //   pcfr_hu walktest --prog P --buckets B --boards boards.bin --R r.bin --rng rng.bin --out result.bin
 #include "hu_host.cuh"
@@ -183,7 +183,7 @@ static const double ECUT[NE - 1] = {0.22, 0.42, 0.58, 0.71, 0.81, 0.89, 0.95};
 static double river_cut(int i) { return 1.0 - std::pow(1.0 - (i + 1.0) / NB, 1.2); }
 
 static int cmd_precompute() {
-  const std::string out = arg("out", "data/buckets2.bin");
+  const std::string out = arg("out", "data/buckets4.bin");
   CK(cudaSetDevice(0));
   cudaDeviceProp prop;
   CK(cudaGetDeviceProperties(&prop, 0));
@@ -426,7 +426,7 @@ static int cmd_train() {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: pcfr_hu3 precompute|train|walktest [--options]\n");
+    fprintf(stderr, "usage: pcfr_hu4 precompute|train|walktest [--options]\n");
     return 2;
   }
   const std::string cmd = argv[1];
