@@ -17,8 +17,8 @@ pack.py     packs bp*.bin into js/turing/blueprints.bin
 ## The game it was trained on
 
 Heads-up no-limit hold'em, blinds ½ and 1 big blind, the same effective stack for both players. One blueprint per
-stack depth: 7, 12, 20, 35, 60 and 100 big blinds. At the table Turing uses the depth nearest the hand's effective
-stack.
+stack depth: 7, 10, 12, 15, 20, 25, 35, 45, 60, 80 and 100 big blinds. At the table Turing uses the depth nearest
+the hand's effective stack (in log terms).
 
 - **Before the flop** the small blind can fold, limp, raise to 2.5 BB or go all in; the big blind raises a limp to
   4 BB. Up to three sized raises, then only all in. This part is solved on the host with every hand on its own
@@ -40,12 +40,18 @@ postflop trees as a compiled program; strategy work is done per bucket, per-hand
 street changes. `trainer/test_hu.py` checks a walk against the reference solver in `tools/solver/solve.py`
 (agreement to about 1e-7).
 
-The blueprints in `js/turing/` came from one H100 in 17 hours: 30 minutes for 7 BB (18,182 iterations), 45 for 12 BB
-(12,899), 90 for 20 BB (12,145), 150 for 35 BB (10,460), 240 for 60 BB (9,703) and 480 for 100 BB (12,965). Played
-against the first blueprints (10 buckets, two river sizes, 20 minutes to 2 hours per depth), blueprint against
-blueprint over duplicate deals, they win at every depth: +0.7 ± 0.4 bb/100 at 7 BB, +1.7 ± 1.1 at 12, +5.3 ± 1.7 at
-20, +4.4 ± 2.6 at 35 (20,000 deals each), +6.4 ± 1.6 at 60 and +12.3 ± 2.0 at 100 (100,000 each; ± one standard
-error).
+The blueprints in `js/turing/` came from one H100 in two runs. The first, 17 hours, made six depths: 30 minutes for
+7 BB (18,182 iterations), 45 for 12 BB (12,899), 90 for 20 BB (12,145), 150 for 35 BB (10,460), 240 for 60 BB (9,703)
+and 480 for 100 BB (12,965). Played against the first blueprints (10 buckets, two river sizes, 20 minutes to 2 hours
+per depth), blueprint against blueprint over duplicate deals, they win at every depth: +0.7 ± 0.4 bb/100 at 7 BB,
++1.7 ± 1.1 at 12, +5.3 ± 1.7 at 20, +4.4 ± 2.6 at 35 (20,000 deals each), +6.4 ± 1.6 at 60 and +12.3 ± 2.0 at 100
+(100,000 each; ± one standard error).
+
+The second, 12.5 hours, added five depths in between: 360 minutes for 80 BB (11,243 iterations), 180 for 45 BB
+(9,454), 110 for 25 BB (10,886), 60 for 15 BB (10,576) and 40 for 10 BB (12,914). At those stacks the eleven
+blueprints against the six (40,000 duplicate deals each): +2.2 ± 0.8 bb/100 at 10 BB, +0.2 ± 1.1 at 15, +1.4 ± 1.4 at
+25, −0.0 ± 2.2 at 45 and −2.2 ± 2.6 at 80. So the nearest of the six was already close; the new depths help most
+when the stacks are short.
 
 ## Playing
 
@@ -103,7 +109,8 @@ Then bump `VER` in `js/turing.js` and run `npm run stamp`. `cargo test` in this 
 ## Training
 
 ```
-tools/turing/trainer/train.sh "7:20 12:25 20:35 35:50 60:80 100:180"
+tools/turing/trainer/train.sh "7:30 100:480 60:240 35:150 20:90 12:45"
+tools/turing/trainer/train.sh "80:360 45:180 25:110 15:60 10:40"     # the five depths in between
 tools/turing/build.sh tools/turing/trainer/out/blueprints
 ```
 

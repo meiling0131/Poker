@@ -25,7 +25,7 @@ export function enterBots(mode=PLAY_MODE){
   stopAll();loadStake();M.mode='bots';M.me='local';M.host=true;M.online=false;M.ready=true;store.set('poker.mode','bots');
   newBotsTable();commit();maybeStart();
 }
-// 单挑: practice chips against Turing alone. Its engine (a WebAssembly module and its strategy, about 4.5 MB) comes
+// 单挑: practice chips against Turing alone. Its engine (a WebAssembly module and its strategy, about 7.9 MB) comes
 // in the first time; the lobby says so meanwhile and stays put if it can't be fetched.
 let HU_LOADING=false;
 export async function enterHU(){

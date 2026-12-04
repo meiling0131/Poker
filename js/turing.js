@@ -3,7 +3,7 @@
 // bots' common core (bots.js), since its trained strategy is for two players only.
 //
 // turing/turing.wasm is the engine (Rust, built by tools/turing/build.sh); turing/blueprints.bin is its strategy at
-// six stack depths, 7 to 100 big blinds (gzip). On the turn and the river, and facing an all-in, the engine re-solves
+// eleven stack depths, 7 to 100 big blinds (gzip). On the turn and the river, and facing an all-in, the engine re-solves
 // the rest of the hand as it plays, about a second per decision; so on the page it runs in a Web Worker
 // (turing/worker.js): the table asks as soon as Turing is to act (turingThink) and plays the answer when it comes
 // (turingAnswer). It also hears how each hand ended (turingHandOver), which feeds Turing's model of how you play.
@@ -13,7 +13,7 @@ import {BB} from './settings.js';
 import {canRaise,maxRaiseTo,minRaiseTo,potTotal} from './table.js';
 import {BOT} from './config.js';
 
-const VER='3';                   // bump when turing.wasm, worker.js or blueprints.bin change, so browsers fetch the new ones
+const VER='4';                   // bump when turing.wasm, worker.js or blueprints.bin change, so browsers fetch the new ones
 const IMPORTS={env:{now_ms:()=>performance.now()}};   // the engine's clock, for its time budgets
 let W=null,WK=null,LOADING=null,SEQ=0,ASK=null;
 const PENDING=new Map();         // the worker's answers still to come, by request id
