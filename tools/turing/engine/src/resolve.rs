@@ -118,7 +118,7 @@ pub fn solve_all(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters:
     let mut val = vec![[vec![0f32; n], vec![0f32; n]]; nn];
     let mut sig: Vec<Vec<f32>> = (0..nn).map(|i| vec![0f32; n * nact[i]]).collect();
     let (mut l, mut e, mut t) = (vec![0f32; n], vec![0f32; n], vec![0f32; n]);
-    let start = std::time::Instant::now();
+    let start = crate::clock::Instant::now();
     let mut it = 0;
     while it < max_iters && (it < 20 || start.elapsed() < budget) {
         it += 1;

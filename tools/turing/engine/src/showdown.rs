@@ -5,6 +5,10 @@
 use crate::cards::hand_index;
 use crate::eval::eval;
 
+/// scratch for `Board::lte_buf`
+#[derive(Default)]
+pub struct LteBuf { cum: Vec<f32>, ccum: Vec<f32> }
+
 pub struct Board {
     pub m: usize,             // cards left
     pub nv: usize,            // hands that miss the board ("vh" 0..nv)
@@ -101,13 +105,21 @@ impl Board {
 
     /// for opponent reach r (by vh): every hand's L (beats), E (ties), T (faces), card removal exact
     pub fn lte(&self, r: &[f32], l: &mut [f32], e: &mut [f32], t: &mut [f32]) {
+        self.lte_buf(r, l, e, t, &mut LteBuf::default());
+    }
+
+    /// `lte` with its prefix sums in `buf`, for callers that do it many times
+    pub fn lte_buf(&self, r: &[f32], l: &mut [f32], e: &mut [f32], t: &mut [f32], buf: &mut LteBuf) {
         let n = self.nv;
-        let mut cum = vec![0f32; n + 1];
-        for p in 0..n { cum[p + 1] = cum[p] + r[self.order[p] as usize]; }
         let k = self.m - 1;
-        let mut ccum = vec![0f32; self.m * (k + 1)];
+        buf.cum.resize(n + 1, 0.0);
+        buf.ccum.resize(self.m * (k + 1), 0.0);
+        let (cum, ccum) = (&mut buf.cum, &mut buf.ccum);
+        cum[0] = 0.0;
+        for p in 0..n { cum[p + 1] = cum[p] + r[self.order[p] as usize]; }
         for i in 0..self.m {
             let base = i * (k + 1);
+            ccum[base] = 0.0;
             for p in 0..k { ccum[base + p + 1] = ccum[base + p] + r[self.lord[i][p] as usize]; }
         }
         let tot = cum[n];
@@ -125,15 +137,141 @@ impl Board {
     }
 }
 
+/// a board's valid hands in value order (weakest first), for showdowns in two passes with running per-card sums
+/// (as in b-inary's postflop-solver): vectors are indexed by position in this order
+pub struct Sorted {
+    pub n: usize,
+    pub cards: Vec<(u8, u8)>, // position -> the hand's real cards
+    pub vh: Vec<u16>,         // position -> the Board's vh
+    pub hidx: Vec<u16>,       // position -> hand number
+    groups: Vec<u16>,         // boundaries of equal-value groups: groups[g]..groups[g + 1]
+}
+
+impl Sorted {
+    pub fn new(b: &Board) -> Sorted { Self::subset(b, |_| true) }
+
+    /// only the hands (by hand number) that `keep` accepts
+    pub fn subset(b: &Board, keep: impl Fn(usize) -> bool) -> Sorted {
+        let vh: Vec<u16> = b.order.iter().cloned().filter(|&v| keep(b.hidx[v as usize] as usize)).collect();
+        let n = vh.len();
+        let cards = vh.iter().map(|&v| b.cards[v as usize]).collect();
+        let hidx = vh.iter().map(|&v| b.hidx[v as usize]).collect();
+        let mut groups = vec![0u16];
+        for p in 1..n {
+            if b.val[vh[p] as usize] != b.val[vh[p - 1] as usize] { groups.push(p as u16); }
+        }
+        if n > 0 { groups.push(n as u16); }
+        Sorted { n, cards, vh, hidx, groups }
+    }
+
+    /// from (value, cards, id, hand number) items in any order: sorted weakest first, `vh` holding the ids
+    pub fn from_hands(mut items: Vec<(u32, (u8, u8), u16, u16)>) -> Sorted {
+        items.sort_by_key(|x| x.0);
+        let n = items.len();
+        let mut groups = vec![0u16];
+        for p in 1..n {
+            if items[p].0 != items[p - 1].0 { groups.push(p as u16); }
+        }
+        if n > 0 { groups.push(n as u16); }
+        Sorted {
+            n,
+            cards: items.iter().map(|x| x.1).collect(),
+            vh: items.iter().map(|x| x.2).collect(),
+            hidx: items.iter().map(|x| x.3).collect(),
+            groups,
+        }
+    }
+
+    /// out = c * (opponent mass each hand beats - mass that beats it), card removal exact; r: opponent reach
+    pub fn showdown(&self, r: &[f32], c: f32, out: &mut [f32]) {
+        let (r, out, cards) = (&r[..self.n], &mut out[..self.n], &self.cards[..self.n]);
+        let mut cs = [0f64; 52];
+        let mut sum = 0f64;
+        for w in self.groups.windows(2) {
+            let (s, e) = (w[0] as usize, w[1] as usize);
+            for p in s..e {
+                let (a, b) = cards[p];
+                out[p] = (sum - cs[a as usize] - cs[b as usize]) as f32;
+            }
+            for p in s..e {
+                let x = r[p] as f64;
+                let (a, b) = cards[p];
+                sum += x;
+                cs[a as usize] += x;
+                cs[b as usize] += x;
+            }
+        }
+        let mut cs = [0f64; 52];
+        let mut sum = 0f64;
+        for w in self.groups.windows(2).rev() {
+            let (s, e) = (w[0] as usize, w[1] as usize);
+            for p in s..e {
+                let (a, b) = cards[p];
+                out[p] = c * (out[p] - (sum - cs[a as usize] - cs[b as usize]) as f32);
+            }
+            for p in s..e {
+                let x = r[p] as f64;
+                let (a, b) = cards[p];
+                sum += x;
+                cs[a as usize] += x;
+                cs[b as usize] += x;
+            }
+        }
+    }
+
+    /// out = c * the opponent mass each hand can face (T), card removal exact
+    pub fn fold(&self, r: &[f32], c: f32, out: &mut [f32]) {
+        let (r, out, cards) = (&r[..self.n], &mut out[..self.n], &self.cards[..self.n]);
+        let mut cs = [0f64; 52];
+        let mut tot = 0f64;
+        for (&x, &(a, b)) in r.iter().zip(cards) {
+            let x = x as f64;
+            tot += x;
+            cs[a as usize] += x;
+            cs[b as usize] += x;
+        }
+        for ((o, &x), &(a, b)) in out.iter_mut().zip(r).zip(cards) {
+            *o = c * (tot - cs[a as usize] - cs[b as usize] + x as f64) as f32;
+        }
+    }
+}
+
 /// all hands' buckets on a street (flop: the training table when given; turn and river: exact), by hand number
 pub fn all_buckets(board: &[u8], abs: &crate::abstraction::Abs, flop: Option<&crate::abstraction::FlopTable>) -> Vec<u8> {
     let mut out = vec![255u8; crate::cards::NH];
     match board.len() {
-        3 => {
+        3 if flop.is_some_and(|t| t.fits(abs)) => {
             let b = Board::new(board);
             for v in 0..b.nv {
                 let h = b.cards[v];
                 out[b.hidx[v] as usize] = crate::abstraction::bucket_with(h, board, abs, flop) as u8;
+            }
+        }
+        3 => {
+            // no flop table (the browser): every hand at once, its strength now and summed over every turn and river
+            // card (each hand sees the 1081 runouts that miss it), as `abstraction::bucket` computes one hand's
+            let now = Board::new(board);
+            let k_now = now.strength_nums();
+            let t_now = ((now.m - 2) * (now.m - 3) / 2) as f64;
+            let mut sum = vec![0u64; crate::cards::NH];
+            let used = crate::cards::mask(board);
+            let mut full = [0u8; 5];
+            full[..3].copy_from_slice(board);
+            for t in 0..52u8 {
+                if used >> t & 1 == 1 { continue; }
+                for r in t + 1..52u8 {
+                    if used >> r & 1 == 1 { continue; }
+                    full[3] = t;
+                    full[4] = r;
+                    let rb = Board::new(&full);
+                    for (v, k) in rb.strength_nums().into_iter().enumerate() { sum[rb.hidx[v] as usize] += k as u64; }
+                }
+            }
+            for v in 0..now.nv {
+                let h = now.hidx[v] as usize;
+                let ehs = sum[h] as f64 / (1081.0 * 1980.0);
+                let cur = k_now[v] as f64 / (2.0 * t_now);
+                out[h] = abs.ft(1, ehs, cur) as u8;
             }
         }
         4 => {
@@ -167,4 +305,55 @@ pub fn all_buckets(board: &[u8], abs: &crate::abstraction::Abs, flop: Option<&cr
         _ => {}
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flop_buckets_without_the_table() {
+        // every hand at once (no table) against one hand at a time, exactly
+        let e = vec![0.22, 0.42, 0.58, 0.71, 0.81, 0.89, 0.95];
+        let g = [-0.04, 0.0, 0.04].repeat(8);
+        let abs = crate::abstraction::Abs { version: 2, nb: 32, ne: 8, np: 4, e: [e.clone(), e], g: [g.clone(), g],
+                                            r: (1..32).map(|i| i as f64 / 32.0).collect() };
+        for board in [[0u8, 13, 27], [5, 18, 44], [12, 25, 38]] {
+            let t0 = std::time::Instant::now();
+            let all = all_buckets(&board, &abs, None);
+            let ms = t0.elapsed().as_secs_f64() * 1e3;
+            let b = Board::new(&board);
+            for v in (0..b.nv).step_by(97) {
+                let one = crate::abstraction::bucket(b.cards[v], &board, &abs);
+                assert_eq!(all[b.hidx[v] as usize] as usize, one, "board {:?} hand {:?}", board, b.cards[v]);
+            }
+            eprintln!("flop {:?}: all buckets in {:.0} ms", board, ms);
+        }
+    }
+
+    #[test]
+    fn sorted_matches_lte() {
+        let mut x = 12345u64;
+        let mut rnd = || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x % 1000) as f32 / 1000.0 };
+        for (k, board) in [[0u8, 14, 28, 45, 51], [0, 4, 8, 12, 16], [3, 7, 11, 15, 19], [20, 21, 22, 33, 46]].iter().enumerate() {
+            let b = Board::new(board);
+            // every other board: a subset, and the dropped hands' reach zero for the full computation
+            let drop: Vec<bool> = (0..crate::cards::NH).map(|h| k % 2 == 1 && (h * 7919) % 3 == 0).collect();
+            let s = Sorted::subset(&b, |h| !drop[h]);
+            let r: Vec<f32> = (0..b.nv).map(|v| if drop[b.hidx[v] as usize] || rnd() < 0.3 { 0.0 } else { rnd() }).collect();
+            let (mut l, mut e, mut t) = (vec![0f32; b.nv], vec![0f32; b.nv], vec![0f32; b.nv]);
+            b.lte(&r, &mut l, &mut e, &mut t);
+            let rs: Vec<f32> = s.vh.iter().map(|&v| r[v as usize]).collect();
+            let (mut sd, mut fo) = (vec![0f32; s.n], vec![0f32; s.n]);
+            s.showdown(&rs, 3.0, &mut sd);
+            s.fold(&rs, 2.0, &mut fo);
+            if k % 2 == 1 { assert!(s.n < b.nv); } else { assert_eq!(s.n, b.nv); }
+            for p in 0..s.n {
+                let v = s.vh[p] as usize;
+                let want = 3.0 * (2.0 * l[v] + e[v] - t[v]);
+                assert!((sd[p] - want).abs() < 1e-3 + 2e-5 * want.abs(), "showdown {} vs {}", sd[p], want);
+                assert!((fo[p] - 2.0 * t[v]).abs() < 1e-3 + 2e-5 * t[v].abs(), "fold {} vs {}", fo[p], 2.0 * t[v]);
+            }
+        }
+    }
 }

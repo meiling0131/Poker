@@ -140,15 +140,33 @@ impl OppModel {
         }
     }
 
+    /// how much wider than the blueprint's their aggression is, as a floor on the probability every hand of theirs
+    /// takes it (for their ranges in re-solves): (preflop raises, bets with nothing to call after the flop, raises
+    /// of a bet after the flop); 0 within a dead zone around the balanced rates, at most 0.8
+    pub fn wide_floors(&self) -> (f64, f64, f64) {
+        let pr = self.profile();
+        let f = |x: f64, center: f64, dead: f64| ((x - center - dead) / (1.0 - center)).clamp(0.0, 0.8);
+        (f(pr.pre_raise, PRE_RAISE, 0.05), f(pr.aggr, AGGR, 0.05), f(pr.raise_vs_bet, 0.08, 0.03))
+    }
+
     /// shift probabilities after the flop; kinds: what each action is, None where it is not allowed;
-    /// strength of our hand in [0, 1]; facing: a bet to call
-    pub fn adjust(&self, p: &mut [f32], kinds: &[Option<Kind>], strength: f64, facing: bool) {
+    /// strength of our hand in [0, 1]; facing: a bet to call; raised: that bet raised one of ours (judged by how
+    /// often they raise our bets, not by how often they bet: many players bet whenever checked to, yet raise only
+    /// with strong hands)
+    pub fn adjust(&self, p: &mut [f32], kinds: &[Option<Kind>], strength: f64, facing: bool, raised: bool) {
         let pr = self.profile();
         // > 0: they fold too much (bluff more); < 0: they call too much (bluff less, value bet thinner)
         let mut bluff = dev(pr.fold_vs_bet, 0.45, 0.06, 0.20);
         if pr.call_hs < 0.60 { bluff = (bluff - (0.60 - pr.call_hs) * 5.0).max(-1.0); }
-        // > 0: they bet a lot (their bets are weaker, call wider); < 0: they rarely bet (their bets are strong)
-        let wide = dev(pr.aggr, AGGR, 0.07, 0.25);
+        // > 0: they bet a lot (their bets are weaker, call wider); < 0: they rarely bet (their bets are strong);
+        // facing a raise: wider only if they raise far more often than balanced play (0.08 of bets faced), stronger
+        // if they hardly ever raise or rarely even bet
+        let bets = dev(pr.aggr, AGGR, 0.07, 0.25);
+        let wide = if raised {
+            let r = pr.raise_vs_bet;
+            let rw = if r > 0.20 { ((r - 0.20) / 0.30).min(1.0) } else if r < 0.04 { -((0.04 - r) / 0.04).min(1.0) } else { 0.0 };
+            if rw > 0.0 { rw } else { rw.min(bets) }
+        } else { bets };
         let idx = |k: Kind| kinds.iter().enumerate().filter(move |(_, &x)| x == Some(k)).map(|(i, _)| i);
         let mass = |p: &[f32], k: Kind| idx(k).map(|i| p[i]).sum::<f32>();
         let mv = |p: &mut [f32], from: Kind, to: Kind, share: f64| {
@@ -172,7 +190,7 @@ impl OppModel {
             if bluff < 0.0 && strength < 0.50 { mv(p, Kind::Aggro, Kind::Passive, -bluff); }       // no bluff raises
             // raise as a bluff against one who bets a lot and folds a lot: their bets are often weak (one who rarely
             // bets has it when they do)
-            if bluff > 0.0 && wide > 0.0 && strength < 0.30 && self.cfg.bluff_raise { mv(p, Kind::Fold, Kind::Aggro, bluff.min(wide) * 0.3); }
+            if !raised && bluff > 0.0 && wide > 0.0 && strength < 0.30 && self.cfg.bluff_raise { mv(p, Kind::Fold, Kind::Aggro, bluff.min(wide) * 0.3); }
         }
     }
 

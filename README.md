@@ -62,7 +62,7 @@ The original game had the engine, the six bots, the chip-true table, practice pl
   Each new day, everyone starts again at 1,000.
 - **English.** The whole game is in Chinese or English. The first time the page opens it asks which (选择语言 · Choose your language), and 设置 → 语言 (Settings → Language) changes it later. Each player sees the table in their own language, even in a friends room with players of both.
 - **关于 (about).** What the game is and how a day goes.
-- **Turing and 单挑 (heads-up).** 奶龙's seat now belongs to **Turing**, a bot trained offline for heads-up play: counterfactual regret minimisation (discounted CFR) on a GPU over a card abstraction of exact expected hand strength, with strategies for six stack depths from 7 to 100 big blinds ([tools/turing](tools/turing/README.md)). The lobby's **单挑模式** (heads-up) button opens a practice table with only you and turing. There it plays that strategy from a WebAssembly module in your browser and leans it on what it sees of you (folding too much, calling too much, betting too much). At the 7-handed tables it plays the bots' common core without a personality, since its trained strategy is for two players only. It kept 奶龙's id, so the history stays (migration `0006_turing.sql`).
+- **Turing and 单挑 (heads-up).** 奶龙's seat now belongs to **Turing**, a bot trained offline for heads-up play: counterfactual regret minimisation (discounted CFR) on a GPU over a card abstraction of exact expected hand strength, with strategies for six stack depths from 7 to 100 big blinds ([tools/turing](tools/turing/README.md)). The lobby's **单挑模式** (heads-up) button opens a practice table with only you and turing. There it plays that strategy from a WebAssembly module in your browser, re-solves the rest of the hand from the turn on (about a second a decision, in a background thread, so the table never stalls), and leans it on what it sees of you (folding too much, calling too much, betting too much). At the 7-handed tables it plays the bots' common core without a personality, since its trained strategy is for two players only. It kept 奶龙's id, so the history stays (migration `0006_turing.sql`).
 - **设置 (settings).** 游戏音效 turns all sounds on or off. 机器人速度 (bot speed) offers 较慢, 中等 (the default) and 较快. 牌桌 picks the first or the second floor.
 - **Developer tools.** `/d1` is a page for browsing the local database. `/audit` checks every balance against the ledger. Both only work on your own machine.
 - **Tests.** Tests for the server, the money, the database writes, the day's close, the leaderboard, the sounds and your betting buttons, and the bots' decisions in set spots: 107 in all.
@@ -135,7 +135,7 @@ js/
   flops.js          exact flop strategies from an open-source solver (flop-table.js, written by tools/flops/batch.py)
   stats.js          per-player counts, and the games rows a hand writes
   talk.js           avatars, bot lines, emoji
-  turing.js         Turing at the 单挑 table: its WebAssembly engine and strategy (turing/, built by tools/turing)
+  turing.js         Turing at the 单挑 table: its WebAssembly engine and strategy (turing/, built by tools/turing), in a Web Worker (turing/worker.js)
   i18n.js           the player's language: tr() for the page's text, tx() for the table's (results, log, bot lines)
   lang-en.js        the English of every Chinese text
   fx.js             sounds, confetti, keeping the screen awake
