@@ -7,8 +7,8 @@ core (`js/bots.js`), because its trained strategy is for two players only.
 
 ```
 engine/     the bot (Rust): cards, hand values, exact equity, the card abstraction, blueprint lookup, action
-            mapping, the opponent model, a river re-solver (not used in the browser)
-web/        the engine as a WebAssembly module with a plain C interface (what js/turing.js calls)
+            mapping, the opponent model, the turn and river re-solvers, the all-in gadget
+web/        the engine as a WebAssembly module with a plain C interface (what js/turing/worker.js calls)
 trainer/    the trainer: the abstract game (Python), the GPU solver (CUDA), checkpoint -> blueprint
 build.sh    rebuilds js/turing/turing.wasm, and js/turing/blueprints.bin from a folder of blueprints
 pack.py     packs bp*.bin into js/turing/blueprints.bin
@@ -63,8 +63,31 @@ In simulation against itself it loses nothing to this (−0.2 ± 1.0 bb/100 at 3
 100, over 100,000 deals each), and against simple opponents it wins far more: against a player who always calls
 +579 instead of +184 bb/100, against one who always raises the pot +347 instead of +132 (60 BB).
 
-The browser build leaves out two things the stand-alone bot has: re-solving the river, and the 29 MB flop table (the
-flop bucket is computed exactly instead, about 60 ms).
+## Re-solving
+
+From the turn on, and whenever it faces an all-in after the flop, Turing does not just look its bucket up: it solves
+the rest of the hand as it plays, with every hand on its own (no buckets) and the real pot, stacks and bet sizes.
+
+- **Ranges.** Through the hand it follows, for every hand of both players, the probability that the blueprint (or
+  its own earlier re-solve) would have taken each action seen, so at each decision it knows both ranges.
+- **On the turn** it solves the rest of the turn with three bet sizes, one raise size and all in, and every river
+  card with a coarse river (one size and all in), by Discounted CFR over the river cards in turn, for its time
+  budget.
+- **On the river** it solves the river with three bet sizes, one raise size and all in.
+- **Facing an all-in**, the call is decided in a small game: the opponent, with their range from before the all-in,
+  either moves in or takes what checking it down (or folding) would have given them; Turing calls or folds with its
+  range. The blueprint's own play there is barely trained, since those nodes are rarely reached.
+
+The opponent model then shifts the re-solved strategy as before; a raise is judged by how often the opponent raises
+a bet, and how often they bet at all only when that says nothing.
+
+In the stand-alone bot's simulations, two seconds a decision, re-solving and the all-in gadget cut what a local best
+response (an opponent that picks, at every decision, the action that wins most against Turing's current range) wins
+from about 404 to 185 bb/100, and turned a loss of about 36 bb/100 against a loose-aggressive bot into a small win.
+
+In the browser a re-solve gets one second (the turn tree 80 MB at most), in a Web Worker (`js/turing/worker.js`), so
+the table keeps drawing while Turing thinks. The browser build has no 29 MB flop table: the flop buckets of all
+hands are computed exactly at once (about 60 ms per flop, then kept for the hand).
 
 ## Rebuilding
 

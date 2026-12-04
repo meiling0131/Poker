@@ -1,10 +1,14 @@
 //! The heads-up bot for the browser game (Verve Poker's 单挑 practice table), as a WebAssembly module.
 //!
 //! Plain C ABI over the module's memory, no bindings crate: JavaScript copies an Int32Array in with `alloc`, calls
-//! `decide` or `observe`, and frees it. One bot per module instance (the page has one heads-up table).
+//! `decide` or `observe`, and frees it. One bot per module instance (the page has one heads-up table). It plays as
+//! the Chipzen bot does: turn and river decisions re-solved in real time, all-ins on the flop and turn answered from
+//! a small solved game, so a decision can take a second or two; the page runs the module in a Web Worker. The
+//! solvers' clock is the page's: the module imports `env.now_ms` (`performance.now()`).
 //!
 //!   load(ptr, len, seed) -> blueprints loaded (-1: bad data)   the packed blueprints ("TBP1", u32 count, then
 //!                                                               u32 length + bytes for each)
+//!   set_budget(ms)                                               each re-solve's time (BUDGET_MS unless set)
 //!   decide(ptr, len) -> 0 fold, 1 check / call, 2 raise (to `amount()`), -1 no answer (the caller decides)
 //!   observe(ptr, len) -> 0, or -1                                one finished hand for the opponent model
 //!   new_match()                                                  forget the opponent (a new table)
@@ -23,6 +27,11 @@ use hucore::policy::Policy;
 use std::cell::RefCell;
 
 struct Bot { policy: Policy, rng: u64, amount: i64 }
+
+/// each re-solve's time in the browser: about what the Chipzen bot computes in its 2 s on half a CPU
+const BUDGET_MS: u32 = 1000;
+/// a turn solve that needs more memory than this is left to the blueprint (a phone's browser)
+const TURN_MEM_MAX: usize = 80_000_000;
 
 thread_local! {
     static BOT: RefCell<Option<Bot>> = const { RefCell::new(None) };
@@ -62,11 +71,28 @@ pub extern "C" fn load(p: *const u8, n: usize, seed: u32) -> i32 {
     }
     let k = bps.len() as i32;
     let mut policy = Policy::new(bps, seed as u64 ^ 0x5DEE_CE66D);
-    policy.resolve = false;          // no river re-solving in the browser: the blueprint alone, at once
+    // as bot/src/main.rs plays on Chipzen: river and turn re-solved (the river by the solver first deployed), our
+    // range after a re-solved decision taken from it, all-ins on the flop and turn solved; no flop table here (29 MB),
+    // the engine computes a flop's buckets itself
+    policy.resolve = true;
+    policy.turn = true;
+    policy.carry = true;
+    policy.river_fast = false;
+    policy.shove = true;
+    policy.turn_mem_max = TURN_MEM_MAX;
     policy.exploit = true;
+    let budget = std::time::Duration::from_millis(BUDGET_MS as u64);
+    policy.budget = budget;
+    policy.turn_budget = budget;
     hucore::equity::preflop_equity(); // the table the opponent model reads, filled now rather than mid-hand
     BOT.with(|c| *c.borrow_mut() = Some(Bot { policy, rng: (seed as u64) | 1, amount: 0 }));
     k
+}
+
+#[no_mangle]
+pub extern "C" fn set_budget(ms: u32) {
+    let budget = std::time::Duration::from_millis(ms.max(1) as u64);
+    BOT.with(|c| if let Some(b) = c.borrow_mut().as_mut() { b.policy.budget = budget; b.policy.turn_budget = budget; });
 }
 
 #[no_mangle]

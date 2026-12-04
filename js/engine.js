@@ -1,7 +1,7 @@
 // The dealer: dealing, betting rounds, run-outs, showdown and payouts. Practice runs in the browser.
 // A regular game and an online room both run here on the Verve server (M.host).
 import {botDecide} from './bots.js';
-import {isTuring,streetOf,turingDecide,turingHandOver} from './turing.js';
+import {isTuring,streetOf,turingAnswer,turingAsync,turingDecide,turingHandOver,turingThink} from './turing.js';
 import {best5,best7,cardCode,cardTxt,handName,randInt,shuffledDeck} from './cards.js';
 import {Z,addBought,cadd,giveFromPot} from './chips.js';
 import {ACT_MS,BETTING,BOT,BOT_PLAYERS,BOT_STYLE,BUY,CARD_MS,FLOP_MS,NEXT_MS,ONLINE_MAX,STREET_CN,dealTime} from './config.js';
@@ -181,7 +181,7 @@ export function proceed(){
   const botWait=p.kind==='bot'?botDelay():0;
   if(p.kind==='bot')thinkFor(ACT_MS);
   commit();
-  if(p.kind==='bot')later(()=>botTurn(found),botWait);
+  if(p.kind==='bot'){if(S.hu&&isTuring(p))turingThink(p,found);later(()=>botTurn(found),botWait);}
   else if(isRemote(p))checkRemoteAct();
 }
 // bots think for SPEED, and never before the cards just dealt have finished flying in
@@ -402,7 +402,18 @@ export function finish(){
 }
 export function botTurn(i){
   if(!BETTING.includes(S.street)||S.actor!==i)return;
-  const p=S.seats[i];const d=(S.hu&&isTuring(p)&&turingDecide(p,i))||botDecide(p,i);
+  const p=S.seats[i];
+  if(S.hu&&isTuring(p)&&turingAsync()){
+    // Turing's engine answers from its worker (turing.js); the table may have moved on by then
+    const g=GEN,h=S.hand,t=S.turn;
+    turingAnswer(p,i).then(a=>{
+      if(g!==GEN||!S||S.hand!==h||S.turn!==t||S.actor!==i||S.seats[i]!==p||!BETTING.includes(S.street))return;
+      const d=a||botDecide(p,i);
+      doAction(p,d.type,d.to);proceed();
+    });
+    return;
+  }
+  const d=(S.hu&&isTuring(p)&&turingDecide(p,i))||botDecide(p,i);
   doAction(p,d.type,d.to);proceed();
 }
 export function setSTARTING(v){STARTING=v;}

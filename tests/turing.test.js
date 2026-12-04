@@ -15,7 +15,8 @@ const { myTurn } = await import('../js/table.js');
 const read = f => fs.readFileSync(new URL('../js/turing/' + f, import.meta.url));
 
 test('Turing loads its engine and its six blueprints', async () => {
-  assert.equal(await loadTuringFrom(read('turing.wasm'), read('blueprints.bin')), 6);
+  // 20 ms per re-solve (the page gives it a second): the test plays 120 hands on its own clock
+  assert.equal(await loadTuringFrom(read('turing.wasm'), read('blueprints.bin'), 20), 6);
   assert.ok(turingReady());
 });
 
