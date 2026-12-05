@@ -306,9 +306,9 @@ const ABOUT = [
 ];
 function aboutHTML() {
   return `
-        <b id="usernamePopupTitle">${tr('关于 Verve Poker')}</b>
+        <b id="usernamePopupTitle">${tr('关于 Surpr!se Poker')}</b>
         <div class="about">
-          <p>${tr('Verve Poker 是为手机设计的无限注德州扑克，打开网页就能玩，不用下载安装。')}</p>
+          <p>${tr('Surpr!se Poker 是为手机设计的无限注德州扑克，打开网页就能玩，不用下载安装。')}</p>
           <dl>${ABOUT.map(([k, v]) => `<div><dt>${tr(k)}</dt><dd>${tr(v)}</dd></div>`).join('')}</dl>
         </div>
         <div class="usernamePopup-actions"><button type="button" class="go plain" data-name="dismiss">${tr('返回')}</button></div>`;
@@ -480,13 +480,15 @@ function stakesHTML(named, closing, bal) {
   }).join('');
   return `<div class="stakes" role="group" aria-label="${tr('盲注')}">${tiles}</div>`;
 }
-// The leaderboard: today's, yesterday's, this week's, this month's and the all-time best, one a row.
+// The leaderboard, scrolling along the top: today's, yesterday's, this week's, this month's and the all-time best.
+// The run is there twice over, twice, so the scroll (lbscroll, css/6-lobby.css) comes round without a seam; a redraw
+// patches the items in place and the scroll carries on.
 function boardHTML() {
-  const rows = SLOTS.map(([k, label]) => {
+  const items = SLOTS.map(([k, label]) => {
     const r = BOARD && BOARD[k];
-    return `<li><small>${esc(tr(label))}</small><span>${r ? esc(r.name) : tr('暂无')}</span><b>${r ? fmt(r.money) : '—'}</b></li>`;
+    return `<span class="lb-item"><small>${esc(tr(label))}</small><span>${r ? esc(r.name) : tr('暂无')}</span><b>${r ? fmt(r.money) : '—'}</b></span>`;
   }).join('');
-  return `<ol class="board-list" aria-label="${tr('排行榜')}">${rows}</ol>`;
+  return `<div class="lb" role="marquee" aria-label="${tr('排行榜')}"><div class="lb-track"><div class="lb-run">${items}${items}</div><div class="lb-run" aria-hidden="true">${items}${items}</div></div></div>`;
 }
 export function renderMenu() {
   const bal = shownBalance(),
@@ -506,6 +508,7 @@ export function renderMenu() {
   draw(
     $('menu'),
     `
+    ${boardHTML()}
     <div class="hub">${balanceHTML(named, closing, bal)}</div>
     ${stakesHTML(named, closing, bal)}
     <p id="lobbyError" class="why" role="alert">${FLASH && !NAME_POPUP ? esc(FLASH) : ''}</p>
@@ -515,8 +518,7 @@ export function renderMenu() {
       <button type="button" class="go teal play" data-hu="1">${tr('单挑模式')}</button>
       <button type="button" class="go teal play" data-friends="1"${named && !closing && M.server ? '' : ' disabled'}>${tr('好友模式')}</button>
     </div>
-    ${boardHTML()}
-    <div class="lobby-foot">
+    <div class="side-modes">
       <button type="button" class="go plain play" data-settings="1">${tr('设置')}</button>
       <button type="button" class="go plain play" data-about="1">${tr('关于')}</button>
     </div>${popup}`,

@@ -82,8 +82,11 @@ body[data-skin] .btn.bet.allin,body[data-skin] .raisebox .btn.allin,body[data-sk
 .raise-scale{position:relative;width:100%;height:54px}
 .raise-line{position:absolute;left:0;right:0;top:8px;height:8px;border-radius:99px;background:#ffffff22;overflow:hidden}
 .raise-line .fill{display:block;height:100%;width:0;border-radius:99px;background:var(--brass,#d0ad68)}
+/* the views give each slider's points as a share of the way, 0–1 (--val, --at, --l, --w; actions.js ratio), and these turn
+   it into where the 18px thumb's centre sits, so the redraw needn't measure: 9px in, plus that share of the rest */
+.raise-scale .raise-line .fill{width:calc(9px + var(--val,0) * (100% - 18px))}
 .raise-ticks{position:absolute;left:0;right:0;top:2px;height:20px;pointer-events:none;z-index:1}
-.raise-ticks i{position:absolute;top:0;width:2px;height:20px;margin-left:-1px;border-radius:1px;background:#f4efe4}
+.raise-ticks i{position:absolute;top:0;width:2px;height:20px;margin-left:-1px;border-radius:1px;background:#f4efe4;left:calc(9px + var(--at,0) * (100% - 18px))}
 .raise-scale input[type=range]{position:absolute;top:0;left:0;width:100%;height:24px;margin:0;background:transparent;appearance:none;cursor:pointer;z-index:2}
 .raise-scale input[type=range]:disabled{cursor:default}
 .raise-scale input[type=range]::-webkit-slider-runnable-track{height:8px;background:transparent}
@@ -103,7 +106,7 @@ body[data-skin] .btn.bet.allin,body[data-skin] .raisebox .btn.allin,body[data-sk
 .moneybox .money-read{display:flex;flex-direction:column;align-items:center;gap:4px}
 .moneybox .money-avail{color:#8f877c;font-size:12px;line-height:1.3}
 .moneybox .raise-scale{height:28px}
-.moneybox .raise-line .fill{position:absolute;top:0;height:100%;width:0}
+.moneybox .raise-line .fill{position:absolute;top:0;height:100%;left:calc(9px + var(--l,0) * (100% - 18px));width:calc(var(--w,0) * (100% - 18px))}
 .moneybox .raise-line .fill.plus{background:#2f7d4f}
 .moneybox .raise-line .fill.minus{background:#a8463c}
 body[data-skin] .hero .betzone.has-move,body[data-skin] .hero .betzone.has-note{height:auto;max-height:none;min-height:96px;flex-direction:column;gap:6px}

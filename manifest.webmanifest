@@ -1,7 +1,7 @@
 {
-  "name": "Verve Poker",
-  "short_name": "Verve",
-  "description": "和朋友或电脑打德州扑克：Verve 的私人牌桌",
+  "name": "Surpr!se Poker",
+  "short_name": "Surpr!se",
+  "description": "和朋友或电脑打德州扑克：Surpr!se 的私人牌桌",
   "lang": "zh-CN",
   "start_url": "./index.html",
   "scope": "./",

@@ -8,6 +8,8 @@ body[data-view="table"]{overflow-x:hidden}
 .top .right{display:flex;align-items:center;gap:6px;flex:none}
 .top .pills:empty{display:none}
 h1{text-overflow:ellipsis}
+/* on a phone, beside the tabs and 退出牌桌, the name is cut to SURPR!SE; the lobby shows all of it */
+@media (max-width:700px){body:not([data-view="menu"]) h1 .wm-tail{display:none}}
 .pills{flex-wrap:nowrap}
 .nav button{font-size:13px}
 .morewrap{position:relative;flex:none}

@@ -110,9 +110,9 @@ export const EN = {
   返回: 'Back',
   关闭: 'Close',
   // 关于 (about)
-  '关于 Verve Poker': 'About Verve Poker',
-  'Verve Poker 是为手机设计的无限注德州扑克，打开网页就能玩，不用下载安装。':
-    "Verve Poker is no-limit Texas Hold'em made for phones. It runs in the browser, so there is nothing to install.",
+  '关于 Surpr!se Poker': 'About Surpr!se Poker',
+  'Surpr!se Poker 是为手机设计的无限注德州扑克，打开网页就能玩，不用下载安装。':
+    "Surpr!se Poker is no-limit Texas Hold'em made for phones. It runs in the browser, so there is nothing to install.",
   '每天 1,000': '1,000 a day',
   '每人每天有 1,000 余额，美东时间午夜重置；第二天重新留名，从 1,000 开始。':
     'Everyone gets a balance of 1,000 each day. It resets at midnight US Eastern; the next day you leave a name again and start from 1,000.',
@@ -327,10 +327,10 @@ export const EN = {
   请出: 'Remove',
   '确认请出？': 'Remove them?',
   已离桌: 'left',
-  '你是房主。发牌在 Verve 服务器上进行，你离开或锁屏都不影响牌局。':
-    "You're the host. The cards are dealt on the Verve server, so leaving or locking your screen doesn't stop the game.",
-  '发牌在 Verve 服务器上进行。你的底牌只发给你，别人（包括房主）都看不到。':
-    'The cards are dealt on the Verve server. Your hole cards go only to you; nobody else, the host included, can see them.',
+  '你是房主。发牌在 Surpr!se 服务器上进行，你离开或锁屏都不影响牌局。':
+    "You're the host. The cards are dealt on the Surpr!se server, so leaving or locking your screen doesn't stop the game.",
+  '发牌在 Surpr!se 服务器上进行。你的底牌只发给你，别人（包括房主）都看不到。':
+    'The cards are dealt on the Surpr!se server. Your hole cards go only to you; nobody else, the host included, can see them.',
   账本: 'Ledger',
   '一手 {n}': 'Buy-in {n}',
   买入: 'In',
@@ -347,8 +347,8 @@ export const EN = {
   '还没有买入或退出记录。': 'No buy-ins or cash-outs yet.',
   牌局记录: 'Hand log',
   '最近 {n} 条': 'last {n}',
-  '洗牌用 crypto.getRandomValues 做无偏 Fisher–Yates，每手重洗一副 52 张。练习模式在你的浏览器里洗牌发牌；正常模式和好友房间由 Verve 服务器（Cloudflare）洗牌发牌，每位玩家的底牌经加密连接只发给本人，其他人（包括房主）的浏览器里都没有，摊牌时才亮出来。轮到真人时限 45 秒，超时自动过牌或弃牌。':
-    "Cards are shuffled with crypto.getRandomValues (an unbiased Fisher–Yates), a fresh 52-card deck every hand. Practice deals in your browser; regular tables and friends rooms are dealt by the Verve server (Cloudflare), and each player's hole cards go over an encrypted connection to that player alone, in nobody else's browser (the host's included) until the showdown. A player has 45 seconds a turn; after that they check or fold automatically.",
+  '洗牌用 crypto.getRandomValues 做无偏 Fisher–Yates，每手重洗一副 52 张。练习模式在你的浏览器里洗牌发牌；正常模式和好友房间由 Surpr!se 服务器（Cloudflare）洗牌发牌，每位玩家的底牌经加密连接只发给本人，其他人（包括房主）的浏览器里都没有，摊牌时才亮出来。轮到真人时限 45 秒，超时自动过牌或弃牌。':
+    "Cards are shuffled with crypto.getRandomValues (an unbiased Fisher–Yates), a fresh 52-card deck every hand. Practice deals in your browser; regular tables and friends rooms are dealt by the Surpr!se server (Cloudflare), and each player's hole cards go over an encrypted connection to that player alone, in nobody else's browser (the host's included) until the showdown. A player has 45 seconds a turn; after that they check or fold automatically.",
 
   // ---- what the dealer writes into the table's state (tx)
   高牌: 'High card',

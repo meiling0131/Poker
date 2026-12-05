@@ -2,7 +2,7 @@
   <img src="docs/pocket-aces.svg" width="300" alt="一对 A：黑桃 A 和红心 A，旁边两枚筹码">
 </p>
 
-<h1 align="center">Verve Poker</h1>
+<h1 align="center">Surpr!se Poker</h1>
 
 <p align="center">
   <a href="README.md">English</a> · <b>简体中文</b>
@@ -25,7 +25,7 @@
 
 ### 改动
 
-- **正常模式在服务器上进行。** 以前和机器人打是在你的浏览器里发牌；现在每位玩家在 Verve 服务器（Cloudflare Durable Object）上有自己的牌桌，由服务器发牌、跑机器人、记录一切。练习模式仍在浏览器里。
+- **正常模式在服务器上进行。** 以前和机器人打是在你的浏览器里发牌；现在每位玩家在 Surpr!se 服务器（Cloudflare Durable Object）上有自己的牌桌，由服务器发牌、跑机器人、记录一切。练习模式仍在浏览器里。
 - **钱。** 以前每日 1,000 的额度记在浏览器里；现在每位玩家在数据库里有真实余额：每天（美东时间）从 1,000 开始，每次买入和取出都由服务器核对。
 - **盲注。** 填盲注的输入框换成三张桌：1/2 最低买入 200，2/5 最低 500，5/10 最低 1,000。余额不够的那一档会变灰。
 - **买入和取出。** 固定的「买一手 +200 / 退一手 −200」换成一个银行面板，滑杆按最低买入的整数倍调整。不在牌局里就立即执行，否则等你弃牌或这一手结束后执行。
@@ -144,11 +144,12 @@ js/
   net.js            服务器客户端：用 WebSocket 实现 doc/onSnapshot 接口；好友房间列表
   actions.js        你的操作：Call、加注滑杆和预设、带找零的 Bet、弃牌和全下的确认、银行面板、自动整理
   modes.js          大厅、练习、正常、联机之间切换；服务器消息
-  ui/               各块界面（大厅和弹窗、牌桌、你的座位、记录页）和事件处理
+  ui/               各块界面（大厅和弹窗、牌桌、你的座位、记录页）和事件处理；重绘时就地修补页面（morph.js），
+                    进行中的动画、输入框焦点和已输入的文字都不会被打断
                     anim.js：动画和配套的音效
                     table3d.js：3D 牌桌（three.js），tex3d.js 画它的贴图，view3d.js 负责开关
   vendor/three.js   three.js 里 3D 牌桌用到的部分（由 tools/three 生成）
-server/             Verve 服务器（Cloudflare Worker + Durable Objects）
+server/             游戏服务器（Cloudflare Worker + Durable Objects）
   worker.js         路由（见下）和每分钟一次的定时任务
   room.js           一张牌桌：运行 js/engine.js、处理钱的请求、每天的结算（闹钟）
   bank.js           transactions 里的现金和筹码记录
@@ -190,7 +191,7 @@ npm run check        # eslint + 测试；import map 没更新也会报错
 
 玩家看到的字都用中文写，再套上 `tr()`（`tr('盲注 {sb}/{bb}',{sb,bb})`），英文加到 `js/lang-en.js`。发牌方写进牌桌状态的文字保持中文，显示时由 `tx()` 和 `lang-en.js` 里的规则翻译。`tests/i18n.test.js` 会在这些情况报错：某段文字没有英文、有中文没套 `tr()`、或者英文模式下牌桌上还冒出中文。
 
-推到 `main` 就会部署到 https://verve.vpoker.workers.dev：`.github/workflows/deploy.yml` 先跑检查，确认 D1 数据库 `verve` 存在（第一次会自动创建），执行新的数据库迁移，然后部署 Worker。需要仓库 Secret `CLOUDFLARE_API_TOKEN`：来自 `wrangler.jsonc` 里那个 Cloudflare 账号的令牌，权限要有 Workers Scripts: Edit 和 D1: Edit。这一点和其他部署方式见 [DEPLOY.md](DEPLOY.md)。别处的网页副本（比如 GitHub Pages）连的也是这个服务器（`js/config.js` 里的 `SERVER_URL`）。
+推到 `main` 就会部署到 https://verve.vpoker.workers.dev（Worker、D1 数据库和网址沿用游戏最早的名字 Verve）：`.github/workflows/deploy.yml` 先跑检查，确认 D1 数据库 `verve` 存在（第一次会自动创建），执行新的数据库迁移，然后部署 Worker。需要仓库 Secret `CLOUDFLARE_API_TOKEN`：来自 `wrangler.jsonc` 里那个 Cloudflare 账号的令牌，权限要有 Workers Scripts: Edit 和 D1: Edit。这一点和其他部署方式见 [DEPLOY.md](DEPLOY.md)。别处的网页副本（比如 GitHub Pages）连的也是这个服务器（`js/config.js` 里的 `SERVER_URL`）。
 
 ### 服务器接口
 

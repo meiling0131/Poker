@@ -2,7 +2,7 @@
   <img src="docs/pocket-aces.svg" width="300" alt="A pair of aces: the ace of spades and the ace of hearts, with two poker chips">
 </p>
 
-<h1 align="center">Verve Poker</h1>
+<h1 align="center">Surpr!se Poker</h1>
 
 <p align="center">
   <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
@@ -25,7 +25,7 @@ The original game had the engine, the six bots, the chip-true table, practice pl
 
 ### Changed
 
-- **Regular play runs on the server.** A game against bots used to be dealt in your browser. Now each player gets a private table on the Verve server (a Cloudflare Durable Object), which deals, runs the bots and records everything. Practice still runs in the browser.
+- **Regular play runs on the server.** A game against bots used to be dealt in your browser. Now each player gets a private table on the Surpr!se server (a Cloudflare Durable Object), which deals, runs the bots and records everything. Practice still runs in the browser.
 - **Money.** The daily allowance of 1,000 used to be kept in the browser. Now each player has a real balance in the database: 1,000 at the start of each day (US Eastern), checked by the server on every buy-in and cash-out.
 - **Stakes.** The blind fields are replaced by three tables: 1/2 with a 200 minimum buy-in, 2/5 with 500, and 5/10 with 1,000. A stake you can't afford is greyed out.
 - **Buying in and cashing out.** The fixed 买一手 +200 / 退一手 −200 buttons are replaced by one bank panel with a slider in steps of the minimum buy-in. A request runs at once if you aren't in a hand, and otherwise as soon as you fold or the hand ends.
@@ -145,11 +145,12 @@ js/
   actions.js        your actions: Call, the raise slider and its presets, Bet with change, the Fold and
                     All in confirmations, the bank panel, auto-tidy
   modes.js          lobby, practice, regular and online; server messages
-  ui/               views (lobby and its popups, table, your seat, records) and event handlers
+  ui/               views (lobby and its popups, table, your seat, records) and event handlers; a redraw patches
+                    the page in place (morph.js), so animations under way, focus and typed text carry through it
                     anim.js: animations and the sounds that go with them
                     table3d.js: the 3D table (three.js), with tex3d.js (its pictures) and view3d.js (switching it)
   vendor/three.js   three.js, the parts the 3D table uses (built by tools/three)
-server/             the Verve server (Cloudflare Worker + Durable Objects)
+server/             the game server (Cloudflare Worker + Durable Objects)
   worker.js         routes (below) and the every-minute schedule
   room.js           one table: runs js/engine.js, money requests, the day's close (alarms)
   bank.js           cash and chip rows in transactions
@@ -191,7 +192,7 @@ npm run check        # eslint + tests; also fails if the import map is stale
 
 Text a player sees is written in Chinese and put through `tr()` (`tr('盲注 {sb}/{bb}',{sb,bb})`), with its English added to `js/lang-en.js`. What the dealer writes into the table's state stays Chinese and is translated where it is shown, by `tx()` and the patterns in `lang-en.js`. `tests/i18n.test.js` fails on a text with no English, a Chinese text left outside `tr()`, or a line on the table that comes out with Chinese in English.
 
-A push to `main` deploys to https://verve.vpoker.workers.dev: `.github/workflows/deploy.yml` runs the checks, makes sure the D1 database `verve` exists (creating it the first time), applies new migrations and deploys the Worker. It needs the repository secret `CLOUDFLARE_API_TOKEN`, a token from the Cloudflare account in `wrangler.jsonc` with Workers Scripts: Edit and D1: Edit. See [DEPLOY.md](DEPLOY.md) for that and the other ways to deploy. A copy served anywhere else, like GitHub Pages, plays against the same server (`SERVER_URL` in `js/config.js`).
+A push to `main` deploys to https://verve.vpoker.workers.dev (the Worker, its D1 database and the address keep the game's first name, Verve): `.github/workflows/deploy.yml` runs the checks, makes sure the D1 database `verve` exists (creating it the first time), applies new migrations and deploys the Worker. It needs the repository secret `CLOUDFLARE_API_TOKEN`, a token from the Cloudflare account in `wrangler.jsonc` with Workers Scripts: Edit and D1: Edit. See [DEPLOY.md](DEPLOY.md) for that and the other ways to deploy. A copy served anywhere else, like GitHub Pages, plays against the same server (`SERVER_URL` in `js/config.js`).
 
 ### Server routes
 
