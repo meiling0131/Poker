@@ -5,7 +5,7 @@ import {requestBotReset,startHand} from '../engine.js';
 import {SOUND,beep,setSOUND} from '../fx.js';
 import {enterBots,enterHU,enterOnline,exitTable} from '../modes.js';
 import {approveBuy,joinTable,kick,leaveTable,newRoomCode,normRoom,roomLink,unkick} from '../online.js';
-import {SHOW_HAND,SKIN,PRESET,PRESETS,applyPreset,readStakeForm,setSHOW_HAND,setSkin} from '../settings.js';
+import {SHOW_HAND,SKIN,PRESET,PRESETS,T3D,applyPreset,readStakeForm,set3D,setSHOW_HAND,setSkin} from '../settings.js';
 import {LOBBY,M,PROFILE,PUSH,S,SPEED,VIEW,setFLASH,setPROFILE,setPUSH,setSPEED,setVIEW} from '../state.js';
 import {bookKey,lockedIn,maxRaiseTo,minRaiseTo,mySeat,myTurn,potTotal} from '../table.js';
 import {EMO_OPEN,sendEmoji,setEMO_OPEN} from '../talk.js';
@@ -68,6 +68,7 @@ function applySettings(){
   if(d.sound!==SOUND){setSOUND(d.sound);store.set('poker.sfx',SOUND?'on':'off');if(SOUND)beep();}
   setSPEED(d.speed);store.set('poker.speed',String(d.speed));
   setSkin(d.skin);
+  if(d.t3d!==T3D)set3D(d.t3d);
   const lang=d.lang!==LANG;if(lang)setLang(d.lang);
   setNamePopup(false);if(lang)render();else renderMenu();
 }
@@ -111,11 +112,12 @@ document.addEventListener('click',e=>{
   if(PROFILE&&!e.target.closest('.seatcard')){setPROFILE(null);if(S)renderTable();}
   const t=e.target.closest('button');if(!t)return;
   // 设置: a draft of the current settings; 确认 applies it, 取消 drops it
-  if(t.dataset.settings!=null){setSettingsDraft({sound:SOUND,speed:SPEED,skin:SKIN,lang:LANG});setNamePopup(true);setNameAsk('settings');renderMenu();return;}
+  if(t.dataset.settings!=null){setSettingsDraft({sound:SOUND,speed:SPEED,skin:SKIN,t3d:T3D,lang:LANG});setNamePopup(true);setNameAsk('settings');renderMenu();return;}
   if(t.dataset.setLang){setSettingsDraft({lang:t.dataset.setLang});renderMenu();return;}
   if(t.dataset.setSound){setSettingsDraft({sound:t.dataset.setSound==='1'});renderMenu();return;}
   if(t.dataset.setSpeed){setSettingsDraft({speed:+t.dataset.setSpeed});renderMenu();return;}
   if(t.dataset.setSkin){setSettingsDraft({skin:t.dataset.setSkin});renderMenu();return;}
+  if(t.dataset.setT3d){setSettingsDraft({t3d:t.dataset.setT3d==='1'});renderMenu();return;}
   if(t.dataset.about!=null){setNamePopup(true);setNameAsk('about');renderMenu();return;}
   if(t.dataset.langPick){setLang(t.dataset.langPick);$('langPopup').hidden=true;render();return;}
   // the name pill: no name yet asks for one; with a name it opens the menu (查看数据, 修改名字, 清除账号, 返回)

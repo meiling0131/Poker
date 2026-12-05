@@ -36,6 +36,7 @@ The original game had the engine, the six bots, the chip-true table, practice pl
 - **Stronger bots.** Before the flop they play standard 7-handed charts (`js/preflop.js`), with mixed frequencies so the borderline hands don't give the range away. They remember how each player plays (steals, folds to 3-bets, folds to bets, c-bets, bluffs shown down) and push back against the ones who take too much. After the flop they defend at least the minimum against bets, use the same river sizes with value and bluffs, know that a pair or trips on the board is everyone's and that four to a flush or a straight threatens a lone pair, and call an all-in whenever the price is right (twenty chips into a pot of two thousand). Heads up after the flop they play from a strategy table learned offline by a solver ([tools/solver](tools/solver/README.md)), leaned on what they know of you; the first table was trained on a CPU, and a GPU run makes a finer one. On the flop, exact solves of a few hundred flops by an open-source solver ([tools/flops](tools/flops/README.md)) come first once they have been run. Against a calling station, in multiway pots and before the flop they use their own rules.
 - **The table.** The dealer, small blind and big blind are marked with D, S and B chips beside the names. A 45-second ring counts down each turn, and your hand type is shown as you play. Cards are dealt one at a time, and the bots wait until every card has landed.
 - **The look (2.5D).** The table tilts away from you, with its front edge showing and a light over the middle; the board cards lie on it. The chairs (houndstooth on the first floor, leather on the second), the seat plates, cards, chips, the bet tray and the buttons all have depth. Cards and chips are tossed along an arc, and cards turn over in 3D. All of it is CSS (`css/9-depth.css`), so it stays light on a phone.
+- **The 3D table.** With 设置 → 3D 牌桌 on (the default), three.js draws a real table under the page: a walnut or stone top with a raised rim, under a lamp that leaves the corners darker and casts soft shadows. The board, your cards and the chips are 3D: your cards fly up from the middle face down, spinning, and turn over in your hand; board cards turn over where they lie; bets are tossed from the seats, swept into the pot, and the pot flies to the winner. The seats with their small cards, the plates, labels and buttons stay HTML over it. The HTML table still lays everything out and the 3D objects are put where its cards and chips are, so both share one layout (`js/ui/table3d.js`). Turned off, in a browser without WebGL, or when the GPU drops the page, you get the 2.5D table above. three.js (r187, MIT) is bundled into `js/vendor/three.js` (`tools/three/build.sh`) and loaded only when the 3D table is on, about 145 KB gzipped.
 - **The player card.** Tapping a seat opens the same stats popup as the lobby's 查看数据 (view stats).
 - **The lobby.** Your balance in large type, a name pill, a scrolling leaderboard, the stake tiles and flat buttons.
 - **Sound.** The generated beep is replaced by sound files for your turn, the run-it-twice choice, every action, each card dealt, each board card, the payout and completed bank transactions.
@@ -63,7 +64,7 @@ The original game had the engine, the six bots, the chip-true table, practice pl
 - **English.** The whole game is in Chinese or English. The first time the page opens it asks which (选择语言 · Choose your language), and 设置 → 语言 (Settings → Language) changes it later. Each player sees the table in their own language, even in a friends room with players of both.
 - **关于 (about).** What the game is and how a day goes.
 - **Turing and 单挑 (heads-up).** 奶龙's seat now belongs to **Turing**, a bot trained offline for heads-up play: counterfactual regret minimisation (discounted CFR) on a GPU over a card abstraction of exact expected hand strength, with strategies for eleven stack depths from 7 to 100 big blinds ([tools/turing](tools/turing/README.md)). The lobby's **单挑模式** (heads-up) button opens a practice table with only you and turing. There it plays that strategy from a WebAssembly module in your browser, re-solves the rest of the hand from the turn on (about a second a decision, in a background thread, so the table never stalls), and leans it on what it sees of you (folding too much, calling too much, betting too much). At the 7-handed tables it plays the bots' common core without a personality, since its trained strategy is for two players only. It kept 奶龙's id, so the history stays (migration `0006_turing.sql`).
-- **设置 (settings).** 游戏音效 turns all sounds on or off. 机器人速度 (bot speed) offers 较慢, 中等 (the default) and 较快. 牌桌 picks the first or the second floor.
+- **设置 (settings).** 游戏音效 turns all sounds on or off. 机器人速度 (bot speed) offers 较慢, 中等 (the default) and 较快. 牌桌 picks the first or the second floor. 3D 牌桌 turns the 3D table on or off.
 - **Developer tools.** `/d1` is a page for browsing the local database. `/audit` checks every balance against the ledger. Both only work on your own machine.
 - **Tests.** Tests for the server, the money, the database writes, the day's close, the leaderboard, the sounds and your betting buttons, and the bots' decisions in set spots: 107 in all.
 
@@ -146,6 +147,8 @@ js/
   modes.js          lobby, practice, regular and online; server messages
   ui/               views (lobby and its popups, table, your seat, records) and event handlers
                     anim.js: animations and the sounds that go with them
+                    table3d.js: the 3D table (three.js), with tex3d.js (its pictures) and view3d.js (switching it)
+  vendor/three.js   three.js, the parts the 3D table uses (built by tools/three)
 server/             the Verve server (Cloudflare Worker + Durable Objects)
   worker.js         routes (below) and the every-minute schedule
   room.js           one table: runs js/engine.js, money requests, the day's close (alarms)
@@ -164,6 +167,7 @@ tools/              stamp.js (module versions), simulate.js, exploit.js and benc
   solver/           the GPU solver that trains the bots' postflop table (Python, PyTorch)
   flops/            exact flop solves with the open-source postflop-solver, condensed for the bots (Rust, Python)
   turing/           Turing, the heads-up bot: its trainer (CUDA, Python) and engine (Rust, compiled to WebAssembly)
+  three/            rebuilds js/vendor/three.js from npm's three.js (esbuild)
 DATABASE.md         every table and rule of the database
 DEPLOY.md           deploying to Cloudflare
 ```

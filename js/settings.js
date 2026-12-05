@@ -39,4 +39,7 @@ const validSkin=v=>SKINS.some(([k])=>k===v);
 export let SKIN=validSkin(store.get('poker.skin'))?store.get('poker.skin'):'f1';
 export function applySkin(){document.body.dataset.skin=SKIN;}
 export function setSkin(v){SKIN=validSkin(v)?v:'f1';store.set('poker.skin',SKIN);applySkin();}
+// 3D 牌桌 (设置): the table drawn in 3D by three.js (ui/view3d.js); on unless turned off
+export let T3D=store.get('poker.3d')!=='off';
+export function set3D(v){T3D=!!v;store.set('poker.3d',T3D?'on':'off');}
 

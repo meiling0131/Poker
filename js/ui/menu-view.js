@@ -109,9 +109,9 @@ export function statView({k,data,foot,today=true}){
         <div class="usernamePopup-actions">${foot}</div>`;
 }
 // 设置: changes are a draft until 确认. sound: every sound effect (游戏音效); speed: how long a bot thinks (ms);
-// skin: which floor's table (牌桌).
+// skin: which floor's table (牌桌); t3d: the table drawn in 3D (3D 牌桌).
 export const SPEEDS=[[1100,N_('较慢')],[650,N_('中等')],[250,N_('较快')]];
-let DRAFT={sound:true,speed:650,skin:'f1',lang:'zh'};
+let DRAFT={sound:true,speed:650,skin:'f1',t3d:true,lang:'zh'};
 export function setSettingsDraft(d){DRAFT=Object.assign({},DRAFT,d);}
 export function settingsDraft(){return DRAFT;}
 function settingsHTML(named,back){
@@ -121,6 +121,7 @@ function settingsHTML(named,back){
         <div class="set-row"><span>${tr('游戏音效')}</span><div class="seg">${[[false,N_('关闭§off')],[true,N_('启用')]].map(([v,l])=>`<button type="button" data-set-sound="${v?1:0}"${DRAFT.sound===v?' class="on"':''}>${tr(l)}</button>`).join('')}</div></div>
         <div class="set-row"><span>${tr('机器人速度')}</span><div class="seg">${SPEEDS.map(([v,l])=>`<button type="button" data-set-speed="${v}"${DRAFT.speed===v?' class="on"':''}>${tr(l)}</button>`).join('')}</div></div>
         <div class="set-row"><span>${tr('牌桌')}</span><div class="seg">${SKINS.map(([k,l,d])=>`<button type="button" data-set-skin="${k}" title="${tr(d)}"${DRAFT.skin===k?' class="on"':''}>${tr(l)}</button>`).join('')}</div></div>
+        <div class="set-row"><span>${tr('3D 牌桌')}</span><div class="seg">${[[false,N_('关闭§off')],[true,N_('启用')]].map(([v,l])=>`<button type="button" data-set-t3d="${v?1:0}"${DRAFT.t3d===v?' class="on"':''}>${tr(l)}</button>`).join('')}</div></div>
         <div class="usernamePopup-actions">
           <button type="button" class="go amber" data-name="settings-ok">${tr('确认')}</button>
           ${back('dismiss',tr('取消'))}

@@ -5,11 +5,13 @@ const browser = Object.fromEntries([
   'TextEncoder', 'TextDecoder', 'Uint8Array', 'Uint32Array', 'URLSearchParams', 'matchMedia', 'AudioContext',
   'URL', 'WebSocket', 'fetch', 'performance', 'requestAnimationFrame',
   'WebAssembly', 'Blob', 'Response', 'DecompressionStream', 'Worker', 'self',
+  'ResizeObserver', 'devicePixelRatio', 'getComputedStyle', 'cancelAnimationFrame', 'Event', 'WebGLRenderingContext',
 ].map(n => [n, 'readonly']));
 const node = Object.fromEntries(['process', 'URL', 'structuredClone', 'Request', 'setImmediate'].map(n => [n, 'readonly']));
 const worker = Object.fromEntries(['WebSocketPair', 'Response', 'URL', 'console', 'setTimeout', 'clearTimeout', 'crypto', 'TextEncoder', 'Uint8Array'].map(n => [n, 'readonly']));
 
 export default [
+  { ignores: ['js/vendor/**'] },   // three.js, bundled by tools/three/build.sh
   {
     files: ['js/**/*.js'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: browser },
