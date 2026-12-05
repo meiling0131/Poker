@@ -7,34 +7,25 @@ import { miniStack, miniStackC, pilesC, potStack, topChip } from './chips-view.j
 import { avatarOf } from '../talk.js';
 import { $, cdSpan, esc, fmt } from '../util.js';
 import { GREW, after, dealCard, flipCard, sync } from './anim.js';
+import { morph, timeless } from './morph.js';
 import { statView, statsView } from './menu-view.js';
 import { tr, tx } from '../i18n.js';
 
-// Every action redraws the table; a bubble pops in only the first time it is drawn, then stays still.
-const SHOWN = new Set();
+// A speech bubble by a seat; it pops in when first drawn and stays (morph.js keeps it) until it runs out.
 function bubbleHTML(p, i, cls) {
   if (!p.say || p.say.until <= Date.now()) return '';
-  const k = p.say.until + '|' + p.say.t,
-    fresh = !SHOWN.has(k);
-  if (fresh) {
-    SHOWN.add(k);
-    if (SHOWN.size > 200) SHOWN.clear();
-  }
-  return `<div class="bubble${cls ? ' ' + cls : ''}${fresh ? '' : ' still'}" data-seat="${i}" data-bubble-until="${p.say.until}">${esc(tx(p.say.t))}</div>`;
+  return `<div class="bubble${cls ? ' ' + cls : ''}" data-seat="${i}" data-bubble-until="${p.say.until}">${esc(tx(p.say.t))}</div>`;
 }
-// A redraw costs a phone a full layout of the page. Drawing the same thing again is skipped (clocks and animation
-// phases moving on don't count: they run by themselves), and a full redraw measures the page once, after both
-// the table and your seat are written: settle() waits for the end of drawAll().
+// Every change at the table redraws it. Drawing the same thing again is skipped (clocks and animation times
+// moving on don't count: they run by themselves); otherwise only what differs is changed (morph.js). Changes
+// are measured once, after both the table and your seat are written: settle() waits for the end of drawAll().
 export function draw(el, html) {
-  const key = html
-    .replace(/(--ph:|--d:|--age:|animation-delay:)-?\d+ms/g, '$1')
-    .replace(/(data-until="\d+">)\d+s</g, '$1<')
-    .replace(/\(\d+s\)/g, '');
-  if (el._key === key && el.firstChild && el.firstChild === el._first) return false;
-  el.innerHTML = html;
+  const key = timeless(html);
+  if (el._key === key && el.firstChild === el._first) return false;
+  const changed = morph(el, html);
   el._key = key;
   el._first = el.firstChild;
-  return true;
+  return changed;
 }
 let HOLD = 0,
   OWED = false;
@@ -240,14 +231,21 @@ export function seatName(p) {
 }
 export const betHTML = (a, c, i) =>
   `<div class="bet${i != null && GREW.has(i) ? ' pop' : ''}"${i != null ? ` data-bet-seat="${i}"` : ''}>${c ? miniStackC(c) : miniStack(a)}${fmt(a)}</div>`;
-// a bar around the profile, draining across the time this player has to act
+// The clock along the bottom of the plate of the player to act, draining across the time they have.
 export function ringHTML() {
   if (!S.deadline || !S.actMs) return '';
   const left = S.deadline - Date.now();
   if (left <= 0) return '<i class="ring done"></i>';
   const gone = Math.max(0, S.actMs - left);
-  return `<i class="ring" style="animation-duration:${S.actMs}ms;animation-delay:-${Math.round(gone)}ms"></i>`;
+  return `<i class="ring" data-turn="${S.turn}" style="animation-duration:${S.actMs}ms;animation-delay:-${Math.round(gone)}ms"></i>`;
 }
+// The dealer button and the blinds by a name (heads up the button is the small blind: D says it).
+export function marksHTML(i) {
+  if (i === S.dealer) return `<i class="dbtn">D</i>${i === S.bbPos ? bigBlind() : ''}`;
+  if (i === S.sbPos) return `<i class="blind sb" title="${tr('小盲')}">S</i>`;
+  return i === S.bbPos ? bigBlind() : '';
+}
+const bigBlind = () => `<i class="blind bb" title="${tr('大盲')}">B</i>`;
 // Where the seats go, in % of the table, going clockwise from the seat on your left.
 // Wide screens: round an ellipse, leaving the bottom middle for your own seat.
 // Phones: rows along the top and down both sides, clear of the board in the middle.
@@ -334,43 +332,50 @@ export function seatPositions(n, heroSeated) {
   }
   return out;
 }
+// Another player's seat: their two cards (face down, or shown), their plate (tap it for their stats) and under
+// it their bet, or what they last did. pos: where the seat goes, wide screens (x, y) and phones (mx, my).
 export function seatHTML(i, pos, compact) {
   const p = S.seats[i],
-    cls = ['seat'];
+    live = p.inHand && S.street !== 'idle';
+  const cls = ['seat'];
   if (compact) cls.push('compact');
   if (S.actor === i) cls.push('turn');
   if (p.folded || p.leaving || (!p.inHand && S.street !== 'idle')) cls.push('dim');
   if (p.win) cls.push('win');
   if (p.shown) cls.push('show');
-  let cards = '';
-  const hot = HOT;
-  if (p.inHand && !p.folded && S.street !== 'idle')
-    cards = [0, 1]
-      .map(k => {
-        const c = p.shown ? p.shown[k] : null;
-        return cardHTML(c, 'mini' + (c != null && hot.has(c) && p.win ? ' hot' : ''), dealCard(i, k));
-      })
-      .join('');
-  const liveSeat = p.inHand && S.street !== 'idle';
-  const marks = [
-    liveSeat && i === S.dealer ? '<i class="dbtn">D</i>' : '',
-    liveSeat && i === S.sbPos && i !== S.dealer ? `<i class="blind sb" title="${tr('小盲')}">S</i>` : '', // heads up the button is the small blind: D says it
-    liveSeat && i === S.bbPos ? `<i class="blind bb" title="${tr('大盲')}">B</i>` : '',
-  ].join('');
-  let act;
-  if (S.runout && S.runout.stage === 'vote' && S.runout.voters.includes(i))
-    act = `<div class="act vote">${S.runout.votes[i] ? (S.runout.votes[i] === 2 ? tr('选：跑两次') : tr('选：跑一次')) : tr('选择中…')}</div>`;
-  else if (S.actor === i && S.deadline && p.kind === 'human')
-    act = `<div class="act">${tr('思考中')} ${cdSpan(S.deadline)}</div>`;
-  else if (p.bet > 0 && !p.shown) act = betHTML(p.bet, p.betChips, i);
-  else
-    act = `<div class="act">${esc(tx(p.shown ? p.handName : p.last) || (p.qBuy ? tr('买入待生效') : '')) || '&nbsp;'}</div>`;
-  const ring = S.actor === i ? ringHTML() : '';
-  return `<div class="${cls.join(' ')}" data-i="${i}" style="--x:${pos.x.toFixed(2)}%;--y:${pos.y.toFixed(2)}%;--px:${pos.mx}%;--py:${pos.my}%;--ph:-${Date.now() % 1600}ms">
+  const cards =
+    live && !p.folded
+      ? [0, 1]
+          .map(k => {
+            const c = p.shown ? p.shown[k] : null;
+            return cardHTML(c, 'mini' + (c != null && HOT.has(c) && p.win ? ' hot' : ''), dealCard(i, k));
+          })
+          .join('')
+      : '';
+  const name = seatName(p);
+  const nameCls = `nm${p.kind === 'human' ? ' human' : ''}${[...name].length > 5 ? ' long' : ''}`;
+  const place = `--x:${pos.x.toFixed(2)}%;--y:${pos.y.toFixed(2)}%;--px:${pos.mx}%;--py:${pos.my}%`;
+  return `<div class="${cls.join(' ')}" data-i="${i}" style="${place}">
     <div class="mc">${cards}</div>
-    <div class="plate" data-seat="${i}" role="button" tabindex="0" aria-label="${tr('{name} 的资料', { name: esc(seatName(p)) })}">${ring}<div class="nm${p.kind === 'human' ? ' human' : ''}${[...seatName(p)].length > 5 ? ' long' : ''}">${marks}<span>${esc(seatName(p))}</span></div><div class="stk">${topChip(p.stack)}<span class="num">${fmt(p.stack)}</span></div></div>
-    ${act}
+    <div class="plate" data-seat="${i}" role="button" tabindex="0" aria-label="${tr('{name} 的资料', { name: esc(name) })}">${S.actor === i ? ringHTML() : ''}
+      <div class="${nameCls}">${live ? marksHTML(i) : ''}<span>${esc(name)}</span></div>
+      <div class="stk">${topChip(p.stack)}<span class="num" data-n="${p.stack}">${fmt(p.stack)}</span></div>
+    </div>
+    ${seatNoteHTML(p, i)}
   </div>`;
+}
+// Under a seat: their run-it-twice vote, their clock while they think, their bet, or what they last did.
+function seatNoteHTML(p, i) {
+  const R = S.runout;
+  if (R && R.stage === 'vote' && R.voters.includes(i)) {
+    const v = R.votes[i];
+    return `<div class="act vote">${v ? (v === 2 ? tr('选：跑两次') : tr('选：跑一次')) : tr('选择中…')}</div>`;
+  }
+  if (S.actor === i && S.deadline && p.kind === 'human')
+    return `<div class="act">${tr('思考中')} ${cdSpan(S.deadline)}</div>`;
+  if (p.bet > 0 && !p.shown) return betHTML(p.bet, p.betChips, i);
+  const said = tx(p.shown ? p.handName : p.last) || (p.qBuy ? tr('买入待生效') : '');
+  return `<div class="act">${esc(said) || '&nbsp;'}</div>`;
 }
 // The winners' best five cards at a showdown, lit up on the board and in their hands.
 export let HOT = new Set();
@@ -411,45 +416,58 @@ export function renderTable() {
   // someone sits at the top middle (an odd number of others round the ellipse): the board moves down for their bets
   tb.classList.toggle('topmid', seated && (n - 1) % 2 === 1);
   HOT = winningCards();
-  const R = S.runout,
-    twice = R && R.times === 2 && R.stage !== 'vote';
-  const boardCards = (cards, key, size) => {
-    const out = [];
-    for (let k = 0; k < 5; k++) {
-      const c = cards[k];
-      out.push(
-        cardHTML(c, size + (c != null && HOT.has(c) ? ' hot' : ''), c != null ? flipCard(key, k) : ''),
-      );
-    }
-    return out.join('');
-  };
-  let result = '';
-  if (!M.ready) result = tr('正在等待连接...');
-  else if (S.street === 'done') result = resultCardHTML();
-  else if (R && R.stage === 'vote') result = tr('正在等待选择...');
-  else if (!M.host && SUBMITTED >= 0 && SUBMITTED < S.turn)
-    result = ''; // your action, shown before the server has answered
-  else if ((R && R.stage === 'deal') || (S.actor < 0 && S.street !== 'idle')) result = tr('正在等待发牌…');
-  else if (!M.host && SUBMITTED === S.turn) result = M.server ? tr('提交中…') : tr('正在等待房主响应...');
-  else if (S.street === 'idle') result = S.mode === 'online' ? tr('正在等待玩家...') : tr('正在等待开局...');
-  else if (m >= 0 && S.seats[m].inHand && !S.seats[m].folded && !myHoleCards()) result = tr('正在等待发牌…');
-  let board2 = '';
-  if (twice)
-    board2 = `<div class="board two"><span class="bl">2</span>${boardCards(S.board2 || R.base, 'b', 'bd sm')}</div>`;
   let seats = '';
   for (let k = seated ? 1 : 0; k < n; k++) {
     const i = seated ? (m + k) % n : k;
     seats += seatHTML(i, pos[k], compact);
   }
   const talk = S.seats.map((p, i) => bubbleHTML(p, i, i === m ? 'hero-bubble' : '')).join('');
-  draw(
-    tb,
-    `<div class="center${twice ? ' twice' : ''}"><div class="pot">${twice ? '' : pilesC(S.potChips, { size: 13, max: 5 }) + potStack(S.potChips)}<span>${R && R.stage !== 'vote' && R.stage ? tr('全下') + ' · ' + (R.times === 2 ? tr('跑两次') : tr('跑一次')) : tr(STREET_CN[S.street] || '')}</span>${tr('底池')} <b class="num">${fmt(potTotal())}</b></div><div class="board${twice ? ' one' : ''}${HOT.size ? ' showdown' : ''}">${twice ? '<span class="bl">1</span>' : ''}${boardCards(S.board, 'a', twice ? 'bd sm' : 'bd')}</div>${board2}
-      <div class="result${S.street === 'done' ? ' done' : ''}">${result}</div></div>
-    ${seats}<div class="talk">${talk}</div>`,
-  );
+  draw(tb, `${centerHTML(m)}${seats}<div class="talk">${talk}</div>`);
   renderProfile();
   settle();
+}
+// The middle of the table: the pot, the board (two boards when it is run twice) and under them a note on what
+// the table is waiting for, or the hand's result.
+function centerHTML(m) {
+  const R = S.runout,
+    twice = R && R.times === 2 && R.stage !== 'vote';
+  const board = `<div class="board${twice ? ' one' : ''}${HOT.size ? ' showdown' : ''}">${twice ? '<span class="bl">1</span>' : ''}${boardCardsHTML(S.board, 'a', twice ? 'bd sm' : 'bd')}</div>`;
+  const board2 = twice
+    ? `<div class="board two"><span class="bl">2</span>${boardCardsHTML(S.board2 || R.base, 'b', 'bd sm')}</div>`
+    : '';
+  const result = `<div class="result${S.street === 'done' ? ' done' : ''}">${centerNote(m)}</div>`;
+  return `<div class="center${twice ? ' twice' : ''}">${potHTML(twice)}${board}${board2}${result}</div>`;
+}
+function potHTML(twice) {
+  const R = S.runout;
+  const street =
+    R && R.stage !== 'vote' && R.stage
+      ? tr('全下') + ' · ' + (R.times === 2 ? tr('跑两次') : tr('跑一次'))
+      : tr(STREET_CN[S.street] || '');
+  const chips = twice ? '' : pilesC(S.potChips, { size: 13, max: 5 }) + potStack(S.potChips);
+  const pot = potTotal();
+  return `<div class="pot">${chips}<span>${street}</span>${tr('底池')} <b class="num" data-n="${pot}">${fmt(pot)}</b></div>`;
+}
+// Five places on a board: its cards so far, turning over as they come (flipCard), the rest empty.
+function boardCardsHTML(cards, key, size) {
+  let out = '';
+  for (let k = 0; k < 5; k++) {
+    const c = cards[k];
+    out += cardHTML(c, size + (c != null && HOT.has(c) ? ' hot' : ''), c != null ? flipCard(key, k) : '');
+  }
+  return out;
+}
+function centerNote(m) {
+  const R = S.runout;
+  if (!M.ready) return tr('正在等待连接...');
+  if (S.street === 'done') return resultCardHTML();
+  if (R && R.stage === 'vote') return tr('正在等待选择...');
+  if (!M.host && SUBMITTED >= 0 && SUBMITTED < S.turn) return ''; // your action, shown before the server has answered
+  if ((R && R.stage === 'deal') || (S.actor < 0 && S.street !== 'idle')) return tr('正在等待发牌…');
+  if (!M.host && SUBMITTED === S.turn) return M.server ? tr('提交中…') : tr('正在等待房主响应...');
+  if (S.street === 'idle') return S.mode === 'online' ? tr('正在等待玩家...') : tr('正在等待开局...');
+  if (m >= 0 && S.seats[m].inHand && !S.seats[m].folded && !myHoleCards()) return tr('正在等待发牌…');
+  return '';
 }
 // A player's card: tap a seat for the same stats popup as the lobby's 查看数据, without the name being tappable.
 // Regular tables and friend rooms read today's stats from the database (/stats); a practice table, which has no
@@ -498,5 +516,5 @@ export function renderProfile() {
   if (!el) return;
   const h = M.mode ? profileHTML() : '';
   el.hidden = !h;
-  if (el.innerHTML !== h) el.innerHTML = h;
+  draw(el, h);
 }

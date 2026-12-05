@@ -7,7 +7,7 @@ import { renderHero } from './hero-view.js';
 import { closingLabel, renderHeader, renderMenu, setBoard } from './menu-view.js';
 import { fetchBoard } from '../player.js';
 import { renderRecords } from './records-view.js';
-import { drawAll, renderProfile, renderTable } from './table-view.js';
+import { draw, drawAll, renderProfile, renderTable } from './table-view.js';
 import { sync3D } from './view3d.js';
 import { $, dayPhase, easternDay, esc, resetInLabel, secsLeft } from '../util.js';
 import { tr } from '../i18n.js';
@@ -43,10 +43,10 @@ export function render() {
       : M.mode === 'online'
         ? tr('正在等待玩家...')
         : tr('正在等待开局...');
-    $('table').innerHTML = `<div class="center"><div class="result">${msg}</div></div>`;
-    $('meSeat').innerHTML = '';
-    $('hero').innerHTML = FLASH ? `<div class="flash">${esc(FLASH)}</div>` : '';
-    $('records').innerHTML = '';
+    draw($('table'), `<div class="center"><div class="result">${msg}</div></div>`);
+    draw($('meSeat'), '');
+    draw($('hero'), FLASH ? `<div class="flash">${esc(FLASH)}</div>` : '');
+    draw($('records'), '');
     return;
   }
   runPre();

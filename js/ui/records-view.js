@@ -5,7 +5,7 @@ import { BUY, isBotId } from '../config.js';
 import { M, S } from '../state.js';
 import { ZS, pct } from '../stats.js';
 import { bookKey, isKicked, isOwner, nameOfKey, nameOfUid, names, netOf } from '../table.js';
-import { seatName } from './table-view.js';
+import { draw, seatName } from './table-view.js';
 import { $, esc, fmt, sgn } from '../util.js';
 import { tr, tx } from '../i18n.js';
 
@@ -56,7 +56,7 @@ export function renderRecords() {
       ASKED = Date.now();
       serverRecords(true);
     }
-    el.innerHTML = `<p class="note">${tr('正在读取记录…')}</p>`;
+    draw(el, `<p class="note">${tr('正在读取记录…')}</p>`);
     return;
   }
   const tm = t => {
@@ -104,7 +104,9 @@ export function renderRecords() {
       }
       <p>${isOwner() ? tr('你是房主。发牌在 Verve 服务器上进行，你离开或锁屏都不影响牌局。') : tr('发牌在 Verve 服务器上进行。你的底牌只发给你，别人（包括房主）都看不到。')}</p></section>`
       : '';
-  el.innerHTML = `${statsHTML()}${invite}${people}
+  draw(
+    el,
+    `${statsHTML()}${invite}${people}
     <section class="panel"><h2>${tr('账本')} <span>${tr('一手 {n}', { n: fmt(BUY) })}</span></h2>
       <div class="scroll"><table class="book"><thead><tr><th>${tr('玩家')}</th><th>${tr('买入')}</th><th>${tr('退出')}</th><th>${tr('桌上')}</th><th>${tr('盈亏')}</th></tr></thead><tbody>${rows || `<tr><td colspan="5">${tr('还没有人买入。')}</td></tr>`}</tbody>
       <tfoot><tr><td>${tr('合计')}</td><td>${fmt(tin)}</td><td>${fmt(tout)}</td><td>${fmt(ton)}</td><td>${sgn(ton + tout - tin)}</td></tr></tfoot></table></div></section>
@@ -119,5 +121,6 @@ export function renderRecords() {
       ${S.ledger.length ? `<ol class="rec">${S.ledger.map(r => `<li><time>${tm(r.t)}</time><span class="k">${esc(nameOfKey(r.k))}</span><span class="${r.kind === 'buy' || (r.kind === 'reset' && r.amt < 0) ? 'buy' : 'cash'}">${r.kind === 'reset' ? `${tr('重置')} ${sgn(-r.amt)}` : `${r.kind === 'buy' ? tr('买一手') : r.kind === 'cash' ? tr('退一手') : tr('离桌带走')} ${fmt(r.amt)}`}</span></li>`).join('')}</ol>` : `<p>${tr('还没有买入或退出记录。')}</p>`}</section>
     <section class="panel"><h2>${tr('牌局记录')} <span>${tr('最近 {n} 条', { n: S.log.length })}</span></h2>
       <ol class="lg">${S.log.map(l => `<li class="${l.cls}">${names(tx(l.t))}</li>`).join('')}</ol></section>
-    <p class="note">${tr('洗牌用 crypto.getRandomValues 做无偏 Fisher–Yates，每手重洗一副 52 张。练习模式在你的浏览器里洗牌发牌；正常模式和好友房间由 Verve 服务器（Cloudflare）洗牌发牌，每位玩家的底牌经加密连接只发给本人，其他人（包括房主）的浏览器里都没有，摊牌时才亮出来。轮到真人时限 45 秒，超时自动过牌或弃牌。')}</p>`;
+    <p class="note">${tr('洗牌用 crypto.getRandomValues 做无偏 Fisher–Yates，每手重洗一副 52 张。练习模式在你的浏览器里洗牌发牌；正常模式和好友房间由 Verve 服务器（Cloudflare）洗牌发牌，每位玩家的底牌经加密连接只发给本人，其他人（包括房主）的浏览器里都没有，摊牌时才亮出来。轮到真人时限 45 秒，超时自动过牌或弃牌。')}</p>`,
+  );
 }

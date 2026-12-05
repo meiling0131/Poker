@@ -11,12 +11,10 @@ import {
   confirmDetail,
   confirmLabel,
   confirmationPlan,
-  layoutRaiseMarks,
-  layoutScaleTicks,
   pendingIsCurrent,
   preOptions,
   raiseScale,
-  scalePoint,
+  ratio,
   stillMyTurn,
 } from '../actions.js';
 import { CCLS, DV, Z, csum, tidied, tidyTarget } from '../chips.js';
@@ -46,6 +44,7 @@ import {
   draw,
   myHoleCards,
   resultCardHTML,
+  marksHTML,
   ringHTML,
   seatName,
   settle,
@@ -193,17 +192,33 @@ function moneyRack(delta, clock, home) {
   const res = S.street === 'done' ? resultCardHTML() : '';
   return `<div class="betzone${delta || home ? ' has-move' : ''}${res ? ' has-result' : ''}" id="moneyRack">${res}${delta ? movePiles(delta) : ''}${hint}${lockedIn(S.seats[mySeat()]) ? laterLine(delta) : ''}${clock || ''}</div>`;
 }
+// The bar between the stack you have and the one you'll have: where it starts and how long it is, as shares of
+// the slider (0–1), green for a buy-in and red for a cash-out.
+function moneyFill(p, v) {
+  const b = moneyBounds(p),
+    from = ratio(b.start, b.min, b.max),
+    to = ratio(v, b.min, b.max);
+  const tone = v >= b.start ? 'plus' : 'minus';
+  return { tone, style: `--l:${Math.min(from, to)};--w:${+Math.abs(to - from).toFixed(4)}` };
+}
 function moneyHTML(p) {
   const b = moneyBounds(p),
     v = moneyValue(p),
     delta = v - p.stack,
-    buy = delta >= 0;
-  const ticks = moneyTicks(b.min, b.max, p.stack);
+    buy = delta >= 0,
+    fill = moneyFill(p, v);
+  const ticks = moneyTicks(b.min, b.max, p.stack)
+    .map(n => `<i style="--at:${ratio(n, b.min, b.max)}"></i>`)
+    .join('');
+  const avail = tr('可用余额 {n}', { n: fmt(spendable()) });
   return `<div class="raisebox moneybox ${delta > 0 ? 'buy' : delta < 0 ? 'cash' : ''}">
-    <div class="money-read"><b class="raise-num" id="moneyNum">${fmt(v)}</b><span class="money-avail" id="moneyAvail">${tr('可用余额 {n}', { n: fmt(spendable()) })}</span></div>
+    <div class="money-read">
+      <b class="raise-num" id="moneyNum">${fmt(v)}</b>
+      <span class="money-avail" id="moneyAvail">${avail}</span>
+    </div>
     <div class="raise-scale" id="moneyScale">
-      <div class="raise-line"><b class="fill"></b></div>
-      <div class="raise-ticks">${ticks.map(n => `<i data-v="${n}"></i>`).join('')}</div>
+      <div class="raise-line"><b class="fill ${fill.tone}" style="${fill.style}"></b></div>
+      <div class="raise-ticks">${ticks}</div>
       <input id="moneyRange" type="range" min="${b.min}" max="${b.max}" step="${BUY}" value="${v}"${b.max <= b.min ? ' disabled' : ''} aria-label="${tr('买入或取出')}">
     </div>
     <div class="confirmbar">
@@ -213,18 +228,12 @@ function moneyHTML(p) {
   </div>`;
 }
 function paintMoneyFill(p, v) {
-  const scale = $('moneyScale');
-  if (!scale) return;
-  layoutScaleTicks(scale);
-  const fill = scale.querySelector('.fill');
-  if (!fill) return;
-  const origin = moneyBounds(p).start,
-    z = scalePoint(scale, origin),
-    x = scalePoint(scale, v);
-  fill.style.left = Math.min(z, x) + 'px';
-  fill.style.width = Math.abs(x - z) + 'px';
-  fill.classList.toggle('plus', v >= origin);
-  fill.classList.toggle('minus', v < origin);
+  const el = document.querySelector('#moneyScale .fill');
+  if (!el) return;
+  const fill = moneyFill(p, v);
+  el.setAttribute('style', fill.style);
+  el.classList.toggle('plus', fill.tone === 'plus');
+  el.classList.toggle('minus', fill.tone === 'minus');
 }
 function paintMoney() {
   const m = mySeat();
@@ -278,17 +287,6 @@ document.addEventListener(
   },
   { passive: false },
 );
-if (typeof window !== 'undefined')
-  window.addEventListener('resize', () => {
-    const scale = $('moneyScale');
-    if (!scale) return;
-    const m = mySeat();
-    if (m < 0 || !S) {
-      layoutScaleTicks(scale);
-      return;
-    }
-    paintMoneyFill(S.seats[m], moneyValue(S.seats[m]));
-  });
 function preactsHTML() {
   return `<div class="preacts" role="group" aria-label="${tr('提前操作')}">${preOptions()
     .map(o => {
@@ -297,39 +295,19 @@ function preactsHTML() {
     })
     .join('')}</div>`;
 }
+const emojiPickerHTML = () =>
+  `<div class="emopick" role="group" aria-label="${tr('表情')}">${EMOJIS.map(e => `<button data-emo="${e}">${e}</button>`).join('')}</div>`;
+
+// Everything under the table, and your seat on it (#meSeat: your cards and plate). The panel holds the bet zone
+// (on your turn, the chips you have pushed), your chip rail and the controls: the action buttons on your turn,
+// otherwise what is going on; the bank (buy in or cash out) takes the bet zone and the controls while it is open.
 export function renderHero() {
-  // a redraw while you type an amount keeps what you typed, and the cursor
-  const a = document.activeElement,
-    id = a && (a.id === 'betAmt' || a.id === 'raiseNum') ? a.id : '',
-    typed = id ? a.value : '';
-  renderHeroInner();
-  const inp = id && $(id);
-  if (inp) {
-    inp.value = typed;
-    inp.focus();
-    const n = inp.value.length;
-    try {
-      inp.setSelectionRange(n, n);
-    } catch (e) {}
-  }
-}
-export function renderHeroInner() {
   const el = $('hero'),
     m = mySeat();
   if (m < 0) {
     el.classList.remove('win');
-    $('meSeat').innerHTML = '';
-    const queued = MYDOC && MYDOC.join;
-    let ctl;
-    const full = S.seats.length >= ONLINE_MAX;
-    if (isKicked(M.me)) ctl = `<div class="wait">${tr('你已被房主请出这个房间。')}</div>`;
-    else if (queued)
-      ctl = `<div class="wait">${tr('正在等待座位...')}</div><div class="main"><button class="btn fold small" data-a="leave">${tr('取消（退回这一手）')}</button></div>`;
-    else if (!M.ready) ctl = '';
-    else
-      ctl = `<div class="wait">${[tr('{n} 人在座', { n: S.seats.length }), full ? tr('已满 10 人，可以先排队') : '', handLive() ? tr('牌局进行中，买入后这一手结束入座') : ''].filter(Boolean).join(' · ')}</div><div class="main"><button class="btn next" data-a="join">${miniStackC(tidyTarget(BUY))} ${tr('买一手并入座 +{n}', { n: fmt(BUY) })}</button></div>`;
-    if (FLASH) ctl += `<div class="flash">${esc(FLASH)}</div>`;
-    el.innerHTML = `<div class="controls">${hostRequestsHTML()}${ctl}</div>`;
+    draw($('meSeat'), '');
+    draw(el, `<div class="controls">${hostRequestsHTML()}${standingHTML()}</div>`);
     return;
   }
   const p = S.seats[m];
@@ -339,154 +317,190 @@ export function renderHeroInner() {
   }
   for (const d of DV) if (PUSH[d] > p.chips[d]) PUSH[d] = p.chips[d];
   el.classList.toggle('win', !!p.win);
-  const hole = myHoleCards();
-  const cards = hole
-    ? hole
-        .map((c, k) => cardHTML(c, 'big' + (p.win && HOT.has(c) ? ' hot' : ''), dealCard(m, k, true)))
-        .join('')
-    : cardHTML(undefined, 'big') + cardHTML(undefined, 'big');
   const mine = myTurn(),
-    R = S.runout;
+    labels = mine ? actionLabels(p) : null;
   const needBuy = p.stack === 0 && !p.qBuy && (S.street === 'idle' || S.street === 'done');
+  bankFollows(p, needBuy);
+  draw($('meSeat'), mySeatHTML(p, m, mine));
+  draw(
+    el,
+    betZoneHTML(p, mine, labels, needBuy) +
+      railHTML(p, mine && !BUY_OPEN) +
+      `<div class="controls">${hostRequestsHTML()}${controlsHTML(p, m, mine, labels, needBuy)}</div>`,
+  );
+  settle();
+  setTimeout(autoTidy, 0);
+}
+view.renderHero = renderHero;
+
+// The bank opens by itself (on one buy-in) when you are out of chips at a bots table; only bots tables have it.
+function bankFollows(p, needBuy) {
   if (S.mode !== 'bots') BUY_OPEN = false;
   else if (!needBuy) AUTO_BUY = null;
   else if (AUTO_BUY !== SESSION) {
     AUTO_BUY = SESSION;
     BUY_OPEN = true;
     MONEY_AT = Math.min(moneyBounds(p).max, p.stack + BUY);
-  } // on one buy-in, as the bank button opens it
-  const clock = S.deadline ? cdSpan(S.deadline, 'need cd') : '';
-  const L = mine ? actionLabels(p) : null,
-    waiting = mine && !M.host && SUBMITTED === S.turn,
-    dis = waiting ? ' disabled' : '';
-  const later = BUY_OPEN ? '' : moneyNote(p),
-    noted = later ? ' has-note' : '';
-  // the hand's result: on a phone it is shown here, where it covers nothing (the felt has it on a bigger screen)
-  const res = S.street === 'done' ? resultCardHTML() : '',
-    resCls = res ? ' has-result' : '';
-  const zone = BUY_OPEN
-    ? moneyRack(
-        moneyValue(p) - p.stack,
-        clock ? `<span class="rack-clock">${clock}</span>` : '',
-        dragHint(p, moneyValue(p)),
-      )
-    : needBuy
-      ? `<div class="betzone${noted}${resCls}"><span class="rack-empty">${tr('买入筹码以开始。')}</span>${res}${later}</div>`
-      : mine
-        ? `<div class="betzone${L.pushed ? ' has' : ''}${noted}">
-      ${
-        L.pushed
-          ? `<div class="bz-chips">${[1, 5, 10, 25]
-              .filter(d => PUSH[d] > 0)
-              .map(
-                d =>
-                  `<button class="pull" data-pull="${d}" aria-label="${tr('撤回一枚 {d}', { d })}">${pilesC({ 1: 0, 5: 0, 10: 0, 25: 0, [d]: PUSH[d] }, { size: 18, max: 8 })}</button>`,
-              )
-              .join('')}</div>`
-          : `<span class="rack-empty">${tr('点击筹码以下注，再次点击以撤回。')}</span>`
-      }
-      ${later}${clock ? `<span class="rack-clock">${clock}</span>` : ''}
-    </div>`
-        : `<div class="betzone${noted}${resCls}"><span class="rack-empty">${tr('未开始下注。')}</span>${res}${later}</div>`;
-  let ctl = '';
-  if (BUY_OPEN) ctl = moneyHTML(p);
-  else if (mine) {
-    if (pendingIsCurrent()) {
-      const plan = confirmationPlan(),
-        red = plan.type === 'fold' || plan.allIn;
-      ctl += `<div class="confirmbar">
-        <button class="btn cancel" data-a="cancel">${tr('取消')}</button>
-        <button class="btn go ${red ? 'red' : 'green'}" id="confirmGo" data-a="confirm"${plan.error ? ' disabled' : ''}>${plan.error ? tr('确认') : confirmLabel(p, plan)}</button>
-      </div><div class="confirmInfo${plan.error ? ' err' : ''}" id="confirmInfo">${esc(plan.error || confirmDetail(plan))}</div>`;
-    } else if (stillMyTurn(BET_MENU) && L.canR) {
-      const sc = raiseScale(p);
-      ctl += `<div class="raisebox" style="--min:${sc.minPct}%;--val:${sc.pct}%">
-        <input class="raise-num" id="raiseNum" type="number" inputmode="numeric" min="${sc.min}" max="${sc.max}" step="1" value="${sc.value}" aria-label="${tr('加注到（Custom 自定义金额）')}"${dis}>
-        <div class="raise-row">
-          <button type="button" class="raise-end" data-raise-to="${sc.min}">Min.</button>
-          <div class="raise-scale" id="raiseScale" style="--min:${sc.minPct}%;--val:${sc.pct}%">
-            <div class="raise-line"><b class="fill"></b></div>
-            <div class="raise-ticks">${sc.marks.map(m => `<i data-v="${m.v}"></i>`).join('')}</div>
-            <input id="raiseRange" type="range" min="0" max="${sc.max}" step="1" value="${sc.value}"${sc.max <= sc.min ? ' disabled' : ''} aria-label="${tr('加注金额')}">
-          </div>
-          <button type="button" class="raise-end" data-raise-to="${sc.max}">All in</button>
-        </div>
-        <div class="presets betmenu raise-presets">${betPresets(p)
-          .map(
-            x =>
-              `<button type="button" data-raise-to="${x.to || ''}"${x.to ? '' : ' disabled'}>${x.k}<small>${x.to ? (x.to >= sc.max ? 'All in' : fmt(x.to)) : '—'}</small></button>`,
-          )
-          .join('')}<button type="button" data-raise-custom="1">Custom${sub('自定义')}</button></div>
-        <div class="confirmbar">
-          <button class="btn cancel" data-a="cancel">${tr('取消')}</button>
-          <button class="btn ${sc.allIn ? 'allin' : 'raise'}" id="raiseGo" data-a="raise-go"${dis}>${sc.allIn ? 'All in' : `Raise<small>${fmt(sc.value)}</small>`}</button>
-        </div>
-      </div>`;
-    } else {
-      ctl += `<div class="main actions">
-      <button class="btn call" data-a="call"${dis}>${L.callLbl}</button>
-      <button class="btn raise" data-a="raise"${dis || !L.canR ? ' disabled' : ''}>Raise${sub('加注')}</button>
-      <button class="btn fold" data-a="fold"${dis}>Fold${sub('弃牌')}</button>
-      <button class="btn bet${L.betAllIn ? ' allin' : ''}" data-a="bet"${dis || !L.betOk ? ' disabled' : ''}>Bet${L.change ? `<small>${tr('下注 {n} · 找零 {c}', { n: fmt(L.betAmt), c: fmt(L.change) })}</small>` : sub('下注')}</button>
-    </div>`;
-    }
-  } else {
-    if (needBuy) ctl = preactsHTML();
-    else if (S.street === 'done') {
-      const nx = S.nextAt ? ` ${cdSpan(S.nextAt)}` : '';
-      const broke = p.stack === 0 && !p.qBuy; // busted: the next hand waits for a buy-in, so offer only that
-      // a closing table (23:55 Eastern) deals no more: only 退出牌桌
-      if (S.mode === 'bots')
-        ctl = `<div class="main endbar"><button class="btn quit" data-exit-open="1">${tr('退出牌桌')}</button>${broke || S.closing ? '' : `<button class="btn next" data-a="next">${tr('继续游戏')}${nx}</button>`}</div>`;
-    } else if (S.street !== 'idle') {
-      if (!p.inHand) ctl = `<div class="wait">${tr('请等待下一轮。')}</div>`;
-      else if (p.folded) ctl = `<div class="wait">${tr('您已弃牌。')}</div>`;
-      else if (p.allIn) ctl = `<div class="wait">${tr('您已 All in。')}</div>`;
-      if (R && R.stage === 'vote' && R.voters.includes(m)) {
-        const mv = R.votes[m] || (VOTED && VOTED.hand === S.hand && VOTED.turn === R.turn ? VOTED.n : 0);
-        if (!mv)
-          ctl += `<div class="main"><button class="btn call" data-vote="1">${tr('跑一次')}</button><button class="btn raise" data-vote="2">${tr('跑两次')}</button></div>`;
-      } else if (
-        p.inHand &&
-        !p.folded &&
-        canAct(p) &&
-        BETTING.includes(S.street) &&
-        !(S.runout && S.runout.stage)
-      )
-        ctl += preactsHTML();
-    }
-    if (S.mode === 'online')
-      ctl += `<div class="main"><button class="btn fold small" data-a="leave"${p.leaving ? ' disabled' : ''}>${tr('离座')}</button></div>`;
   }
-  if (FLASH) ctl += `<div class="flash">${esc(FLASH)}</div>`;
-  if (EMO_OPEN)
-    ctl =
-      `<div class="emopick" role="group" aria-label="${tr('表情')}">${EMOJIS.map(e => `<button data-emo="${e}">${e}</button>`).join('')}</div>` +
-      ctl;
-  // your seat sits on the table, below the board; the panel underneath is chips and buttons
-  const pushed = mine ? csum(PUSH) : 0;
-  draw(
-    $('meSeat'),
-    `<div class="me${p.folded ? ' folded' : ''}${p.win ? ' win' : ''}${mine ? ' turn' : ''}" data-i="${m}" style="--ph:-${Date.now() % 1600}ms">
+}
+
+// Not seated (a friends room): waiting for a seat, or buy a stack and sit down.
+function standingHTML() {
+  let ctl = '';
+  if (isKicked(M.me)) ctl = `<div class="wait">${tr('你已被房主请出这个房间。')}</div>`;
+  else if (MYDOC && MYDOC.join)
+    ctl = `<div class="wait">${tr('正在等待座位...')}</div>
+      <div class="main"><button class="btn fold small" data-a="leave">${tr('取消（退回这一手）')}</button></div>`;
+  else if (M.ready) {
+    const notes = [
+      tr('{n} 人在座', { n: S.seats.length }),
+      S.seats.length >= ONLINE_MAX ? tr('已满 10 人，可以先排队') : '',
+      handLive() ? tr('牌局进行中，买入后这一手结束入座') : '',
+    ];
+    ctl = `<div class="wait">${notes.filter(Boolean).join(' · ')}</div>
+      <div class="main"><button class="btn next" data-a="join">${miniStackC(tidyTarget(BUY))} ${tr('买一手并入座 +{n}', { n: fmt(BUY) })}</button></div>`;
+  }
+  return FLASH ? `${ctl}<div class="flash">${esc(FLASH)}</div>` : ctl;
+}
+
+// Your seat on the table: your two cards (empty places until they are dealt), then your plate with the dealer
+// and blind marks, your name, your stack (less what you have pushed this turn) and the emoji button.
+function mySeatHTML(p, m, mine) {
+  const hole = myHoleCards();
+  const cards = hole
+    ? hole
+        .map((c, k) => cardHTML(c, 'big' + (p.win && HOT.has(c) ? ' hot' : ''), dealCard(m, k, true)))
+        .join('')
+    : cardHTML(undefined, 'big') + cardHTML(undefined, 'big');
+  const pushed = mine ? csum(PUSH) : 0,
+    left = p.stack - pushed;
+  const cls = `me${p.folded ? ' folded' : ''}${p.win ? ' win' : ''}${mine ? ' turn' : ''}`;
+  return `<div class="${cls}" data-i="${m}">
       ${p.bet > 0 ? `<div class="herobet">${betHTML(p.bet, p.betChips, m)}</div>` : ''}
       <div class="hc">${cards}</div>
       <div class="plate">${mine ? ringHTML() : ''}
-        ${S.street !== 'idle' && p.inHand && S.dealer === m ? '<i class="dbtn">D</i>' : ''}${S.street !== 'idle' && p.inHand && S.sbPos === m ? `<i class="blind sb" title="${tr('小盲')}">S</i>` : ''}${S.street !== 'idle' && p.inHand && S.bbPos === m ? `<i class="blind bb" title="${tr('大盲')}">B</i>` : ''}<span class="who">${esc(myName())}</span>
-        <b class="stk"><span class="num">${fmt(p.stack - pushed)}</span></b>${pushed ? `<span class="pushed">→ ${fmt(pushed)}</span>` : ''}
+        ${p.inHand && S.street !== 'idle' ? marksHTML(m) : ''}<span class="who">${esc(myName())}</span>
+        <b class="stk"><span class="num" data-n="${left}">${fmt(left)}</span></b>${pushed ? `<span class="pushed">→ ${fmt(pushed)}</span>` : ''}
         <button class="emo-btn${EMO_OPEN ? ' on' : ''}" data-emo-open="1" aria-label="${tr('发表情')}" aria-expanded="${EMO_OPEN}">😀</button>
       </div>
-    </div>`,
-  );
-  if (
-    draw(
-      el,
-      `${zone}${railHTML(p, mine && !BUY_OPEN)}<div class="controls">${hostRequestsHTML()}${ctl}</div>`,
-    )
-  ) {
-    layoutRaiseMarks();
-    if (BUY_OPEN) paintMoneyFill(p, moneyValue(p));
-  }
-  settle();
-  setTimeout(autoTidy, 0);
+    </div>`;
 }
-view.renderHero = renderHero;
+
+// The bet zone: the bank's chips moving in or out while it is open; on your turn the chips you have pushed
+// (tap one to take it back); otherwise a note (and, on a phone, the hand's result once it is over).
+function betZoneHTML(p, mine, labels, needBuy) {
+  const clock = S.deadline ? `<span class="rack-clock">${cdSpan(S.deadline, 'need cd')}</span>` : '';
+  if (BUY_OPEN) return moneyRack(moneyValue(p) - p.stack, clock, dragHint(p, moneyValue(p)));
+  const later = moneyNote(p),
+    noted = later ? ' has-note' : '';
+  if (mine) {
+    const chips = labels.pushed
+      ? `<div class="bz-chips">${pushedHTML()}</div>`
+      : `<span class="rack-empty">${tr('点击筹码以下注，再次点击以撤回。')}</span>`;
+    return `<div class="betzone${labels.pushed ? ' has' : ''}${noted}">${chips}${later}${clock}</div>`;
+  }
+  // the hand's result: on a phone it is shown here, where it covers nothing (the felt has it on a bigger screen)
+  const res = S.street === 'done' ? resultCardHTML() : '';
+  const note = needBuy ? tr('买入筹码以开始。') : tr('未开始下注。');
+  return `<div class="betzone${noted}${res ? ' has-result' : ''}"><span class="rack-empty">${note}</span>${res}${later}</div>`;
+}
+const pushedHTML = () =>
+  [1, 5, 10, 25]
+    .filter(d => PUSH[d] > 0)
+    .map(d => {
+      const pile = pilesC({ 1: 0, 5: 0, 10: 0, 25: 0, [d]: PUSH[d] }, { size: 18, max: 8 });
+      return `<button class="pull" data-pull="${d}" aria-label="${tr('撤回一枚 {d}', { d })}">${pile}</button>`;
+    })
+    .join('');
+
+function controlsHTML(p, m, mine, labels, needBuy) {
+  let ctl = BUY_OPEN ? moneyHTML(p) : mine ? myTurnHTML(p, labels) : waitingHTML(p, m, needBuy);
+  if (FLASH) ctl += `<div class="flash">${esc(FLASH)}</div>`;
+  return EMO_OPEN ? emojiPickerHTML() + ctl : ctl;
+}
+
+// Your turn: the four actions; after Raise, the raise sizer; after an action that needs it, its confirmation.
+// While a friends room's server has your action and hasn't answered, the buttons wait.
+function myTurnHTML(p, labels) {
+  const dis = !M.host && SUBMITTED === S.turn ? ' disabled' : '';
+  if (pendingIsCurrent()) return confirmHTML(p);
+  if (stillMyTurn(BET_MENU) && labels.canR) return raiseHTML(p, dis);
+  return actionsHTML(labels, dis);
+}
+function actionsHTML(L, dis) {
+  const bet = L.change
+    ? `<small>${tr('下注 {n} · 找零 {c}', { n: fmt(L.betAmt), c: fmt(L.change) })}</small>`
+    : sub('下注');
+  return `<div class="main actions">
+      <button class="btn call" data-a="call"${dis}>${L.callLbl}</button>
+      <button class="btn raise" data-a="raise"${dis || !L.canR ? ' disabled' : ''}>Raise${sub('加注')}</button>
+      <button class="btn fold" data-a="fold"${dis}>Fold${sub('弃牌')}</button>
+      <button class="btn bet${L.betAllIn ? ' allin' : ''}" data-a="bet"${dis || !L.betOk ? ' disabled' : ''}>Bet${bet}</button>
+    </div>`;
+}
+function confirmHTML(p) {
+  const plan = confirmationPlan(),
+    red = plan.type === 'fold' || plan.allIn;
+  return `<div class="confirmbar">
+      <button class="btn cancel" data-a="cancel">${tr('取消')}</button>
+      <button class="btn go ${red ? 'red' : 'green'}" id="confirmGo" data-a="confirm"${plan.error ? ' disabled' : ''}>${plan.error ? tr('确认') : confirmLabel(p, plan)}</button>
+    </div>
+    <div class="confirmInfo${plan.error ? ' err' : ''}" id="confirmInfo">${esc(plan.error || confirmDetail(plan))}</div>`;
+}
+// The raise sizer: the amount (type one in, or drag), Min. and All in either side of the slider, the pot presets
+// under it, then Cancel and Raise.
+function raiseHTML(p, dis) {
+  const sc = raiseScale(p);
+  const ticks = sc.marks.map(k => `<i style="--at:${k.at}"></i>`).join('');
+  const presets = betPresets(p)
+    .map(x => {
+      const to = x.to ? (x.to >= sc.max ? 'All in' : fmt(x.to)) : '—';
+      return `<button type="button" data-raise-to="${x.to || ''}"${x.to ? '' : ' disabled'}>${x.k}<small>${to}</small></button>`;
+    })
+    .join('');
+  return `<div class="raisebox">
+      <input class="raise-num" id="raiseNum" type="number" inputmode="numeric" min="${sc.min}" max="${sc.max}" step="1" value="${sc.value}" aria-label="${tr('加注到（Custom 自定义金额）')}"${dis}>
+      <div class="raise-row">
+        <button type="button" class="raise-end" data-raise-to="${sc.min}">Min.</button>
+        <div class="raise-scale" id="raiseScale" style="--val:${sc.at}">
+          <div class="raise-line"><b class="fill"></b></div>
+          <div class="raise-ticks">${ticks}</div>
+          <input id="raiseRange" type="range" min="0" max="${sc.max}" step="1" value="${sc.value}"${sc.max <= sc.min ? ' disabled' : ''} aria-label="${tr('加注金额')}">
+        </div>
+        <button type="button" class="raise-end" data-raise-to="${sc.max}">All in</button>
+      </div>
+      <div class="presets betmenu raise-presets">${presets}<button type="button" data-raise-custom="1">Custom${sub('自定义')}</button></div>
+      <div class="confirmbar">
+        <button class="btn cancel" data-a="cancel">${tr('取消')}</button>
+        <button class="btn ${sc.allIn ? 'allin' : 'raise'}" id="raiseGo" data-a="raise-go"${dis}>${sc.allIn ? 'All in' : `Raise<small>${fmt(sc.value)}</small>`}</button>
+      </div>
+    </div>`;
+}
+
+// Not your turn: the hand over (继续游戏 at a bots table), a note on why you wait, the run-it-twice vote, or the
+// actions you can choose ahead of your turn; a friends room adds 离座.
+function waitingHTML(p, m, needBuy) {
+  const R = S.runout;
+  let ctl = '';
+  if (needBuy) ctl = preactsHTML();
+  else if (S.street === 'done') {
+    // busted, the next hand waits for a buy-in, so only that is offered; a closing table (23:55 Eastern) deals no more
+    const broke = p.stack === 0 && !p.qBuy,
+      next = S.nextAt ? ` ${cdSpan(S.nextAt)}` : '';
+    if (S.mode === 'bots')
+      ctl = `<div class="main endbar"><button class="btn quit" data-exit-open="1">${tr('退出牌桌')}</button>${broke || S.closing ? '' : `<button class="btn next" data-a="next">${tr('继续游戏')}${next}</button>`}</div>`;
+  } else if (S.street !== 'idle') {
+    if (!p.inHand) ctl = `<div class="wait">${tr('请等待下一轮。')}</div>`;
+    else if (p.folded) ctl = `<div class="wait">${tr('您已弃牌。')}</div>`;
+    else if (p.allIn) ctl = `<div class="wait">${tr('您已 All in。')}</div>`;
+    if (R && R.stage === 'vote' && R.voters.includes(m)) {
+      const voted = R.votes[m] || (VOTED && VOTED.hand === S.hand && VOTED.turn === R.turn ? VOTED.n : 0);
+      if (!voted)
+        ctl += `<div class="main"><button class="btn call" data-vote="1">${tr('跑一次')}</button><button class="btn raise" data-vote="2">${tr('跑两次')}</button></div>`;
+    } else if (p.inHand && !p.folded && canAct(p) && BETTING.includes(S.street) && !(R && R.stage))
+      ctl += preactsHTML();
+  }
+  if (S.mode === 'online')
+    ctl += `<div class="main"><button class="btn fold small" data-a="leave"${p.leaving ? ' disabled' : ''}>${tr('离座')}</button></div>`;
+  return ctl;
+}

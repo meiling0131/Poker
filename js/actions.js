@@ -168,11 +168,6 @@ export function requestAction(type, to = 0, chips = null, custom = false) {
   BET_MENU = null;
   if (custom) CUSTOM_VAL = String(to);
   view.renderHero();
-  const inp = $('betAmt');
-  if (inp && custom) {
-    inp.focus();
-    inp.select();
-  }
 }
 export function openBetMenu() {
   if (!myTurn() || (!M.host && SUBMITTED === S.turn)) return;
@@ -215,38 +210,14 @@ export function raiseScale(p) {
   let value = Math.round(RAISE_AT) || min;
   if (value < min) value = min;
   if (value > max) value = max;
-  const at = v => (max > 0 ? Math.min(100, Math.max(0, (v / max) * 100)) : 0);
+  const at = v => ratio(v, 0, max);
   const marks = [min, ...betPresets(p).map(b => b.v), max].map(v => ({ v: Math.round(v), at: at(v) }));
-  return { min, max, value, allIn: max > 0 && value >= max, pct: at(value), minPct: at(min), marks };
+  return { min, max, value, allIn: max > 0 && value >= max, at: at(value), marks };
 }
-// Where the slider thumb's center sits for a value, so ticks land on the same point.
-export function scalePoint(scale, value) {
-  const input = scale.querySelector('input[type=range]');
-  if (!input) return 0;
-  const s = scale.getBoundingClientRect(),
-    i = input.getBoundingClientRect();
-  const thumb = 18,
-    min = +input.min || 0,
-    max = +input.max || 0;
-  const left = i.left - s.left,
-    width = i.width;
-  if (!(width > thumb) || !(max > min)) return left + thumb / 2;
-  const ratio = Math.min(1, Math.max(0, (value - min) / (max - min)));
-  return left + thumb / 2 + ratio * (width - thumb);
-}
-export function layoutScaleTicks(scale) {
-  if (!scale || !scale.clientWidth) return;
-  scale.querySelectorAll('.raise-ticks i').forEach(el => {
-    el.style.left = scalePoint(scale, +el.dataset.v) + 'px';
-  });
-  const fill = scale.querySelector('.raise-line .fill');
-  const input = scale.querySelector('input[type=range]');
-  if (fill && input) fill.style.width = scalePoint(scale, +input.value) + 'px';
-}
-// The raise slider's ticks and filled bar (Min. and All in are named beside it, the presets under it).
-export function layoutRaiseMarks() {
-  layoutScaleTicks($('raiseScale'));
-}
+// How far along a slider from min to max a value sits, 0–1. The CSS puts the slider's ticks and filled bar at
+// that share of the thumb's travel (.raise-scale, --at and --val), so nothing has to be measured.
+export const ratio = (v, min, max) =>
+  max > min ? +Math.min(1, Math.max(0, (v - min) / (max - min))).toFixed(4) : 0;
 function paintRaise() {
   const p = S && mySeat() >= 0 ? S.seats[mySeat()] : null;
   if (!p) return;
@@ -258,14 +229,14 @@ function paintRaise() {
     range = $('raiseRange');
   // the number is the Custom box: while you type in it, it keeps what you typed
   if (num && document.activeElement !== num) num.value = String(sc.value);
-  if (scale) scale.style.setProperty('--val', sc.pct + '%');
+  if (scale) scale.style.setProperty('--val', sc.at);
   if (range && String(range.value) !== String(sc.value)) range.value = String(sc.value);
   if (go) {
     go.classList.toggle('allin', sc.allIn);
     go.classList.toggle('raise', !sc.allIn);
-    go.innerHTML = sc.allIn ? 'All in' : `Raise<small>${fmt(sc.value)}</small>`;
+    const label = sc.allIn ? 'All in' : `Raise<small>${fmt(sc.value)}</small>`;
+    if (go._label !== label) go.innerHTML = go._label = label;
   }
-  layoutRaiseMarks();
 }
 export function setRaiseAt(n) {
   RAISE_AT = n;
@@ -335,25 +306,7 @@ document.addEventListener('input', e => {
     }
     return;
   }
-  if (e.target.id !== 'betAmt') return;
-  CUSTOM_VAL = e.target.value;
-  const plan = confirmationPlan(),
-    go = $('confirmGo'),
-    info = $('confirmInfo');
-  if (go) {
-    go.disabled = !!plan.error;
-    if (!plan.error) {
-      go.textContent = confirmLabel(S.seats[mySeat()], plan);
-      go.classList.toggle('red', plan.allIn);
-      go.classList.toggle('green', !plan.allIn);
-    }
-  }
-  if (info) {
-    info.textContent = plan.error || confirmDetail(plan);
-    info.classList.toggle('err', !!plan.error);
-  }
 });
-if (typeof window !== 'undefined') window.addEventListener('resize', () => layoutRaiseMarks());
 document.addEventListener(
   'wheel',
   e => {

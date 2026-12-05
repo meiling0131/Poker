@@ -27,21 +27,28 @@ export const store = {
   },
 };
 
-const ET = 'America/New_York';
+// The date and time in New York, as two-digit strings. Making a formatter is the slow part, so there is one; and
+// the clock asks about the same second several times over, so the last few answers are kept (read-only).
+const ET_FORMAT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+const ET_SEEN = new Map();
 function etParts(date) {
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone: ET,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-  const o = {};
-  for (const p of fmt.formatToParts(date)) if (p.type !== 'literal') o[p.type] = p.value;
+  const sec = Math.floor(date.getTime() / 1000);
+  let o = ET_SEEN.get(sec);
+  if (o) return o;
+  o = {};
+  for (const p of ET_FORMAT.formatToParts(date)) if (p.type !== 'literal') o[p.type] = p.value;
   o.hour = String(+o.hour % 24).padStart(2, '0');
+  if (ET_SEEN.size >= 8) ET_SEEN.delete(ET_SEEN.keys().next().value);
+  ET_SEEN.set(sec, Object.freeze(o));
   return o;
 }
 function etOffset(date) {

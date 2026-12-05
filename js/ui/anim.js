@@ -11,6 +11,7 @@ import { S } from '../state.js';
 import { potTotal } from '../table.js';
 import { miniStack } from './chips-view.js';
 import { fmt } from '../util.js';
+import { COUNTING } from './morph.js';
 
 const DEAL_DUR = 380,
   ME_DUR = 760,
@@ -161,17 +162,28 @@ function actionSounds() {
     }
   });
 }
+// A number (a stack, the pot) counting from its old amount to its new one. While it counts, redraws leave its
+// text alone (morph.js) and it counts to whatever the latest drawing says (data-n); a newer count on the same
+// number takes over from what is on screen.
+const COUNTS = new WeakMap();
 function roll(sel, from, to, delay) {
   const el = document.querySelector(sel);
   if (!el || reduced()) return;
+  if (COUNTS.has(el)) from = Number(el.textContent.replace(/[^\d-]/g, '')) || from;
   const ms = Math.min(700, 300 + Math.abs(to - from)),
-    t0 = performance.now() + delay;
+    t0 = performance.now() + delay,
+    me = {};
+  COUNTS.set(el, me);
+  COUNTING.add(el);
   const step = t => {
-    if (!el.isConnected) return;
+    if (COUNTS.get(el) !== me) return;
+    const target = el.dataset.n != null ? Number(el.dataset.n) : to;
     const k = Math.min(1, Math.max(0, (t - t0) / ms)),
       e = 1 - Math.pow(1 - k, 3);
-    el.textContent = fmt(Math.round(from + (to - from) * e));
-    if (k < 1) requestAnimationFrame(step);
+    el.textContent = fmt(Math.round(from + (target - from) * e));
+    if (k < 1 && el.isConnected) return requestAnimationFrame(step);
+    COUNTS.delete(el);
+    COUNTING.delete(el);
   };
   requestAnimationFrame(step);
 }

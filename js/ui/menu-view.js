@@ -4,7 +4,7 @@ import { FLASH, LOBBY, M, S, VIEW } from '../state.js';
 import { displayName } from '../player.js';
 import { fetchRooms } from '../net.js';
 import { eval5, handName } from '../cards.js';
-import { cardHTML } from './table-view.js';
+import { cardHTML, draw } from './table-view.js';
 import { $, dayPhase, esc, fmt, msUntilEasternMidnight, resetInLabel } from '../util.js';
 import { LANGS, N_, tr } from '../i18n.js';
 
@@ -53,9 +53,12 @@ export function shownBalance() {
 
 export function renderHeader() {
   const online = M.mode === 'online';
-  $('pills').innerHTML = !M.mode
-    ? ''
-    : `<span class="pill">${online ? tr('房间 {code}', { code: esc(M.room || '') }) : PLAY_MODE === 'normal' ? tr('正常 · 7 人') : S && S.hu ? tr('练习 · 单挑') : tr('练习 · 7 人')}</span><span class="pill">${tr('盲注 {sb}/{bb}', { sb: SB, bb: BB })}</span>${S && S.hand ? `<span class="pill">${tr('第 {n} 手', { n: S.hand })}</span>` : ''}`;
+  draw(
+    $('pills'),
+    !M.mode
+      ? ''
+      : `<span class="pill">${online ? tr('房间 {code}', { code: esc(M.room || '') }) : PLAY_MODE === 'normal' ? tr('正常 · 7 人') : S && S.hu ? tr('练习 · 单挑') : tr('练习 · 7 人')}</span><span class="pill">${tr('盲注 {sb}/{bb}', { sb: SB, bb: BB })}</span>${S && S.hand ? `<span class="pill">${tr('第 {n} 手', { n: S.hand })}</span>` : ''}`,
+  );
   $('nav').hidden = !M.mode;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.view === VIEW));
   // 记录 at every table: stats, the ledger and the hand log; a friends room adds the invite link and the players
@@ -356,7 +359,7 @@ export function roomsHTML() {
 }
 export function renderRooms() {
   const el = $('rooms');
-  if (el) el.innerHTML = roomsHTML();
+  if (el) draw(el, roomsHTML());
 }
 // the list is fetched when 好友模式 opens, then every 8 s while it stays open
 let ROOMS_POLL = null;
@@ -404,90 +407,107 @@ function friendsHTML() {
         <p class="name-note">${tr('新房间用大厅选的盲注 {sb}/{bb}，每次买入 {buy}。', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) })}</p>
         <div class="usernamePopup-actions"><button type="button" class="go plain" data-name="dismiss">${tr('返回')}</button></div>`;
 }
-export function renderMenu() {
-  const bal = shownBalance();
-  const named = !!sessionName(),
-    closing = lobbyClosing();
-  const tiles = PRESETS.map((p, i) => {
-    const locked = !named || p.buy > bal || closing;
-    const on = !locked && PRESET === i;
-    return `<button type="button" class="stake-tile${on ? ' on' : ''}" data-stake="${i}" aria-pressed="${on}"${locked ? ' disabled' : ''} aria-label="${tr('盲注 {sb}/{bb}，最低买入 {buy}', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) })}"><span class="stake-icon">${stakeIcon(p.sb)}</span><b>${p.sb}/${p.bb}</b><small>${tr('最低买入 {buy}', { buy: fmt(p.buy) })}</small></button>`;
-  }).join('');
-  const boards = SLOTS.map(([k, label]) => {
-    const r = BOARD && BOARD[k];
-    return `<span class="lb-item"><small>${esc(tr(label))}</small><span>${r ? esc(r.name) : tr('暂无')}</span><b>${r ? fmt(r.money) : '—'}</b></span>`;
-  }).join('');
-  const changed = nameChanged();
+// The popup over the lobby, by what it is asking (NAME_ASK): settings, about, friends, the player's stats, a
+// stat's explanation, renaming, clearing the account, or (by default) leaving or changing a name.
+function popupHTML(named) {
   const back = (to, label = tr('返回')) =>
     `<button type="button" class="go plain" data-name="${to}">${label}</button>`;
-  let ask;
   // 查看数据 opens on the name; tapping the name there is how it changes
   const nameBtn = `<button type="button" class="greet tag" data-name="edit" title="${tr('修改名字')}">${esc(sessionName())}</button>`;
-  if (NAME_ASK === 'settings') ask = settingsHTML(named, back);
-  else if (NAME_ASK === 'about') ask = aboutHTML();
-  else if (NAME_ASK === 'friends') ask = friendsHTML();
-  else if (NAME_ASK === 'stats')
-    ask = statsView({ tag: nameBtn, data: STATS, card: k => `data-name="stat:${k}"`, foot: back('dismiss') });
-  else if (NAME_ASK.startsWith('stat:'))
-    ask = statView({ k: NAME_ASK.slice(5), data: STATS, foot: back('stats') });
-  else if (NAME_ASK === 'rename')
-    ask = `
+  if (NAME_ASK === 'settings') return settingsHTML(named, back);
+  if (NAME_ASK === 'about') return aboutHTML();
+  if (NAME_ASK === 'friends') return friendsHTML();
+  if (NAME_ASK === 'stats')
+    return statsView({
+      tag: nameBtn,
+      data: STATS,
+      card: k => `data-name="stat:${k}"`,
+      foot: back('dismiss'),
+    });
+  if (NAME_ASK.startsWith('stat:'))
+    return statView({ k: NAME_ASK.slice(5), data: STATS, foot: back('stats') });
+  if (NAME_ASK === 'rename')
+    return `
         <b id="usernamePopupTitle">${tr('修改名字为 {name}？', { name: esc(NAME_NEXT) })}</b>
         <p class="name-note">${tr('您只能修改一次名字')}</p>
         <div class="usernamePopup-actions">
           <button type="button" class="go danger" data-name="rename-ok">${tr('确认')}</button>
           <button type="button" class="go plain" data-name="ask-no">${tr('取消')}</button>
         </div>`;
-  else if (NAME_ASK === 'clear')
-    ask = `
+  if (NAME_ASK === 'clear')
+    return `
         <b id="usernamePopupTitle">${tr('确认清除账号？')}</b>
         <p class="name-note">${tr('一经确认，您将无法继续使用 {name} 游玩。', { name: esc(sessionName()) })}</p>
         <div class="usernamePopup-actions">
           <button type="button" class="go danger" data-name="clear-ok">${tr('确认')}</button>
           <button type="button" class="go plain" data-name="settings">${tr('取消')}</button>
         </div>`;
-  else
-    ask = `
-        <b id="usernamePopupTitle">${named ? tr('修改名字') : tr('请留尊姓大名')}</b>${
-          !named && M.prefill
-            ? `
-        <p class="name-note">${tr('留下名字，就能进入房间 {code}', { code: esc(M.prefill) })}</p>`
-            : ''
-        }
+  const invite =
+    !named && M.prefill
+      ? `<p class="name-note">${tr('留下名字，就能进入房间 {code}', { code: esc(M.prefill) })}</p>`
+      : '';
+  return `
+        <b id="usernamePopupTitle">${named ? tr('修改名字') : tr('请留尊姓大名')}</b>${invite}
         <input id="nameIn" maxlength="16" autocomplete="nickname" placeholder="${tr('您的名字')}" value="${esc(NAME_NEXT || sessionName())}">
         <p id="nameErr" class="why" role="alert"></p>
         <div class="usernamePopup-actions">
-          <button type="button" class="go amber" data-name="ok"${changed ? ' disabled' : ''}>${tr('确认')}</button>
+          <button type="button" class="go amber" data-name="ok"${nameChanged() ? ' disabled' : ''}>${tr('确认')}</button>
           ${named ? back('stats-back', tr('取消')) : back('dismiss', tr('以后再说'))}
         </div>`;
-  const namePopup = NAME_POPUP
+}
+// Your name (tap it for today's stats, or to leave one) over today's balance and when it resets; from 23:55
+// Eastern, the countdown to the close instead.
+function balanceHTML(named, closing, bal) {
+  if (closing) {
+    const today = named ? ` · ${tr('今日余额 {n}', { n: fmt(bal) })}` : '';
+    return `<div class="bal closing"><button type="button" class="greet" disabled>-</button><b id="dayCountdown">${closingLabel()}</b><span>${tr('正在清理牌桌')}${today}</span></div>`;
+  }
+  const reset = named
+    ? `<span>${tr('可用余额 · {t} 后重置', { t: `<span class="when" id="balReset">${resetInLabel()}</span>` })}</span>`
+    : '';
+  return `<div class="bal"><button type="button" class="greet" data-greet>${named ? esc(sessionName()) : tr('请留尊姓大名')}</button><b${named ? '' : ' class="struck"'}>${fmt(bal)}</b>${reset}</div>`;
+}
+// The three stakes, each a chip with its blinds and minimum buy-in; one you can't afford (or before you've left a
+// name, or while the day closes) is locked.
+function stakesHTML(named, closing, bal) {
+  const tiles = PRESETS.map((p, i) => {
+    const locked = !named || p.buy > bal || closing,
+      on = !locked && PRESET === i;
+    const label = tr('盲注 {sb}/{bb}，最低买入 {buy}', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) });
+    return `<button type="button" class="stake-tile${on ? ' on' : ''}" data-stake="${i}" aria-pressed="${on}"${locked ? ' disabled' : ''} aria-label="${label}">
+        <span class="stake-icon">${stakeIcon(p.sb)}</span><b>${p.sb}/${p.bb}</b><small>${tr('最低买入 {buy}', { buy: fmt(p.buy) })}</small>
+      </button>`;
+  }).join('');
+  return `<div class="stakes" role="group" aria-label="${tr('盲注')}">${tiles}</div>`;
+}
+// The leaderboard: today's, yesterday's, this week's, this month's and the all-time best, one a row.
+function boardHTML() {
+  const rows = SLOTS.map(([k, label]) => {
+    const r = BOARD && BOARD[k];
+    return `<li><small>${esc(tr(label))}</small><span>${r ? esc(r.name) : tr('暂无')}</span><b>${r ? fmt(r.money) : '—'}</b></li>`;
+  }).join('');
+  return `<ol class="board-list" aria-label="${tr('排行榜')}">${rows}</ol>`;
+}
+export function renderMenu() {
+  const bal = shownBalance(),
+    named = !!sessionName(),
+    closing = lobbyClosing();
+  const popup = NAME_POPUP
     ? `
     <div id="usernamePopup">
       <button type="button" class="usernamePopup-bg" data-name="dismiss" aria-label="${tr('关闭')}"></button>
-      <div class="usernamePopup-card" role="dialog" aria-modal="true" aria-labelledby="usernamePopupTitle">${ask}
+      <div class="usernamePopup-card" role="dialog" aria-modal="true" aria-labelledby="usernamePopupTitle">${popupHTML(named)}
       </div>
     </div>`
     : '';
-  // a redraw (the board refreshing every 30 s) keeps what was typed in the popup, and the cursor
-  const typed = {},
-    focus = document.activeElement && document.activeElement.id;
-  for (const id of ['nameIn', 'roomIn', 'rjPw', 'cpPw']) {
-    const el = $(id);
-    if (el) typed[id] = el.value;
-  }
-  const card = document.querySelector('#usernamePopup .usernamePopup-card'),
-    scrolled = card && SHOWN_ASK === NAME_ASK ? card.scrollTop : 0;
+  // a redraw of the same popup keeps what was typed in it and where it was scrolled to; a new one starts afresh
+  if (SHOWN_ASK !== (NAME_POPUP ? NAME_ASK : null)) $('usernamePopup')?.remove();
   SHOWN_ASK = NAME_POPUP ? NAME_ASK : null;
-  $('menu').innerHTML = `
-    <div class="lb" role="marquee" aria-label="${tr('排行榜')}"><div class="lb-track"><div class="lb-run">${boards}${boards}</div><div class="lb-run" aria-hidden="true">${boards}${boards}</div></div></div>
-    <div class="hub">
-      ${
-        closing
-          ? `<div class="bal closing"><button type="button" class="greet" disabled>-</button><b id="dayCountdown">${closingLabel()}</b><span>${tr('正在清理牌桌')}${named ? ` · ${tr('今日余额 {n}', { n: fmt(bal) })}` : ''}</span></div>`
-          : `<div class="bal"><button type="button" class="greet" data-greet>${named ? esc(sessionName()) : tr('请留尊姓大名')}</button><b${named ? '' : ' class="struck"'}>${fmt(bal)}</b>${named ? `<span>${tr('可用余额 · {t} 后重置', { t: `<span class="when" id="balReset">${resetInLabel()}</span>` })}</span>` : ''}</div>`
-      }
-    </div>
-    <div class="stakes" role="group" aria-label="${tr('盲注')}">${tiles}</div>
+  draw(
+    $('menu'),
+    `
+    <div class="hub">${balanceHTML(named, closing, bal)}</div>
+    ${stakesHTML(named, closing, bal)}
     <p id="lobbyError" class="why" role="alert">${FLASH && !NAME_POPUP ? esc(FLASH) : ''}</p>
     <button type="button" class="go amber play" data-mode="normal"${named && !closing ? '' : ' disabled'}>${tr('进入游戏')}</button>
     <div class="side-modes three">
@@ -495,17 +515,10 @@ export function renderMenu() {
       <button type="button" class="go teal play" data-hu="1">${tr('单挑模式')}</button>
       <button type="button" class="go teal play" data-friends="1"${named && !closing && M.server ? '' : ' disabled'}>${tr('好友模式')}</button>
     </div>
-    <div class="side-modes">
+    ${boardHTML()}
+    <div class="lobby-foot">
       <button type="button" class="go plain play" data-settings="1">${tr('设置')}</button>
       <button type="button" class="go plain play" data-about="1">${tr('关于')}</button>
-    </div>${namePopup}`;
-  for (const id in typed) {
-    const el = $(id);
-    if (el) el.value = typed[id];
-  }
-  if (focus && $(focus) && focus in typed) $(focus).focus();
-  if (scrolled) {
-    const c = document.querySelector('#usernamePopup .usernamePopup-card');
-    if (c) c.scrollTop = scrolled;
-  }
+    </div>${popup}`,
+  );
 }
