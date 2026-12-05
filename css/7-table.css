@@ -200,8 +200,16 @@ body[data-skin] .hero .betzone,body[data-skin] .hero .betzone.has{grid-area:zone
 .fly .bet.win{font-size:14px;color:#f3d77e}
 .fly .stackchips .chip-d{--cs:18px}
 /* 赢家：座位发光，组成牌型的五张牌抬起来，其余公共牌暗一点 */
-.table .seat.win .plate,.me.win .plate{border-color:#f3d77e;animation:winglow 1.3s ease-in-out infinite alternate}
-@keyframes winglow{from{box-shadow:0 0 0 2px #f3d77e55,0 0 10px #f3d77e40}to{box-shadow:0 0 0 3px #f3d77ecc,0 0 28px #f3d77e99}}
+.table .seat.win .plate,.me.win .plate{border-color:#f3d77e}
+/* 发光在淡的一圈（::before）和亮的一圈（::after）之间来回：两圈光晕各画一次，贴着座位牌外沿、垫在牌内容下面，
+   动的只是透明度，交给合成器做，不用每一帧重画模糊和后面的桌布（直接让 box-shadow 动就得每帧重画）。
+   座位牌自己的阴影（3-theme、9-depth）以前被动画盖掉，现在发光时照样拿掉；关掉动画时和以前一样：不发光，露出那层阴影 */
+@media (prefers-reduced-motion:no-preference){.table .seat.win .plate,.me.win .plate{box-shadow:none!important}}
+.table .seat.win .plate::before,.table .seat.win .plate::after,.me.win .plate::before,.me.win .plate::after{content:"";position:absolute;inset:-1px;border-radius:inherit;z-index:-1;pointer-events:none;opacity:0;animation:winglow 1.3s ease-in-out infinite alternate}
+.table .seat.win .plate::before,.me.win .plate::before{box-shadow:0 0 0 2px #f3d77e55,0 0 10px #f3d77e40;animation-direction:alternate-reverse}
+.table .seat.win .plate::after,.me.win .plate::after{box-shadow:0 0 0 3px #f3d77ecc,0 0 28px #f3d77e99}
+@keyframes winglow{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.table .seat.win .plate::before,.table .seat.win .plate::after,.me.win .plate::before,.me.win .plate::after{animation:none}}
 .card.hot{translate:0 -10%;box-shadow:0 0 0 2px #f3d77e,0 10px 18px #0007!important;transition:translate .3s ease .25s}
 .board.showdown .card.faceup:not(.hot){filter:brightness(.62) saturate(.7);transition:filter .3s ease .25s}
 

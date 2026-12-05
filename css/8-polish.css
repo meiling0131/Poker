@@ -7,8 +7,9 @@
   background:conic-gradient(#f0d48a var(--p),#00000066 0);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
   mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
-  animation:ringdown linear forwards}
-.ring.done{animation:none;--p:0%}
+  animation:ringdown linear forwards;will-change:transform}
+/* will-change：这一圈每一帧都在变，给它单独一层，每帧只重画它自己，不连带重画周围的桌布和阴影；走完了就不用单独一层 */
+.ring.done{animation:none;--p:0%;will-change:auto}
 .me .plate .ring{border-radius:999px}
 @keyframes ringdown{from{--p:100%}to{--p:0%}}
 /* ---- 下注的筹码从座位牌滑出来（你自己的从牌边滑出）；弃掉的牌滑向桌心（js/ui/anim.js 用 .fly 复制件） ---- */
