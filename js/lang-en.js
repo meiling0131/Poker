@@ -41,7 +41,7 @@ export const EN={
   '翻后胜率':'Won when saw flop','看到翻牌后最终赢得底池的比例，包括对手弃牌让你赢。':
     'After seeing the flop, how often you end up winning the pot, including when everyone else folds.',
   // 设置 (settings)
-  '语言':'Language','游戏音效':'Sound effects','关闭§off':'Off','启用':'On','机器人速度':'Bot speed','较慢':'Slow','中等':'Medium','较快':'Fast',
+  '语言':'Language','游戏音效':'Sound effects','关闭§off':'Off','启用':'On','机器人速度':'Bot speed','3D 牌桌':'3D table','较慢':'Slow','中等':'Medium','较快':'Fast',
   '一楼':'1st floor','会议室 · 胡桃木长桌':'Meeting room · walnut table','二楼':'2nd floor','休息区 · 皮沙发':'Lounge · leather sofas',
   '清除账号':'Clear account','确认':'Confirm','取消':'Cancel','返回':'Back','关闭':'Close',
   // 关于 (about)

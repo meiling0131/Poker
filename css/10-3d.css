@@ -1,0 +1,13 @@
+/* 3D 牌桌（设置里可关）：three.js 在牌桌下面画一张真的桌子、公共牌、你的手牌和筹码（js/ui/table3d.js）；座位（连同各家的小牌）、
+   文字、按钮和气泡仍是网页。网页上的牌和筹码照常排版，3D 的就放在它们的位置上；这里只是不再把网页的画出来。 */
+.stage>canvas.t3d{position:absolute;z-index:-1;pointer-events:none;display:block}
+.stage>canvas.t3d[hidden]{display:none}
+body.t3d .stage::before,body.t3d .stage::after{opacity:0}
+/* the board and your cards: the HTML ones keep their places and sizes but are not drawn, nor animated (the 3D ones
+   fly instead); the other seats' small cards stay HTML, on their chairs */
+body.t3d #stage .board .card,body.t3d #stage .me .hc .card{opacity:0!important;animation:none!important;transition:none!important}
+body.t3d #stage .table .board .card{rotate:none}
+body.t3d #stage .me .hc{filter:none}
+/* chips: the 3D stacks stand where these were; the amounts stay */
+body.t3d #stage .bet .stackchips,body.t3d #stage .pot .piles,body.t3d #stage .pot .potstack{visibility:hidden}
+body.t3d #stage .bet.pop{animation:none}

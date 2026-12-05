@@ -8,6 +8,7 @@ import {closingLabel,renderHeader,renderMenu,setBoard} from './menu-view.js';
 import {fetchBoard} from '../player.js';
 import {renderRecords} from './records-view.js';
 import {drawAll,renderProfile,renderTable} from './table-view.js';
+import {sync3D} from './view3d.js';
 import {$,dayPhase,easternDay,esc,resetInLabel,secsLeft} from '../util.js';
 import {tr} from '../i18n.js';
 
@@ -23,6 +24,7 @@ export function render(){
   document.body.dataset.view=M.mode?VIEW:'menu';
   renderHeader();
   if(!M.mode){renderProfile();renderMenu();return;}
+  if(VIEW!=='records')sync3D();
   if(!S){
     const msg=!M.ready?tr('正在等待连接...'):M.mode==='online'?tr('正在等待玩家...'):tr('正在等待开局...');
     $('table').innerHTML=`<div class="center"><div class="result">${msg}</div></div>`;
