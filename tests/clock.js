@@ -7,7 +7,12 @@ import { easternMinute } from '../js/util.js';
 const RealDate = Date;
 const OFFSET = (12 * 60 - easternMinute(RealDate.now())) * 60e3;
 class NoonDate extends RealDate {
-  constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + OFFSET); }
-  static now() { return RealDate.now() + OFFSET; }
+  constructor(...a) {
+    if (a.length) super(...a);
+    else super(RealDate.now() + OFFSET);
+  }
+  static now() {
+    return RealDate.now() + OFFSET;
+  }
 }
 globalThis.Date = NoonDate;

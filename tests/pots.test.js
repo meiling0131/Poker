@@ -22,11 +22,17 @@ test('folded money stays in, folded seat is not eligible', () => {
 
 test('uncalled excess becomes its own single-player pot', () => {
   const pots = buildPots([seat(40), seat(100)]);
-  assert.deepEqual(pots, [{ amount: 80, elig: [0, 1] }, { amount: 60, elig: [1] }]);
+  assert.deepEqual(pots, [
+    { amount: 80, elig: [0, 1] },
+    { amount: 60, elig: [1] },
+  ]);
 });
 
 test('value is conserved', () => {
   const seats = [seat(7), seat(250), seat(90, true), seat(250), seat(33)];
   const sum = buildPots(seats).reduce((a, p) => a + p.amount, 0);
-  assert.equal(sum, seats.reduce((a, s) => a + s.total, 0));
+  assert.equal(
+    sum,
+    seats.reduce((a, s) => a + s.total, 0),
+  );
 });

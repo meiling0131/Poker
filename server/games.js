@@ -29,7 +29,20 @@ export const PCT = `UPDATE stats SET vpip_pct = vpip * 1.0 / hands, pfr_pct = pf
 // prev: 1 when the hand belongs to the day being closed (prevFlag in js/util.js); its rows go to that day's stats row.
 export function gameStatements(db, gameId, rows, day = easternDay(), prev = 0) {
   return rows.flatMap(r => [
-    db.prepare(STATS).bind(r.player_id, prev, day, r.won, r.won_amount, r.won_amount ? r.won_hand : '', ...COUNTS.map(c => r[c]), r.player_id, gameId, r.player_id),
+    db
+      .prepare(STATS)
+      .bind(
+        r.player_id,
+        prev,
+        day,
+        r.won,
+        r.won_amount,
+        r.won_amount ? r.won_hand : '',
+        ...COUNTS.map(c => r[c]),
+        r.player_id,
+        gameId,
+        r.player_id,
+      ),
     db.prepare(PCT).bind(r.player_id, prev),
     db.prepare(GAME).bind(gameId, prev, ...COLS.map(c => r[c]), r.player_id),
   ]);

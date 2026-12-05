@@ -1,8 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Z, csum, exactPick, takeChips, payChips, giveFromPot, tidyChips, tidied, chipBreakdown, BUY_CHIPS } from '../js/chips.js';
+import {
+  Z,
+  csum,
+  exactPick,
+  takeChips,
+  payChips,
+  giveFromPot,
+  tidyChips,
+  tidied,
+  chipBreakdown,
+  BUY_CHIPS,
+} from '../js/chips.js';
 
-const chips = (o) => Object.assign(Z(), o);
+const chips = o => Object.assign(Z(), o);
 
 test('a buy-in is 200 in the standard mix', () => {
   assert.equal(csum(BUY_CHIPS()), 200);
@@ -23,7 +34,8 @@ test('takeChips breaks a chip only when no exact set exists', () => {
 });
 
 test('winning ten 10s keeps ten 10s', () => {
-  const p = { stack: 0, chips: Z() }, pool = chips({ 10: 10 });
+  const p = { stack: 0, chips: Z() },
+    pool = chips({ 10: 10 });
   giveFromPot(p, 100, pool);
   assert.deepEqual(p.chips, chips({ 10: 10 }));
   assert.equal(p.stack, 100);
@@ -40,12 +52,12 @@ test('paying with pushed chips returns the change from those chips', () => {
 test('tidy: 白10 红6 蓝6 first, the rest in 绿25', () => {
   const p = { chips: chips({ 25: 8 }) };
   assert.equal(tidyChips(p), true);
-  assert.deepEqual(p.chips, BUY_CHIPS());                                // 200 → the buy-in mix
-  assert.equal(tidyChips(p), false);                                     // already tidy
-  assert.deepEqual(tidied(chips({ 1: 60 })), chips({ 1: 10, 5: 6, 10: 2 }));           // many whites merge up
-  assert.deepEqual(tidied(chips({ 1: 120 })), chips({ 1: 10, 5: 6, 10: 8 }));                // 20 left: two more 10s
+  assert.deepEqual(p.chips, BUY_CHIPS()); // 200 → the buy-in mix
+  assert.equal(tidyChips(p), false); // already tidy
+  assert.deepEqual(tidied(chips({ 1: 60 })), chips({ 1: 10, 5: 6, 10: 2 })); // many whites merge up
+  assert.deepEqual(tidied(chips({ 1: 120 })), chips({ 1: 10, 5: 6, 10: 8 })); // 20 left: two more 10s
   assert.deepEqual(tidied(chips({ 1: 1, 5: 1, 10: 5, 25: 8 })), chips({ 1: 11, 5: 7, 10: 6, 25: 6 })); // 256
-  assert.deepEqual(tidied(chips({ 10: 100 })), chips({ 1: 10, 5: 6, 10: 6, 25: 36 }));  // 1000
+  assert.deepEqual(tidied(chips({ 10: 100 })), chips({ 1: 10, 5: 6, 10: 6, 25: 36 })); // 1000
 });
 
 test('fuzz: tidy keeps the total and is stable', () => {
@@ -60,7 +72,8 @@ test('fuzz: tidy keeps the total and is stable', () => {
 
 test('fuzz: takeChips always pays the exact amount and conserves value', () => {
   for (let k = 0; k < 2000; k++) {
-    const pool = chips({ 1: rnd(12), 5: rnd(8), 10: rnd(8), 25: rnd(8) }), total = csum(pool);
+    const pool = chips({ 1: rnd(12), 5: rnd(8), 10: rnd(8), 25: rnd(8) }),
+      total = csum(pool);
     if (!total) continue;
     const amt = 1 + rnd(total);
     const out = takeChips(pool, amt);
@@ -69,4 +82,6 @@ test('fuzz: takeChips always pays the exact amount and conserves value', () => {
     assert.ok(Object.values(pool).every(n => n >= 0));
   }
 });
-function rnd(n) { return Math.floor(Math.random() * n); }
+function rnd(n) {
+  return Math.floor(Math.random() * n);
+}

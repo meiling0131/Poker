@@ -6,7 +6,10 @@ const DIR = new URL('../migrations/', import.meta.url);
 
 export function fakeD1() {
   const sql = new DatabaseSync(':memory:');
-  for (const f of readdirSync(DIR).filter(n => n.endsWith('.sql')).sort()) sql.exec(readFileSync(new URL(f, DIR), 'utf8'));
+  for (const f of readdirSync(DIR)
+    .filter(n => n.endsWith('.sql'))
+    .sort())
+    sql.exec(readFileSync(new URL(f, DIR), 'utf8'));
   const exec = (q, args, how) => {
     const st = sql.prepare(q);
     if (how === 'first') return st.get(...args) ?? null;
@@ -19,10 +22,18 @@ export function fakeD1() {
     prepare(q) {
       const stmt = {
         args: [],
-        bind(...args) { return Object.assign(Object.create(stmt), { args }); },
-        async first() { return exec(q, this.args, 'first'); },
-        async all() { return exec(q, this.args, 'all'); },
-        async run() { return exec(q, this.args, 'run'); },
+        bind(...args) {
+          return Object.assign(Object.create(stmt), { args });
+        },
+        async first() {
+          return exec(q, this.args, 'first');
+        },
+        async all() {
+          return exec(q, this.args, 'all');
+        },
+        async run() {
+          return exec(q, this.args, 'run');
+        },
         q,
       };
       return stmt;
@@ -33,7 +44,10 @@ export function fakeD1() {
         const out = list.map(s => exec(s.q, s.args, /^\s*select/i.test(s.q) ? 'all' : 'run'));
         sql.exec('COMMIT');
         return out;
-      } catch (e) { sql.exec('ROLLBACK'); throw e; }
+      } catch (e) {
+        sql.exec('ROLLBACK');
+        throw e;
+      }
     },
     rows: q => sql.prepare(q).all(),
   };

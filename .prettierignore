@@ -1,0 +1,10 @@
+# generated or third-party code: never formatted
+js/vendor/
+js/gto-table.js
+js/flop-table.js
+dist/
+node_modules/
+tools/solver/
+tools/turing/
+tools/flops/
+*.md

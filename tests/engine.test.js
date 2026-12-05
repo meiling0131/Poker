@@ -16,16 +16,32 @@ test('after you close a betting round it is no longer your turn (no double actio
   let actions = 0;
   for (let guard = 0; state.S.hand <= 40 && guard < 2e5; guard++) {
     await null;
-    const S = state.S, me = S.seats[0];
-    if (S.runout && S.runout.stage === 'vote' && S.runout.voters.includes(0) && !S.runout.votes[0]) { castVote(0, 1); continue; }
-    if (myTurn()) {
-      doAction(me, 'call'); proceed(); actions++;
-      // the invariant the bug broke: having acted and matched the bet, you are not asked again
-      assert.ok(!(myTurn() && me.acted && me.bet === S.currentBet), `hand ${S.hand}: still my turn after closing the action`);
+    const S = state.S,
+      me = S.seats[0];
+    if (S.runout && S.runout.stage === 'vote' && S.runout.voters.includes(0) && !S.runout.votes[0]) {
+      castVote(0, 1);
       continue;
     }
-    if (S.street === 'done' || S.street === 'idle') { if (me.stack === 0) me.qBuy = 1; await startHand(); continue; }
-    if (BETTING.includes(S.street) && S.actor === 0) { proceed(); continue; }
+    if (myTurn()) {
+      doAction(me, 'call');
+      proceed();
+      actions++;
+      // the invariant the bug broke: having acted and matched the bet, you are not asked again
+      assert.ok(
+        !(myTurn() && me.acted && me.bet === S.currentBet),
+        `hand ${S.hand}: still my turn after closing the action`,
+      );
+      continue;
+    }
+    if (S.street === 'done' || S.street === 'idle') {
+      if (me.stack === 0) me.qBuy = 1;
+      await startHand();
+      continue;
+    }
+    if (BETTING.includes(S.street) && S.actor === 0) {
+      proceed();
+      continue;
+    }
     if (!runNextTimer()) break;
   }
   assert.ok(actions > 40, 'played enough of my own actions to exercise the check');
@@ -34,20 +50,26 @@ test('after you close a betting round it is no longer your turn (no double actio
 test('bots sit by their player id; their book and stats are kept under it', async () => {
   const { BOT_PLAYERS, BOT_NAMES } = await import('../js/config.js');
   const bots = state.S.seats.filter(p => p.kind === 'bot');
-  assert.deepEqual(bots.map(p => p.id), BOT_PLAYERS.map(b => b.id));
+  assert.deepEqual(
+    bots.map(p => p.id),
+    BOT_PLAYERS.map(b => b.id),
+  );
   assert.ok(bots.every(p => p.name === BOT_NAMES[p.id]));
   const keys = Object.keys(state.S.book).filter(k => k.startsWith('ubot'));
   assert.ok(keys.length > 0 && keys.every(k => BOT_NAMES[k]));
   assert.ok(!Object.keys(state.S.book).some(k => k.startsWith('bot:')));
 });
 
-test('a practice table keeps the database\'s counts too, for the player cards', async () => {
+test("a practice table keeps the database's counts too, for the player cards", async () => {
   for (const [k, st] of Object.entries(state.S.stats)) {
     assert.equal(st.hands, st.h, `${k}: one per hand dealt`);
     assert.equal(st.vpip, st.vp, `${k}: vpip`);
     assert.equal(st.pfr, st.pr, `${k}: pfr`);
-    assert.ok(st.wsd <= st.wtsd && st.wwsf <= st.saw_flop && st.ats <= st.ats_opp && st.hands_won <= st.hands);
-    if (st.biggest_win_amount) assert.match(st.biggest_win_hand, /^(([2-9TJQKA][shdc]|NA),){4}([2-9TJQKA][shdc]|NA)$/);
+    assert.ok(
+      st.wsd <= st.wtsd && st.wwsf <= st.saw_flop && st.ats <= st.ats_opp && st.hands_won <= st.hands,
+    );
+    if (st.biggest_win_amount)
+      assert.match(st.biggest_win_hand, /^(([2-9TJQKA][shdc]|NA),){4}([2-9TJQKA][shdc]|NA)$/);
   }
 });
 
@@ -56,7 +78,10 @@ test('chips are conserved hand after hand', async () => {
   const onTable = S.seats.reduce((a, p) => a + p.stack + (p.street === 'done' ? 0 : p.total), 0);
   const bought = Object.values(S.book).reduce((a, b) => a + b.in - b.out, 0);
   // mid-hand: stacks plus what is committed this hand equal everything bought in
-  assert.equal(S.seats.reduce((a, p) => a + p.stack + p.total, 0), bought);
+  assert.equal(
+    S.seats.reduce((a, p) => a + p.stack + p.total, 0),
+    bought,
+  );
   assert.ok(onTable > 0);
 });
 
@@ -72,28 +97,60 @@ test('重置: every bot back to one buy-in, your stack untouched; mid-hand it wa
     for (let guard = 0; guard < 2e5 && state.S.street !== 'done'; guard++) {
       await null;
       const S = state.S;
-      if (S.runout && S.runout.stage === 'vote' && S.runout.voters.includes(0) && !S.runout.votes[0]) { castVote(0, 1); continue; }
-      if (myTurn()) { doAction(S.seats[0], S.currentBet > S.seats[0].bet ? 'fold' : 'check'); proceed(); continue; }
+      if (S.runout && S.runout.stage === 'vote' && S.runout.voters.includes(0) && !S.runout.votes[0]) {
+        castVote(0, 1);
+        continue;
+      }
+      if (myTurn()) {
+        doAction(S.seats[0], S.currentBet > S.seats[0].bet ? 'fold' : 'check');
+        proceed();
+        continue;
+      }
       if (!runNextTimer()) break;
     }
-    for (let i = 0; i < 1000 && runNextTimer(); i++);   // the payout lands a moment after the hand is over
+    for (let i = 0; i < 1000 && runNextTimer(); i++); // the payout lands a moment after the hand is over
   };
-  const S = () => state.S, bots = () => S().seats.filter(p => p.kind === 'bot');
+  const S = () => state.S,
+    bots = () => S().seats.filter(p => p.kind === 'bot');
   // mid-hand: it waits
   requestBotReset();
   assert.equal(S().resetBots, true, 'a hand is on: the reset waits');
   await playOut();
   const mine = S().seats[0].stack;
   await startHand();
-  assert.ok(bots().every(p => p.stack + p.total === BUY), 'each bot starts the next hand with one buy-in');
-  assert.equal(S().seats.reduce((a, p) => a + p.stack + p.total, 0), Object.values(S().book).reduce((a, b) => a + b.in - b.out, 0), 'the books balance: what each bot had over or under is a 重置 row');
-  assert.ok(S().ledger.some(r => r.kind === 'reset'), 'there are 重置 rows');
+  assert.ok(
+    bots().every(p => p.stack + p.total === BUY),
+    'each bot starts the next hand with one buy-in',
+  );
+  assert.equal(
+    S().seats.reduce((a, p) => a + p.stack + p.total, 0),
+    Object.values(S().book).reduce((a, b) => a + b.in - b.out, 0),
+    'the books balance: what each bot had over or under is a 重置 row',
+  );
+  assert.ok(
+    S().ledger.some(r => r.kind === 'reset'),
+    'there are 重置 rows',
+  );
   assert.equal(S().seats[0].stack + S().seats[0].total, mine, 'your stack is untouched');
   // between hands: at once
   await playOut();
-  bots()[0].stack += 300; bots()[0].chips[25] += 12; S().book[bots()[0].id].in += 300;   // a bot that has been winning
+  bots()[0].stack += 300;
+  bots()[0].chips[25] += 12;
+  S().book[bots()[0].id].in += 300; // a bot that has been winning
   requestBotReset();
-  assert.ok(bots().every(p => p.stack === BUY && csum(p.chips) === BUY), 'between hands: every bot is back to one buy-in at once');
-  assert.equal(S().seats.reduce((a, p) => a + p.stack, 0), Object.values(S().book).reduce((a, b) => a + b.in - b.out, 0), 'chips still add up (between hands, all of them are in the stacks)');
-  assert.match(S().log.map(l => l.t).join('\n'), new RegExp(`机器人回到 ${BUY}`));
+  assert.ok(
+    bots().every(p => p.stack === BUY && csum(p.chips) === BUY),
+    'between hands: every bot is back to one buy-in at once',
+  );
+  assert.equal(
+    S().seats.reduce((a, p) => a + p.stack, 0),
+    Object.values(S().book).reduce((a, b) => a + b.in - b.out, 0),
+    'chips still add up (between hands, all of them are in the stacks)',
+  );
+  assert.match(
+    S()
+      .log.map(l => l.t)
+      .join('\n'),
+    new RegExp(`机器人回到 ${BUY}`),
+  );
 });

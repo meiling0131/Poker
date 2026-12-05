@@ -22,24 +22,43 @@ test('Turing loads its engine and its eleven blueprints', async () => {
 
 test('单挑: you and Turing alone; Turing plays from its engine, legally, and chips are conserved', async () => {
   state.setSPEED(0);
-  await enterHU();                                     // the engine is in already: nothing to fetch
+  await enterHU(); // the engine is in already: nothing to fetch
   let S = state.S;
   assert.equal(S.hu, true);
   assert.equal(S.seats.length, 2);
   assert.ok(isTuring(S.seats[1]), 'the other seat is Turing');
-  let core = 0, mine = 0, its = 0, raises = 0;
-  globalThis.__botTrace = p => { if (isTuring(p)) core++; };   // bots.js calls this for every core decision
+  let core = 0,
+    mine = 0,
+    its = 0,
+    raises = 0;
+  globalThis.__botTrace = p => {
+    if (isTuring(p)) core++;
+  }; // bots.js calls this for every core decision
   S.seats[0].qBuy = 1;
   await startHand();
-  const count = () => { for (const a of S.acts || []) { if (a.k === 1) { its++; if (a.t === 'raise') raises++; } else mine++; } };
+  const count = () => {
+    for (const a of S.acts || []) {
+      if (a.k === 1) {
+        its++;
+        if (a.t === 'raise') raises++;
+      } else mine++;
+    }
+  };
   for (let guard = 0; state.S.hand <= 120 && guard < 4e5; guard++) {
     await null;
     S = state.S;
     const me = S.seats[0];
-    if (S.runout && S.runout.stage === 'vote' && S.runout.voters.includes(0) && !S.runout.votes[0]) { castVote(0, 1); continue; }
+    if (S.runout && S.runout.stage === 'vote' && S.runout.voters.includes(0) && !S.runout.votes[0]) {
+      castVote(0, 1);
+      continue;
+    }
     if (myTurn()) {
       const r = Math.random();
-      doAction(me, r < .12 ? 'fold' : r < .75 ? 'call' : 'raise', Math.max(S.currentBet * 3, S.stakes.bb * 3));
+      doAction(
+        me,
+        r < 0.12 ? 'fold' : r < 0.75 ? 'call' : 'raise',
+        Math.max(S.currentBet * 3, S.stakes.bb * 3),
+      );
       proceed();
       continue;
     }
@@ -49,14 +68,21 @@ test('单挑: you and Turing alone; Turing plays from its engine, legally, and c
       await startHand();
       continue;
     }
-    if (BETTING.includes(S.street) && S.actor === 0) { proceed(); continue; }
+    if (BETTING.includes(S.street) && S.actor === 0) {
+      proceed();
+      continue;
+    }
     if (!runNextTimer()) break;
   }
   delete globalThis.__botTrace;
   assert.ok(state.S.hand > 100, `played ${state.S.hand} hands`);
-  assert.equal(core, 0, 'Turing never fell back to the bots\' core');
+  assert.equal(core, 0, "Turing never fell back to the bots' core");
   assert.ok(its > 100 && mine > 100, `Turing acted ${its} times, you ${mine}`);
   assert.ok(raises > 10, 'Turing raises too');
   const bought = Object.values(state.S.book).reduce((a, b) => a + b.in - b.out, 0);
-  assert.equal(state.S.seats.reduce((a, p) => a + p.stack + p.total, 0), bought, 'chips are conserved');
+  assert.equal(
+    state.S.seats.reduce((a, p) => a + p.stack + p.total, 0),
+    bought,
+    'chips are conserved',
+  );
 });

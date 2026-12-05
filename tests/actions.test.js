@@ -11,34 +11,51 @@ const state = await import('../js/state.js');
 const { BETTING } = await import('../js/config.js');
 const { csum, tidied } = await import('../js/chips.js');
 const { canRaise, maxRaiseTo, minRaiseTo, myTurn } = await import('../js/table.js');
-state.view.renderHero = () => {};   // no page to draw on
+state.view.renderHero = () => {}; // no page to draw on
 
 // Play the bots' turns until it is yours and `ok` holds; check whenever that is free and `ok` doesn't hold yet.
 async function myDecision(ok) {
   for (let guard = 0; guard < 2e5; guard++) {
     await null;
-    const S = state.S, me = S.seats[0];
+    const S = state.S,
+      me = S.seats[0];
     if (myTurn()) {
       if (ok(me, S)) return me;
-      doAction(me, S.currentBet > me.bet ? 'fold' : 'check'); proceed(); continue;
+      doAction(me, S.currentBet > me.bet ? 'fold' : 'check');
+      proceed();
+      continue;
     }
-    if (S.street === 'done' || S.street === 'idle') { if (me.stack === 0) me.qBuy = 1; await startHand(); continue; }
-    if (S.runout && S.runout.stage === 'vote') { for (const i of S.runout.voters) S.runout.votes[i] = 1; }
+    if (S.street === 'done' || S.street === 'idle') {
+      if (me.stack === 0) me.qBuy = 1;
+      await startHand();
+      continue;
+    }
+    if (S.runout && S.runout.stage === 'vote') {
+      for (const i of S.runout.voters) S.runout.votes[i] = 1;
+    }
     if (!runNextTimer()) break;
   }
   throw new Error('never got the decision');
 }
 // a stack of 25s only (pots won in 25s), nothing small to make change with
-const allTwentyFives = me => { me.stack = 200; me.chips = { 1: 0, 5: 0, 10: 0, 25: 8 }; };
+const allTwentyFives = me => {
+  me.stack = 200;
+  me.chips = { 1: 0, 5: 0, 10: 0, 25: 8 };
+};
 
 test('Call with only 25s calls and takes change back; it does not raise to 25', async () => {
   state.setSPEED(0);
   enterBots('practice');
   state.S.seats[0].qBuy = 1;
   await startHand();
-  const me = await myDecision((p, S) => BETTING.includes(S.street) && S.currentBet - p.bet > 0 && S.currentBet - p.bet < 25);
+  const me = await myDecision(
+    (p, S) => BETTING.includes(S.street) && S.currentBet - p.bet > 0 && S.currentBet - p.bet < 25,
+  );
   allTwentyFives(me);
-  const S = state.S, cur = S.currentBet, toCall = cur - me.bet, before = me.bet;
+  const S = state.S,
+    cur = S.currentBet,
+    toCall = cur - me.bet,
+    before = me.bet;
   actions.selectCall();
   const L = actions.actionLabels(me);
   assert.equal(csum(state.PUSH), 25, 'Call picks one 25');
@@ -69,7 +86,9 @@ test('the raise slider raises to its amount with 25s, not to the chips pushed', 
 });
 
 test('chips you push yourself are the bet: two 25s raise to 50', async () => {
-  const me = await myDecision((p, S) => BETTING.includes(S.street) && canRaise(p) && minRaiseTo(p) <= 50 && p.bet === 0);
+  const me = await myDecision(
+    (p, S) => BETTING.includes(S.street) && canRaise(p) && minRaiseTo(p) <= 50 && p.bet === 0,
+  );
   allTwentyFives(me);
   state.setPUSH({ 1: 0, 5: 0, 10: 0, 25: 2 });
   const L = actions.actionLabels(me);
@@ -90,7 +109,8 @@ test('Fold and All in ask once more; 取消 leaves you in the hand', async () =>
   assert.equal(me.folded, true);
 
   me = await myDecision((p, S) => BETTING.includes(S.street) && canRaise(p) && p.stack > 0);
-  const stack = me.stack, bet = me.bet;
+  const stack = me.stack,
+    bet = me.bet;
   actions.openBetMenu();
   actions.setRaiseAt(maxRaiseTo(me));
   actions.commitRaise();
@@ -116,16 +136,31 @@ test('整理 works in the middle of a hand, on your turn too, and puts the picke
 });
 
 test('at a table the server deals, your action shows at once and goes out with the turn it was played on', async () => {
-  const me = await myDecision((p, S) => BETTING.includes(S.street) && S.currentBet > p.bet && p.stack > S.currentBet - p.bet);
-  const S = state.S, turn = S.turn, hand = S.hand, cur = S.currentBet, stack = me.stack, bet = me.bet;
+  const me = await myDecision(
+    (p, S) => BETTING.includes(S.street) && S.currentBet > p.bet && p.stack > S.currentBet - p.bet,
+  );
+  const S = state.S,
+    turn = S.turn,
+    hand = S.hand,
+    cur = S.currentBet,
+    stack = me.stack,
+    bet = me.bet;
   const sent = [];
   const realRef = state.myRef;
-  state.setmyRef({ update: async v => { sent.push(v); } });
+  state.setmyRef({
+    update: async v => {
+      sent.push(v);
+    },
+  });
   state.M.host = false;
   try {
     actions.selectCall();
     actions.placeBet();
-    assert.deepEqual(sent.map(v => [v.act.type, v.act.turn, v.act.hand]), [['call', turn, hand]], 'sent once, for the turn it was played on');
+    assert.deepEqual(
+      sent.map(v => [v.act.type, v.act.turn, v.act.hand]),
+      [['call', turn, hand]],
+      'sent once, for the turn it was played on',
+    );
     assert.equal(me.bet, cur, 'the call is on the table already');
     assert.equal(me.stack, stack - (cur - bet), 'and out of the stack');
     assert.equal(S.actor, -1, 'nobody is to act until the server says who');

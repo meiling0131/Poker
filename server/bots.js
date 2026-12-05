@@ -8,12 +8,23 @@ let SEEDED = '';
 
 export async function seedBots(db) {
   const ids = BOT_PLAYERS.map(b => b.id);
-  const have = await db.prepare(`SELECT id FROM players WHERE id IN (${ids.map(() => '?').join(', ')})`).bind(...ids).all();
+  const have = await db
+    .prepare(`SELECT id FROM players WHERE id IN (${ids.map(() => '?').join(', ')})`)
+    .bind(...ids)
+    .all();
   const present = new Set(have.results.map(r => r.id));
   const missing = BOT_PLAYERS.filter(b => !present.has(b.id));
   if (!missing.length) return 0;
   try {
-    await db.batch(missing.map(b => db.prepare("INSERT INTO players (id, token_hash, name, is_bot, balance, is_previous_day) VALUES (?, '', ?, 1, ?, 0)").bind(b.id, b.name, START_CASH)));
+    await db.batch(
+      missing.map(b =>
+        db
+          .prepare(
+            "INSERT INTO players (id, token_hash, name, is_bot, balance, is_previous_day) VALUES (?, '', ?, 1, ?, 0)",
+          )
+          .bind(b.id, b.name, START_CASH),
+      ),
+    );
   } catch (e) {
     return 0;
   }
