@@ -69,6 +69,42 @@ In simulation against itself it loses nothing to this (−0.2 ± 1.0 bb/100 at 3
 100, over 100,000 deals each), and against simple opponents it wins far more: against a player who always calls
 +579 instead of +184 bb/100, against one who always raises the pot +347 instead of +132 (60 BB).
 
+Since December 2026 it reads more, as the stand-alone bot does:
+
+- **Bet sizes.** How often you fold to small, medium, large and all-in bets after the flop: it bluffs with the size
+  you fold to most and stops bluffing with the sizes you call.
+- **What you show down.** The hands you showed after raising on the flop or turn, and after betting or calling on
+  the river. Facing a river bet it calls when its hand beats what you bet that size with often enough for the
+  price; it value bets the river only with hands that beat what called before.
+- **Raises.** When you fold too often after your bet is raised, it raises your bets as a bluff.
+- **Frequent bettors.** Against a player who bets most hands when checked to it calls every hand the price allows
+  against such a wide range, and its count of how often you bet starts from five hands of balanced play, not ten,
+  so it reads you sooner.
+- **All-ins before the flop.** How often you move all in: against a player who does it often it calls with every hand
+  whose equity against your shoving range pays the price (an all-in equity table of the 169 starting hands,
+  `engine/data/eq169.bin`).
+
+The stand-alone bot also scores hands by its chance of winning an elimination match, Chipzen's format. This table
+is a cash game, where Turing rebuys at once, so here it plays for chips.
+
+Cash simulation at 100 BB (half a second a re-solve, 3,200 hands on the same deals for each, ± one standard error of
+the paired difference), the bot before these reads and after, in bb/100:
+
+| Opponent | Before | After | Difference |
+| --- | --: | --: | --: |
+| always calls | +1,495 | +1,889 | +393 ± 28 |
+| always raises the pot | +556 | +923 | +367 ± 68 |
+| moves all in before the flop with 70% of hands, else folds | −150 | +335 | +485 ± 54 |
+| the same with 35% of hands | +59 | +91 | +32 ± 24 |
+| min-raises half its hands, min-bets often | +31 | +126 | +95 ± 24 |
+| raises most hands, bets whenever checked to | +32 | +52 | +20 ± 28 |
+| calls anything preflop, calls up to half the pot after | +100 | +212 | +112 ± 8 |
+| sees every flop, folds to any bet without a strong hand | +33 | +64 | +31 ± 12 |
+| plays only strong hands | +29 | +42 | +13 ± 10 |
+| plays by pot odds | +32 | +27 | −4 ± 7 |
+| a simple rule-based player | +3 | +16 | +13 ± 11 |
+| itself without the opponent model (balanced play) | +1 | −5 | −7 ± 16 |
+
 ## Re-solving
 
 From the turn on, and whenever it faces an all-in after the flop, Turing does not just look its bucket up: it solves

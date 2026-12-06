@@ -10,7 +10,8 @@ use crate::abstraction::{bucket_with, Abs, FlopTable};
 use crate::blueprint::{Blueprint, Kid, KID_FOLD, KID_NONE, KID_SHOW};
 use crate::cards::{hand_cards, hand_index, preflop_class, NH};
 use crate::opponent::{Kind, OppModel};
-use crate::resolve::{build, solve, SAct, Spec};
+use crate::resolve::{build, solve_risk, SAct, Spec};
+use crate::risk::Risk;
 use crate::showdown::{all_buckets, Board};
 use crate::eval::texture;
 use crate::game::{AKind, Decision, HAct, Spot};
@@ -44,6 +45,12 @@ pub struct Policy {
                                           // they raise or bet more often than balanced play (`OppModel::wide_floors`)
     pub river_sizes: Sizes,
     pub turn_mem_max: usize,              // a turn solve needing more memory than this is not run (the blueprint plays)
+    pub risk_k: f64,                      // elimination: re-solves, all-in calls and pre_shove score a hand's end by the
+                                          // chance of winning the match (`risk::Risk`, this k); 0 = chips
+    pub vs_shover: bool,                  // against a player who moves in preflop often: our small blind by `shover_open`,
+                                          // their all ins answered with k at least SHOVER_K
+    pub last_src: &'static str,           // what made the last decision: pre / post (blueprint), turn, river, shove; when
+                                          // `decide` gave None: offtree (the hand left the abstract tree), nobp
     memo: Vec<Memo>,
     flop_buckets: std::cell::RefCell<Option<(Vec<u8>, Abs, Vec<u8>)>>,   // the last flop's, computed without a table
     last_root: Option<(Vec<SAct>, Vec<Vec<f32>>)>,   // the last `strategy` that came from a re-solve
@@ -74,6 +81,15 @@ fn frac(c: [f64; 2], p: usize, to: f64) -> f64 {
     (to - c[o]) / pot_after.max(1e-9)
 }
 
+/// the share of their preflop decisions an opponent must move all in at before `pre_shove` answers their all ins
+const PRE_SHOVE_MIN: f64 = 0.10;
+/// against a shover (`vs_shover`): the share of their preflop decisions (facing our raise, or not) that move all in
+/// from which `shover_open` plays our small blind, and the match-win scoring's least k for all ins against them (the
+/// match-win DP against shovers of the top 35/70/100% of hands: k = 1.5 wins 0.75/0.66/0.69, the best play
+/// 0.81/0.67/0.69, plain chips 0.61/0.58/0.58)
+const SHOVER_MIN: f64 = 0.15;
+const SHOVER_K: f64 = 1.5;
+
 /// the most memory a turn solve may take (the platform allows 256 MB in all; the default trees need at most 113 MB)
 const TURN_MEM_MAX: usize = 140_000_000;
 
@@ -84,7 +100,7 @@ impl Policy {
             bps, flop: None, resolve: true, budget: std::time::Duration::from_millis(2000), opp: OppModel::default(), exploit: true,
             turn: false, turn_budget: std::time::Duration::from_millis(2000), turn_cards: 8, turn_sizes: (Sizes::turn(), Sizes::river()), turn_sizes_open: None,
             turn_prune: 1e-3, river_fast: true, river_max_iters: 20000, river_sizes: Sizes::river_full(), shove: false, shove_turn: true, shove_runs: 400, opp_floor: 0.0, opp_wide: false,
-            carry: false, turn_mem_max: TURN_MEM_MAX, memo: vec![], flop_buckets: Default::default(), last_root: None, rng: seed | 1, cache: None,
+            carry: false, turn_mem_max: TURN_MEM_MAX, risk_k: 0.0, vs_shover: false, last_src: "none", memo: vec![], flop_buckets: Default::default(), last_root: None, rng: seed | 1, cache: None,
         }
     }
 
@@ -284,6 +300,76 @@ impl Policy {
         r
     }
 
+    /// preflop, facing an all in (calling ends the betting) from a player who moves in often: call when our hand's
+    /// equity against the share of hands they move in with pays the price, else fold. When they move in less often
+    /// than PRE_SHOVE_MIN, or under 15 big blinds, the blueprint answers, as against balanced play
+    fn pre_shove(&self, s: &Spot) -> Option<Decision> {
+        if !self.exploit || s.street != 0 || s.to_call <= 0 || !(s.opp_stack == 0 || s.to_call >= s.my_stack) || s.eff_bb() < 15.0 { return None; }
+        let we_raised = s.hist.iter().any(|a| a.player == s.me && matches!(a.kind, AKind::Raise | AKind::AllIn));
+        let share = self.opp.shove_share(we_raised);
+        if share < PRE_SHOVE_MIN { return None; }
+        let eq = crate::equity::equity_vs_top(s.hole, share);
+        let bb = s.bb as f64;
+        let call = s.to_call.min(s.my_stack) as f64;
+        let mine = s.contrib[s.me] * bb + call;                  // our chips in once we call
+        let stake = mine.min(s.contrib[1 - s.me] * bb);          // what each risks (uncalled chips go back)
+        let mut r = self.risk(s);
+        if self.shover().is_some() { r.k = r.k.max(SHOVER_K); }
+        let called = eq * r.u(stake) + (1.0 - eq) * r.u(-stake);
+        Some(s.legal(if called >= r.u(-s.contrib[s.me] * bb) { Decision::Call } else { Decision::Fold }))
+    }
+
+    /// with `vs_shover`, an opponent who moves all in preflop at least SHOVER_MIN of the time (facing our raise, or
+    /// not): their all-in shares (not facing a raise, facing one)
+    fn shover(&self) -> Option<(f64, f64)> {
+        if !self.exploit || !self.vs_shover { return None; }
+        let (qf, qr) = (self.opp.shove_share(false), self.opp.shove_share(true));
+        (qf.max(qr) >= SHOVER_MIN).then_some((qf.min(0.95), qr.min(0.95)))
+    }
+
+    /// first in as the small blind against a shover: fold, limp, min-raise or move in, whichever scores best by the
+    /// match-win scoring (k at least SHOVER_K). They move in with their top hands (by equity against a random hand) as
+    /// often as they have: over a limp at their share not facing a raise (a limp they do not move in on is a pot
+    /// played at our equity against the rest of their hands), over a raise at their share facing one, and call our
+    /// all in with the same; otherwise they fold to our raise as often as they fold to our opens (the rest play on,
+    /// counted even). Blueprint stacks under 15 big blinds are already push or fold, and left to it
+    fn shover_open(&self, s: &Spot) -> Option<Decision> {
+        if s.street != 0 || s.me != 1 || s.raises != 0 || s.to_call <= 0 || s.eff_bb() < 15.0 { return None; }
+        let (qf, qr) = self.shover()?;
+        let mut r = self.risk(s);
+        r.k = r.k.max(SHOVER_K);
+        let bb = s.bb as f64;
+        let stake = r.s0.min(r.total - r.s0);
+        let allin = |eq: f64| eq * r.u(stake) + (1.0 - eq) * r.u(-stake);
+        let (ours, theirs) = (s.contrib[s.me] * bb, s.contrib[1 - s.me] * bb);
+        let eq_rand = crate::equity::preflop_equity()[preflop_class(s.hole.0, s.hole.1)];
+        let eq_f = crate::equity::equity_vs_top(s.hole, qf);
+        let eq_rest = ((eq_rand - qf * eq_f) / (1.0 - qf)).clamp(0.0, 1.0);
+        let eq_r = crate::equity::equity_vs_top(s.hole, qr);
+        let to = s.min_raise.min(s.max_raise);
+        let fold_r = self.opp.profile().fold_vs_open.min(1.0 - qr);
+        let options = [
+            (r.u(-ours), Decision::Fold),
+            (qf * allin(eq_f).max(r.u(-theirs)) + (1.0 - qf) * r.u((2.0 * eq_rest - 1.0) * theirs), Decision::Call),
+            (qr * allin(eq_r).max(r.u(-(to as f64))) + fold_r * r.u(theirs) + (1.0 - qr - fold_r) * r.u(0.0), Decision::RaiseTo(to)),
+            (qr * allin(eq_r) + (1.0 - qr) * r.u(theirs), Decision::RaiseTo(s.max_raise)),
+        ];
+        let best = options.iter().max_by(|a, b| a.0.partial_cmp(&b.0).unwrap())?;
+        Some(s.legal(best.1))
+    }
+
+    /// how this hand's ends are scored: by the chance of winning the match from the stacks it began with (chips when
+    /// risk_k is 0)
+    pub fn risk(&self, s: &Spot) -> Risk {
+        let bb = s.bb as f64;
+        let s0 = s.contrib[s.me] * bb + s.my_stack as f64;
+        let theirs = s.contrib[1 - s.me] * bb + s.opp_stack as f64;
+        Risk { me: s.me, s0, total: s0 + theirs, k: self.risk_now() }
+    }
+
+    /// the match-win scoring's k against this opponent (risk_k, less against one who raises most hands preflop)
+    pub fn risk_now(&self) -> f64 { if self.exploit { self.risk_k * self.opp.risk_scale() } else { self.risk_k } }
+
     /// whether this decision is facing an all in (or a bet that covers us) on the flop or turn: calling ends the betting
     fn facing_shove(&self, s: &Spot) -> bool {
         self.shove && (s.street == 1 || (s.street == 2 && self.shove_turn)) && s.to_call > 0 && (s.opp_stack == 0 || s.to_call >= s.my_stack)
@@ -325,7 +411,8 @@ impl Policy {
         let k = s.hist.len() - 1;
         let before_bb = s.hist[..k].iter().rev().find(|a| a.player == o).map(|a| a.total).unwrap_or(if o == 1 { 0.5 } else { 1.0 });
         let stake = theirs.min(ours_in + s.my_stack as f32);
-        let (call, it) = g.solve(&rv[0], &rv[1], ours_in, before_bb as f32 * bb, stake, 300, self.budget);
+        let risk = self.risk(s);
+        let (call, it) = g.solve_risk(&rv[0], &rv[1], ours_in, before_bb as f32 * bb, stake, 300, self.budget, &risk, me, o);
         if std::env::var("SHOVE_DEBUG").is_ok() {
             let tot: f32 = rv[0].iter().sum();
             let freq: f32 = (0..g.n).map(|p| rv[0][p] * call[p]).sum::<f32>() / tot.max(1e-12);
@@ -396,12 +483,13 @@ impl Policy {
             if mine < 0 || rv[o].iter().sum::<f32>() <= 0.0 { return None; }
             if rv[me][mine as usize] <= 0.0 { rv[me][mine as usize] = 1e-3; }   // we got here, whatever the blueprint says
             let nodes = build(&spec);
-            let (root, _iters) = solve(&nodes, &board, [&rv[0], &rv[1]], 4000, self.budget);
+            let (root, _iters) = solve_risk(&nodes, &board, [&rv[0], &rv[1]], 4000, self.budget, &self.risk(s));
             for v in 0..board.nv { rows[board.hidx[v] as usize] = root[v].clone(); }
             return Some((nodes[0].acts.clone(), rows));
         }
         let (rr, keep) = self.solve_ranges(bi, s, path)?;
-        let g = RiverGame::build(&s.board, &spec, &self.river_sizes, &|h| keep[h]);
+        let mut g = RiverGame::build(&s.board, &spec, &self.river_sizes, &|h| keep[h]);
+        g.risk = self.risk(s);
         let mine = g.pos[ours];
         if mine < 0 { return None; }
         let mut rv = [vec![0f32; g.b.n], vec![0f32; g.b.n]];
@@ -473,7 +561,8 @@ impl Policy {
         let (rr, keep) = self.solve_ranges(bi, s, path)?;
         let spec = Self::spec(s);
         let sz = match &self.turn_sizes_open { Some(o) if s.to_call == 0 => o, _ => &self.turn_sizes };
-        let g = TurnGame::build(&s.board, &spec, s.bb as f64, &sz.0, &sz.1, &|h| keep[h]);
+        let mut g = TurnGame::build(&s.board, &spec, s.bb as f64, &sz.0, &sz.1, &|h| keep[h]);
+        g.risk = self.risk(s);
         let mine = g.pos[ours];
         if mine < 0 || g.solver_bytes() > self.turn_mem_max { return None; }
         let mut rv = [vec![0f32; g.ts.n], vec![0f32; g.ts.n]];
@@ -546,7 +635,19 @@ impl Policy {
                 SAct::Call | SAct::Check => Kind::Passive,
                 SAct::Raise(_) => Kind::Aggro,
             })).collect();
-            self.opp.adjust(&mut p, &kinds, strength, s.to_call > 0, s.street > 0 && s.to_call > 0 && s.my_bet > 0);
+            // when playing for the match, value is not piled into the all in (one pot for the match): bigger bets only
+            let keep_out = if self.risk_now() > 0.0 { acts.iter().position(|a| matches!(a, SAct::Raise(to) if *to >= s.max_raise as f64 - 0.5)) } else { None };
+            let after_call = (s.pot + s.to_call).max(1) as f64;
+            let sizes: Vec<f64> = acts.iter().map(|a| match a { SAct::Raise(to) => (to - s.opp_bet as f64) / after_call, _ => 0.0 }).collect();
+            let raised = s.street > 0 && s.to_call > 0 && s.my_bet > 0;
+            let (odds, first) = Self::price_first(s);
+            self.opp.adjust(&mut p, &kinds, &sizes, strength, s.to_call > 0, raised, keep_out, odds, first);
+            if s.street == 3 { self.river_showdowns(&mut p, acts, strength, s); }
+            if raised && s.street < 3 {
+                let fold = acts.iter().position(|a| matches!(a, SAct::Fold));
+                let passive = acts.iter().position(|a| matches!(a, SAct::Call | SAct::Check));
+                self.raise_read(&mut p, fold, passive, strength, s);
+            }
         }
         let passive = acts.iter().position(|a| matches!(a, SAct::Call | SAct::Check)).unwrap_or(0);
         let tot: f32 = p.iter().sum();
@@ -557,6 +658,69 @@ impl Policy {
         let mut r = self.coin() as f32 * tot;
         for (i, &x) in p.iter().enumerate() { if x > 0.0 { if r < x { return i; } r -= x; } }
         p.iter().rposition(|&x| x > 0.0).unwrap_or(passive)
+    }
+
+    /// for the opponent model: the share of the pot after a call that calling costs (0 with nothing to call), and
+    /// whether we act first on this street (after the flop the big blind, player 0, does: nothing to call there means
+    /// the opponent is still to act)
+    fn price_first(s: &Spot) -> (f64, bool) {
+        let odds = if s.to_call > 0 { s.to_call as f64 / (s.pot + s.to_call).max(1) as f64 } else { 0.0 };
+        (odds, s.street > 0 && s.to_call == 0 && s.me == 0)
+    }
+
+    /// the river, by what the opponent showed down this match (their strength against a random hand, which threshold
+    /// bots act on): facing their bet, call when our hand beats their river bets often enough for the price, else
+    /// fold; with nothing to call, a value bet (strength >= 0.5) only if our hand beats most of the hands that called
+    /// our river bets. Each moves a share n / (n + 3) of the probability, n = hands seen
+    fn river_showdowns(&self, p: &mut [f32], acts: &[SAct], strength: f64, s: &Spot) {
+        let fold = acts.iter().position(|a| matches!(a, SAct::Fold));
+        let passive = acts.iter().position(|a| matches!(a, SAct::Call | SAct::Check));
+        if s.to_call > 0 {
+            // what they showed after river bets of this size, when two or more were seen; else after any river bet
+            let x = s.to_call as f64 / (s.pot - s.to_call).max(1) as f64;
+            let read = self.opp.river_bet_beat_sized(x, strength).or_else(|| self.opp.river_bet_beat(strength));
+            let (Some(fi), Some(ci), Some((beat, w))) = (fold, passive, read) else { return };
+            let odds = s.to_call as f64 / (s.pot + s.to_call) as f64;
+            let w = w as f32;
+            if beat < odds {
+                for i in 0..p.len() { if i != fi { let m = p[i] * w; p[i] -= m; p[fi] += m; } }
+            } else {
+                let m = p[fi] * w;
+                p[fi] -= m;
+                p[ci] += m;
+            }
+        } else if strength >= 0.5 {
+            let (Some(ci), Some((beat, w))) = (passive, self.opp.river_call_beat(strength)) else { return };
+            let w = w as f32;
+            if beat < 0.5 {
+                for (i, a) in acts.iter().enumerate() { if matches!(a, SAct::Raise(_)) { let m = p[i] * w; p[i] -= m; p[ci] += m; } }
+            } else if beat > 0.65 {
+                // they call with worse: bet more of the time (into the bets already there, else the first)
+                let raises: Vec<usize> = (0..acts.len()).filter(|&i| matches!(acts[i], SAct::Raise(_))).collect();
+                let tot: f32 = raises.iter().map(|&i| p[i]).sum();
+                let m = p[ci] * w * 0.5;
+                if let Some(&first) = raises.first() {
+                    p[ci] -= m;
+                    if tot > 0.0 { for &i in &raises { p[i] += m * p[i] / tot; } } else { p[first] += m; }
+                }
+            }
+        }
+    }
+
+    /// facing their raise of our bet on the flop or turn, by what they showed down after such raises (threshold bots
+    /// raise only strong hands): fold when our hand beats them less often than the price asks, call more when it beats
+    /// most of them. Moves a share n / (n + 3) of the probability, n = raises seen down
+    fn raise_read(&self, p: &mut [f32], fold: Option<usize>, passive: Option<usize>, strength: f64, s: &Spot) {
+        let (Some(fi), Some(ci), Some((beat, w))) = (fold, passive, self.opp.raise_beat(strength)) else { return };
+        let odds = s.to_call as f64 / (s.pot + s.to_call) as f64;
+        let w = w as f32;
+        if beat < odds {
+            for i in 0..p.len() { if i != fi { let m = p[i] * w; p[i] -= m; p[fi] += m; } }
+        } else if beat > 0.6 {
+            let m = p[fi] * w;
+            p[fi] -= m;
+            p[ci] += m;
+        }
     }
 
     fn act_of(s: &Spot, a: SAct) -> Decision {
@@ -691,19 +855,24 @@ impl Policy {
     }
 
     fn decide_inner(&mut self, s: &Spot) -> Option<Decision> {
+        self.last_src = "nobp";
         if self.bps.is_empty() { return None; }
         self.keep_memo(s);
+        if let Some(d) = self.pre_shove(s) { self.last_src = "preshove"; return Some(d); }
+        if let Some(d) = self.shover_open(s) { self.last_src = "shoveropen"; return Some(d); }
         let bi = self.pick(s.eff_bb())?;
+        self.last_src = "offtree";
         let (pos, path) = self.navigate(bi, s)?;
         if self.facing_shove(s) {
-            if let Some(d) = self.shove_response(bi, s, &path) { return Some(d); }
+            if let Some(d) = self.shove_response(bi, s, &path) { self.last_src = "shove"; return Some(d); }
         }
         if s.street == 3 && self.resolve {
-            if let Some(d) = self.river(bi, s, &path) { return Some(d); }
+            if let Some(d) = self.river(bi, s, &path) { self.last_src = "river"; return Some(d); }
         }
         if s.street == 2 && self.turn {
-            if let Some(d) = self.turn_solve(bi, s, &path) { return Some(d); }
+            if let Some(d) = self.turn_solve(bi, s, &path) { self.last_src = "turn"; return Some(d); }
         }
+        self.last_src = if s.street == 0 { "pre" } else { "post" };
         let bp = &self.bps[bi];
         let me = s.me;
         let o = 1 - me;
@@ -713,7 +882,9 @@ impl Policy {
                 let node = bp.pre[n].clone();
                 let cls = preflop_class(s.hole.0, s.hole.1);
                 let mut p = bp.pre_probs(n, cls);
-                if self.exploit { self.opp.adjust_pre(&mut p, crate::equity::preflop_equity()[cls], s.to_call > 0 && s.raises > 0); }
+                // (not facing an all in: what to call one with is `pre_shove`'s, or the blueprint's against balanced play)
+                let all_in_call = s.to_call > 0 && (s.opp_stack == 0 || s.to_call >= s.my_stack);
+                if self.exploit && !all_in_call { self.opp.adjust_pre(&mut p, crate::equity::preflop_equity()[cls], s.to_call > 0 && s.raises > 0); }
                 for a in 0..4 { if node.kids[a] == Kid::None { p[a] = 0.0; } }
                 let a = self.sample(p);
                 Some(match a {
@@ -741,7 +912,32 @@ impl Policy {
                     let st = abs.strength(s.street, b);
                     const K: [Kind; 6] = [Kind::Fold, Kind::Passive, Kind::Aggro, Kind::Aggro, Kind::Aggro, Kind::Aggro];
                     let kinds: [Option<Kind>; 6] = std::array::from_fn(|i| (act.kids[i] != KID_NONE).then_some(K[i]));
-                    self.opp.adjust(&mut p, &kinds, st, s.to_call > 0, s.to_call > 0 && s.my_bet > 0);
+                    let after_call = (s.pot + s.to_call).max(1) as f64;
+                    let sizes: [f64; 6] = std::array::from_fn(|slot| match slot {
+                        2..=4 if act.kids[slot] >= 0 => {
+                            let to = self.bps[bi].acts[act.kids[slot] as usize].c[me] as f64;
+                            frac([act.c[0] as f64, act.c[1] as f64], me, to)
+                        }
+                        5 => (s.max_raise - s.opp_bet) as f64 / after_call,
+                        _ => 0.0,
+                    });
+                    let raised = s.to_call > 0 && s.my_bet > 0;
+                    let (odds, first) = Self::price_first(s);
+                    self.opp.adjust(&mut p, &kinds, &sizes, st, s.to_call > 0, raised, if self.risk_now() > 0.0 { Some(5) } else { None }, odds, first);
+                    if raised && s.street < 3 { self.raise_read(&mut p, Some(0), Some(1), st, s); }
+                }
+                // a first bet smaller than the tree's smallest (a third of the pot) is played as that one, which folds
+                // too often for the better price: fold only as much more as the price allows (the share of the pot a
+                // call needs, the real bet's against the third's)
+                if s.to_call > 0 && s.raises == 1 && p[0] > 0.0 {
+                    let x = s.to_call as f64 / (s.pot - s.to_call).max(1) as f64;
+                    if x < 0.30 {
+                        let need = |f: f64| f / (1.0 + 2.0 * f);
+                        let keep = (need(x) / need(0.33)) as f32;
+                        let m = p[0] * (1.0 - keep);
+                        p[0] -= m;
+                        p[1] += m;
+                    }
                 }
                 let slot = self.sample(p);
                 Some(match slot {

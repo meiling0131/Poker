@@ -183,7 +183,10 @@ impl Sorted {
     }
 
     /// out = c * (opponent mass each hand beats - mass that beats it), card removal exact; r: opponent reach
-    pub fn showdown(&self, r: &[f32], c: f32, out: &mut [f32]) {
+    pub fn showdown(&self, r: &[f32], c: f32, out: &mut [f32]) { self.showdown2(r, c, c, out) }
+
+    /// out = win * (opponent mass each hand beats) - lose * (mass that beats it)
+    pub fn showdown2(&self, r: &[f32], win: f32, lose: f32, out: &mut [f32]) {
         let (r, out, cards) = (&r[..self.n], &mut out[..self.n], &self.cards[..self.n]);
         let mut cs = [0f64; 52];
         let mut sum = 0f64;
@@ -191,7 +194,7 @@ impl Sorted {
             let (s, e) = (w[0] as usize, w[1] as usize);
             for p in s..e {
                 let (a, b) = cards[p];
-                out[p] = (sum - cs[a as usize] - cs[b as usize]) as f32;
+                out[p] = win * (sum - cs[a as usize] - cs[b as usize]) as f32;
             }
             for p in s..e {
                 let x = r[p] as f64;
@@ -207,7 +210,7 @@ impl Sorted {
             let (s, e) = (w[0] as usize, w[1] as usize);
             for p in s..e {
                 let (a, b) = cards[p];
-                out[p] = c * (out[p] - (sum - cs[a as usize] - cs[b as usize]) as f32);
+                out[p] -= lose * (sum - cs[a as usize] - cs[b as usize]) as f32;
             }
             for p in s..e {
                 let x = r[p] as f64;

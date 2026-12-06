@@ -13,7 +13,7 @@ import { BB } from './settings.js';
 import { canRaise, maxRaiseTo, minRaiseTo, potTotal } from './table.js';
 import { BOT } from './config.js';
 
-const VER = '4'; // bump when turing.wasm, worker.js or blueprints.bin change, so browsers fetch the new ones
+const VER = '5'; // bump when turing.wasm, worker.js or blueprints.bin change, so browsers fetch the new ones
 const IMPORTS = { env: { now_ms: () => performance.now() } }; // the engine's clock, for its time budgets
 let W = null,
   WK = null,

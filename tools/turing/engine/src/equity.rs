@@ -85,6 +85,45 @@ impl Rng {
     }
 }
 
+/// all-in equity of every preflop class against every other, row = our class (engine/data/eq169.bin, made by
+/// `sim --mode eq169`: Monte Carlo, 50 000 deals per pair)
+pub fn matchups() -> &'static [f32] {
+    static T: OnceLock<Vec<f32>> = OnceLock::new();
+    T.get_or_init(|| include_bytes!("../data/eq169.bin").chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+}
+
+/// our hand's all-in equity against the best `share` of starting hands, ranked by equity against a random hand (as
+/// simple bots rank them), their hands that hold our cards left out
+pub fn equity_vs_top(h: (u8, u8), share: f64) -> f64 {
+    static ORDER: OnceLock<Vec<usize>> = OnceLock::new();
+    let order = ORDER.get_or_init(|| {
+        let eq = preflop_equity();
+        let mut o: Vec<usize> = (0..169).collect();
+        o.sort_by(|&a, &b| eq[b].partial_cmp(&eq[a]).unwrap());
+        o
+    });
+    let m = matchups();
+    let ours = crate::cards::preflop_class(h.0, h.1);
+    let mut live = [0u32; 169];
+    for a in 0..52u8 {
+        for b in a + 1..52 {
+            if a != h.0 && a != h.1 && b != h.0 && b != h.1 { live[crate::cards::preflop_class(a, b)] += 1; }
+        }
+    }
+    let target = share.clamp(0.0, 1.0) * 1326.0;
+    let (mut acc, mut w, mut e) = (0f64, 0f64, 0f64);
+    for &c in order {
+        if acc >= target { break; }
+        let full = if c < 13 { 6.0 } else if c < 91 { 4.0 } else { 12.0 };
+        let take = ((target - acc) / full).min(1.0);
+        acc += full;
+        let wc = take * live[c] as f64;
+        w += wc;
+        e += wc * m[ours * 169 + c] as f64;
+    }
+    if w > 0.0 { e / w } else { 0.5 }
+}
+
 /// equity of each of the 169 preflop classes against a random hand (Monte Carlo, fixed seed)
 pub fn preflop_equity() -> &'static [f64; 169] {
     static T: OnceLock<[f64; 169]> = OnceLock::new();

@@ -1,10 +1,12 @@
-//! The heads-up bot for the browser game (Verve Poker's 单挑 practice table), as a WebAssembly module.
+//! The heads-up bot for the browser game (Surpr!se Poker's 单挑 practice table), as a WebAssembly module.
 //!
 //! Plain C ABI over the module's memory, no bindings crate: JavaScript copies an Int32Array in with `alloc`, calls
 //! `decide` or `observe`, and frees it. One bot per module instance (the page has one heads-up table). It plays as
 //! the Chipzen bot does: turn and river decisions re-solved in real time, all-ins on the flop and turn answered from
 //! a small solved game, so a decision can take a second or two; the page runs the module in a Web Worker. The
-//! solvers' clock is the page's: the module imports `env.now_ms` (`performance.now()`).
+//! solvers' clock is the page's: the module imports `env.now_ms` (`performance.now()`). One difference: the table is
+//! a cash game (Turing rebuys at once), so hands are scored in chips, never by the chance of winning an elimination
+//! match as the Chipzen bot scores them (its risk_k and vs_shover stay off).
 //!
 //!   load(ptr, len, seed) -> blueprints loaded (-1: bad data)   the packed blueprints ("TBP1", u32 count, then
 //!                                                               u32 length + bytes for each)
@@ -23,6 +25,7 @@
 //! Cards are 0-51: rank (2..A) = c % 13, suit = c / 13 in the order s h d c, as in the game's js/cards.js.
 use hucore::blueprint::Blueprint;
 use hucore::game::{AKind, Decision, HAct, Spot};
+use hucore::opponent::OppModel;
 use hucore::policy::Policy;
 use std::cell::RefCell;
 
@@ -81,6 +84,11 @@ pub extern "C" fn load(p: *const u8, n: usize, seed: u32) -> i32 {
     policy.shove = true;
     policy.turn_mem_max = TURN_MEM_MAX;
     policy.exploit = true;
+    // facing the bet of one who bets most hands when checked to: call every hand the price allows against a wide
+    // range, their betting rate read with half the prior (the stand-alone bot's sims, cash against a loose-aggressive
+    // bot: +22 -> +71 bb/100)
+    policy.opp.cfg.wide_call = true;
+    policy.opp.cfg.aggr_prior = 5.0;
     let budget = std::time::Duration::from_millis(BUDGET_MS as u64);
     policy.budget = budget;
     policy.turn_budget = budget;
@@ -97,7 +105,7 @@ pub extern "C" fn set_budget(ms: u32) {
 
 #[no_mangle]
 pub extern "C" fn new_match() {
-    BOT.with(|c| if let Some(b) = c.borrow_mut().as_mut() { b.policy.opp = Default::default(); });
+    BOT.with(|c| if let Some(b) = c.borrow_mut().as_mut() { b.policy.opp = OppModel { cfg: b.policy.opp.cfg, ..Default::default() }; });
 }
 
 #[no_mangle]

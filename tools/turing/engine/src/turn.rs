@@ -7,6 +7,7 @@
 //! Values are chips times opponent reach, as in `resolve`. For a pair of hands 44 river cards are possible, so a turn
 //! leaf's value is the sum over river cards of the river's value / 44, scaled by 48 / (cards walked) when sampling.
 use crate::resolve::{SAct, Spec};
+use crate::risk::Risk;
 use crate::showdown::{Board, Sorted};
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::clock::Instant;
@@ -136,6 +137,7 @@ pub struct TurnGame {
     pub pos: Vec<i16>,        // hand number -> position in ts, -1 if not in the game
     pub rb: Vec<Sorted>,      // per river card, the hands in the game that miss it
     inv: Vec<Vec<u16>>,       // [river card][river position] -> turn position
+    pub risk: Risk,           // how the hand's ends are scored (plain chips by default)
 }
 
 impl TurnGame {
@@ -172,7 +174,7 @@ impl TurnGame {
             inv.push(s.hidx.iter().map(|&h| pos[h as usize] as u16).collect());
             rb.push(s);
         }
-        TurnGame { nodes, rivers, ts, pos, rb, inv }
+        TurnGame { nodes, rivers, ts, pos, rb, inv, risk: Risk::default() }
     }
 
     /// the solver's state in bytes, as `Solver::new` allocates it (regrets and strategy sums on the turn; regrets,
@@ -385,18 +387,17 @@ impl Solver {
             let nd = &g.nodes[i];
             match nd.kind {
                 K::Fold(f) => {
-                    let loss = nd.c[f] as f32;
-                    g.ts.fold(&self.tw.reach[i][1 - up], if up == f { -loss } else { loss }, &mut self.tw.val[i][up]);
+                    g.ts.fold(&self.tw.reach[i][1 - up], g.risk.fold(up, f, nd.c), &mut self.tw.val[i][up]);
                 }
                 K::Show => unreachable!("the turn has no showdown"),
                 K::AllIn => {
-                    let cm = nd.c[0].min(nd.c[1]) as f32 * w;
+                    let (win, lose) = g.risk.show(up, nd.c[0].min(nd.c[1]));
                     self.tw.val[i][up][..nt].fill(0.0);
                     for &ri in &pick {
                         let (b, inv) = (&g.rb[ri], &g.inv[ri]);
                         let opp = &self.tw.reach[i][1 - up];
                         for (d, &v) in self.gr[0][..b.n].iter_mut().zip(inv) { *d = opp[v as usize]; }
-                        b.showdown(&self.gr[0], cm, &mut self.sd);
+                        b.showdown2(&self.gr[0], win * w, lose * w, &mut self.sd);
                         let out = &mut self.tw.val[i][up];
                         for (&y, &v) in self.sd[..b.n].iter().zip(inv) { out[v as usize] += y; }
                     }
@@ -413,7 +414,7 @@ impl Solver {
                         let st = &mut self.rs[j][ri];
                         st.visits[up] += 1;
                         let rw = &mut self.rw[j];
-                        river_pass(&g.rivers[j], b, st, rw, [&self.gr[0], &self.gr[1]], up, &mut self.vp, &mut self.sd);
+                        river_pass(&g.rivers[j], b, st, rw, [&self.gr[0], &self.gr[1]], up, &mut self.vp, &mut self.sd, &g.risk);
                         let (out, rv) = (&mut self.tw.val[i][up], &rw.val[0][up]);
                         for (&y, &v) in rv[..nr].iter().zip(inv) { out[v as usize] += w * y; }
                     }
@@ -446,7 +447,7 @@ fn avg_row(row: &[f32]) -> Vec<f32> {
 /// root values in w.val[0][up]
 #[allow(clippy::too_many_arguments)]
 fn river_pass(nodes: &[N], b: &Sorted, st: &mut RiverState, w: &mut Walk, root: [&[f32]; 2], up: usize, vp: &mut [f32],
-              tot: &mut [f32]) {
+              tot: &mut [f32], risk: &Risk) {
     let n = b.n;
     let t = st.visits[up] as f32;
     w.reach[0][0][..n].copy_from_slice(&root[0][..n]);
@@ -455,11 +456,11 @@ fn river_pass(nodes: &[N], b: &Sorted, st: &mut RiverState, w: &mut Walk, root: 
     for i in (0..nodes.len()).rev() {
         let nd = &nodes[i];
         match nd.kind {
-            K::Fold(f) => {
-                let loss = nd.c[f] as f32;
-                b.fold(&w.reach[i][1 - up], if up == f { -loss } else { loss }, &mut w.val[i][up]);
+            K::Fold(f) => b.fold(&w.reach[i][1 - up], risk.fold(up, f, nd.c), &mut w.val[i][up]),
+            K::Show => {
+                let (win, lose) = risk.show(up, nd.c[0].min(nd.c[1]));
+                b.showdown2(&w.reach[i][1 - up], win, lose, &mut w.val[i][up]);
             }
-            K::Show => b.showdown(&w.reach[i][1 - up], nd.c[0].min(nd.c[1]) as f32, &mut w.val[i][up]),
             K::Act if nd.player == up => {
                 let reach_p = std::mem::take(&mut w.reach[i][up]);
                 act_update(t, up, n, &nd.kids, &mut st.sig[i], &mut st.reg[i], &mut st.ssum[i], &reach_p, &mut w.val, i, vp, tot);
@@ -616,6 +617,7 @@ pub struct RiverGame {
     pub nodes: Vec<N>,
     pub b: Sorted,
     pub pos: Vec<i16>,        // hand number -> position in b, -1 if not in the game
+    pub risk: Risk,           // how the hand's ends are scored (plain chips by default)
 }
 
 impl RiverGame {
@@ -628,7 +630,7 @@ impl RiverGame {
         let b = Sorted::subset(&Board::new(board), keep);
         let mut pos = vec![-1i16; crate::cards::NH];
         for (p, &h) in b.hidx.iter().enumerate() { pos[h as usize] = p as i16; }
-        RiverGame { nodes, b, pos }
+        RiverGame { nodes, b, pos, risk: Risk::default() }
     }
 }
 
@@ -645,7 +647,7 @@ impl RiverSolver {
         self.it += 1;
         let up = self.it % 2;
         self.st.visits[up] += 1;
-        river_pass(&g.nodes, &g.b, &mut self.st, &mut self.w, ranges, up, &mut self.vp, &mut self.tot);
+        river_pass(&g.nodes, &g.b, &mut self.st, &mut self.w, ranges, up, &mut self.vp, &mut self.tot, &g.risk);
     }
 
     /// the root's average strategy, [position][action]

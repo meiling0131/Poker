@@ -8,6 +8,7 @@ use crate::cards::{mask, NH};
 use crate::eval::eval;
 use crate::showdown::{Board, Sorted};
 use crate::clock::Instant;
+use crate::risk::Risk;
 use std::time::Duration;
 
 pub struct ShoveGame {
@@ -95,19 +96,35 @@ impl ShoveGame {
     /// has in once we call
     pub fn solve(&self, me: &[f32], opp: &[f32], ours: f32, theirs_before: f32, stake: f32, max_iters: usize,
                  budget: Duration) -> (Vec<f32>, usize) {
+        self.solve_risk(me, opp, ours, theirs_before, stake, max_iters, budget, &Risk::default(), 0, 1)
+    }
+
+    /// `solve`, the hand's ends scored by `risk` (the chance of winning the match; `us`, `them`: our and their player
+    /// numbers in it). Wins and losses are told apart as (mass + edge) / 2 and (mass - edge) / 2 (ties as half each)
+    #[allow(clippy::too_many_arguments)]
+    pub fn solve_risk(&self, me: &[f32], opp: &[f32], ours: f32, theirs_before: f32, stake: f32, max_iters: usize,
+                      budget: Duration, risk: &Risk, us: usize, them: usize) -> (Vec<f32>, usize) {
         let n = self.n;
         let (mut e, mut t) = (vec![0f32; n], vec![0f32; n]);
         self.edge(me, &mut e);
         self.mass(me, &mut t);
         let facing = theirs_before < ours - 1e-3;
+        // payoffs: (win, lose) of a called all in for us and for them; our fold; their check-down of the pot as it
+        // stands (each with `ours` in), and their fold when they face our bet
+        let (cw, cl) = risk.show(us, stake as f64);
+        let (tw, tl) = risk.show(them, stake as f64);
+        let fold_us = risk.val(us, -(ours as f64));
+        let fold_them_vs_shove = risk.val(them, -(ours as f64));
+        let (dw, dl) = risk.show(them, ours as f64);
+        let fold_them = risk.val(them, theirs_before as f64);
         let alt: Vec<f32> = (0..n).map(|p| {
-            let down = ours * e[p];
-            if facing { down.max(-theirs_before * t[p]) } else { down }
+            let down = dw * (t[p] + e[p]) / 2.0 - dl * (t[p] - e[p]) / 2.0;
+            if facing { down.max(fold_them * t[p]) } else { down }
         }).collect();
         let (mut rc, mut rf, mut rs, mut ra) = (vec![0f32; n], vec![0f32; n], vec![0f32; n], vec![0f32; n]);
         let (mut call, mut shove) = (vec![0.5f32; n], vec![0.5f32; n]);
         let (mut avg, mut wsum) = (vec![0f64; n], 0f64);
-        let mut w = vec![0f32; n];
+        let (mut w, mut tc) = (vec![0f32; n], vec![0f32; n]);
         let start = Instant::now();
         let mut it = 0;
         while it < max_iters && (it < 20 || start.elapsed() < budget) {
@@ -117,7 +134,7 @@ impl ShoveGame {
             self.edge(&w, &mut e);
             self.mass(&w, &mut t);
             for p in 0..n {
-                let (vc, vf) = (stake * e[p], -ours * t[p]);
+                let (vc, vf) = (cw * (t[p] + e[p]) / 2.0 - cl * (t[p] - e[p]) / 2.0, fold_us * t[p]);
                 let v = call[p] * vc + (1.0 - call[p]) * vf;
                 rc[p] = (rc[p] + vc - v).max(0.0);
                 rf[p] = (rf[p] + vf - v).max(0.0);
@@ -129,10 +146,11 @@ impl ShoveGame {
             // theirs, against our range calling
             for p in 0..n { w[p] = me[p] * call[p]; }
             self.edge(&w, &mut e);
+            self.mass(&w, &mut tc);
             for p in 0..n { w[p] = me[p] * (1.0 - call[p]); }
             self.mass(&w, &mut t);
             for p in 0..n {
-                let (vs, va) = (stake * e[p] + ours * t[p], alt[p]);
+                let (vs, va) = (tw * (tc[p] + e[p]) / 2.0 - tl * (tc[p] - e[p]) / 2.0 + fold_them_vs_shove * t[p], alt[p]);
                 let v = shove[p] * vs + (1.0 - shove[p]) * va;
                 rs[p] = (rs[p] + vs - v).max(0.0);
                 ra[p] = (ra[p] + va - v).max(0.0);

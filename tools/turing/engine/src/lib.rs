@@ -10,6 +10,7 @@ pub mod heuristic;
 pub mod opponent;
 pub mod policy;
 pub mod resolve;
+pub mod risk;
 pub mod showdown;
 pub mod shove;
 pub mod turn;

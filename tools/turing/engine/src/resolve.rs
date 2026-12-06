@@ -2,6 +2,7 @@
 //! actions), the real pot and stacks and real bet sizes, solve the rest of the river with every hand separate
 //! (no buckets) by vector-form Discounted CFR, then play our hand's average strategy.
 use crate::showdown::Board;
+use crate::risk::Risk;
 
 /// what a subgame node is
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,7 +102,12 @@ pub fn build(spec: &Spec) -> Vec<SNode> {
 
 /// solve; ranges by vh of `board`; returns the root's average strategy for every vh: [vh][action]
 pub fn solve(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters: usize, budget: std::time::Duration) -> (Vec<Vec<f32>>, usize) {
-    let (avg, it) = solve_all(nodes, board, ranges, max_iters, budget);
+    solve_risk(nodes, board, ranges, max_iters, budget, &Risk::default())
+}
+
+/// `solve`, the hand's ends scored by `risk` (the chance of winning the match) instead of chips
+pub fn solve_risk(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters: usize, budget: std::time::Duration, risk: &Risk) -> (Vec<Vec<f32>>, usize) {
+    let (avg, it) = solve_all_risk(nodes, board, ranges, max_iters, budget, risk);
     let k = nodes[0].kids.len();
     let n = board.nv;
     ((0..n).map(|h| avg[0][h * k..h * k + k].to_vec()).collect(), it)
@@ -109,6 +115,10 @@ pub fn solve(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters: usi
 
 /// every node's average strategy [node][vh * actions + a]
 pub fn solve_all(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters: usize, budget: std::time::Duration) -> (Vec<Vec<f32>>, usize) {
+    solve_all_risk(nodes, board, ranges, max_iters, budget, &Risk::default())
+}
+
+pub fn solve_all_risk(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters: usize, budget: std::time::Duration, risk: &Risk) -> (Vec<Vec<f32>>, usize) {
     let n = board.nv;
     let nn = nodes.len();
     let nact: Vec<usize> = nodes.iter().map(|x| x.kids.len()).collect();
@@ -150,18 +160,18 @@ pub fn solve_all(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters:
         for i in (0..nn).rev() {
             match nodes[i].kind {
                 SKind::Fold(f) => {
-                    let loss = nodes[i].c[f] as f32;
                     for x in 0..2 {
                         board.totals(&reach[i][1 - x], &mut t);
-                        let sgn = if x == f { -loss } else { loss };
+                        let sgn = risk.fold(x, f, nodes[i].c);
                         for h in 0..n { val[i][x][h] = sgn * t[h]; }
                     }
                 }
                 SKind::Show => {
-                    let c = nodes[i].c[0].min(nodes[i].c[1]) as f32;
+                    let c = nodes[i].c[0].min(nodes[i].c[1]);
                     for x in 0..2 {
+                        let (win, lose) = risk.show(x, c);
                         board.lte(&reach[i][1 - x], &mut l, &mut e, &mut t);
-                        for h in 0..n { val[i][x][h] = c * (2.0 * l[h] + e[h] - t[h]); }
+                        for h in 0..n { val[i][x][h] = win * l[h] - lose * (t[h] - l[h] - e[h]); }
                     }
                 }
                 SKind::Act => {
