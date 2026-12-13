@@ -235,21 +235,26 @@ export async function dayTick(db, now = Date.now()) {
 // While the day closes (23:55–24:00) today is the closing day's players.
 export async function leaderboard(db, now = Date.now()) {
   const prev = easternMinute(now) >= CLOSE_MIN ? 1 : 0;
-  const live = (
-    await db
+  const [live, saved] = await db.batch([
+    db
       .prepare(
         `SELECT p.id AS player_id, p.name, p.balance + p.table_chips AS score, st.hands, st.hands_won, st.biggest_win_amount
     FROM players p JOIN stats st ON st.player_id = p.id AND st.is_previous_day = p.is_previous_day
-    WHERE p.is_bot = 0 AND p.is_previous_day = ? AND st.hands > 0`,
+    WHERE p.is_bot = 0 AND p.is_previous_day = ? AND st.hands > 0
+      AND p.balance + p.table_chips = (
+        SELECT w.balance + w.table_chips FROM players w
+        WHERE w.is_bot = 0 AND w.is_previous_day = ? AND EXISTS (
+          SELECT 1 FROM stats s WHERE s.player_id=w.id AND s.is_previous_day=w.is_previous_day AND s.hands>0
+        ) ORDER BY w.balance + w.table_chips DESC LIMIT 1
+      )`,
       )
-      .bind(prev)
-      .all()
-  ).results;
-  const today = pickBest(live, dayPick(easternDay(new Date(now))));
+      .bind(prev, prev),
+    db.prepare('SELECT period, player_id, name, balance FROM leaderboard'),
+  ]);
+  // Keep all score ties for the exact integer ratio and stable daily draw.
+  const today = pickBest(live.results, dayPick(easternDay(new Date(now))));
   const show = r => (r ? { name: String(r.name).replace(/^#/, ''), money: r.score ?? r.balance } : null);
   const out = { today: show(today), yesterday: null, week: null, month: null, all_time: null };
-  for (const r of (await db.prepare('SELECT period, player_id, name, balance FROM leaderboard').all())
-    .results)
-    out[r.period] = show(r);
+  for (const r of saved.results) out[r.period] = show(r);
   return out;
 }

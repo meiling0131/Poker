@@ -33,6 +33,7 @@ import {
   completeBuy,
   completeCash,
   gameId,
+  newMove,
   openMove,
   setTableChips,
   settleLeave,
@@ -43,6 +44,8 @@ import { loadBotNames } from './bots.js';
 import { gameStatements } from './games.js';
 import { dayPhase, easternDay, nextDayMark, prevFlag } from '../js/util.js';
 import { isDayOpen, stage, stagePlayer } from './day.js';
+import { publicFrames, tableFrame } from './frames.js';
+import { counters, measured, report } from './metrics.js';
 import { handRows } from '../js/stats.js';
 
 let CURRENT = null;
@@ -109,7 +112,9 @@ const publicSeat = p => {
 export class Room {
   constructor(ctx, env) {
     this.ctx = ctx;
-    this.env = env || {};
+    this.metrics = counters();
+    this.source = env?.DB;
+    this.env = { LOBBY: env?.LOBBY, DB: measured(this.source, this.metrics) };
     this.fresh();
     ctx.blockConcurrencyWhile(async () => {
       const saved = await ctx.storage.get([
@@ -124,18 +129,23 @@ export class Room {
         'SPEED',
         'MONEY',
       ]);
+      for (const [key, value] of saved) this.saved.set(key, JSON.stringify(value));
       if (saved.get('SPEED')) this.c.SPEED = saved.get('SPEED');
       const money = saved.get('MONEY');
       if (money) {
         this.moves = money.moves || {};
         this.owed = money.owed || [];
+        for (const o of this.owed) o.ref ||= txId();
+        this.retry = money.retry || null;
+        this.scores = money.scores || {};
+        this.staging = money.staging || [];
         this.held = money.held || {};
         this.chipQ = money.chipQ || [];
         this.hand = money.hand || null;
       }
       if (saved.get('S')) {
         if (this.real && saved.get('S').mode === 'bots')
-          await loadBotNames(this.env.DB).catch(e => console.warn('bots', e));
+          await loadBotNames(this.env.DB, this.source).catch(e => report('bots.error', {}));
         Object.assign(this.c, {
           S: upgradeBots(saved.get('S')),
           H: saved.get('H') || [],
@@ -148,20 +158,42 @@ export class Room {
         this.seen = saved.get('seen') || 0;
         this.fixStakes();
         await this.run(() => resumeTurn()); // woke up after an eviction: carry on where the hand was
-      }
+      } else if (money && this.real) this.drain();
     });
   }
 
   // start this table over (a new owner, or a regular table on a new day): the table goes, money still owed stays
   async restart() {
-    const owed = this.owed.concat(Object.entries(this.held).map(([uid, amt]) => ({ uid, amt }))),
-      chipQ = this.chipQ;
+    await this.waitForMoney();
+    for (const [uid, amt] of Object.entries(this.held)) this.owed.push({ uid, amt, ref: txId() });
+    this.held = {};
+    for (const m of Object.values(this.moves)) m.left = true;
+    this.hand = null;
+    const pending = this.moneyState();
     this.fresh();
-    this.owed = owed;
-    this.chipQ = chipQ;
-    await this.ctx.storage.deleteAll();
+    Object.assign(this, pending);
+    // Keep the outbox durable even if the new table never opens.
+    await this.persist({
+      S: null,
+      MONEY: this.moneyState(),
+      tokens: {},
+      H: [],
+      DECK: [],
+      SEATDOCS: {},
+      pw: '',
+      code: '',
+      seen: 0,
+      SPEED: 650,
+    });
+    this.drain();
   }
   fresh() {
+    this.saved = new Map();
+    this.baselines = new WeakMap();
+    this.retry = null;
+    this.staging = [];
+    this.scores = {};
+    this.alarmAt = null;
     this.c = { S: null, H: [], DECK: [], SEATDOCS: {}, TT: null, GEN: 0, SESSION: 1, RT: null, SPEED: 650 };
     this.tokens = {};
     this.code = '';
@@ -261,10 +293,33 @@ export class Room {
     done();
     return out;
   }
+  // Compare serialized snapshots, not references: the engine mutates objects in place.
+  // Group changed keys into one storage write so a stack and its outbox advance together.
+  persist(values) {
+    const changed = {},
+      stamps = new Map();
+    for (const [k, v] of Object.entries(values)) {
+      const stamp = JSON.stringify(v);
+      if (this.saved.get(k) === stamp) continue;
+      changed[k] = v;
+      stamps.set(k, stamp);
+    }
+    if (!stamps.size) return this.lastWrite;
+    const writing = this.ctx.storage.put(changed);
+    for (const [key, value] of stamps) this.saved.set(key, value);
+    this.metrics.saves++;
+    this.metrics.keys += stamps.size;
+    this.lastWrite = writing;
+    return writing;
+  }
+  saveMoney() {
+    return this.persist({ MONEY: this.moneyState() });
+  }
   after() {
     const c = this.c;
     if (!c.S) return;
-    this.ctx.storage.put({
+    if (this.real) this.checkHeld();
+    this.persist({
       S: c.S,
       H: c.H,
       DECK: c.DECK,
@@ -279,15 +334,31 @@ export class Room {
     if (this.real) {
       // a closing table whose hand has just ended closes now (outside this run)
       if (c.S.closing && !c.S.closed && !this.liveHand()) Promise.resolve().then(() => this.tick(Date.now()));
-      this.armAlarm(Date.now());
-      this.checkHeld();
-      for (const uid of Object.keys(this.moves)) this.kickMoney(uid);
-      if (this.owed.length) this.flushOwed();
-      if (this.chipQ.length) this.flushChips();
+      this.drain();
     }
   }
+  drain() {
+    this.armAlarm(Date.now());
+    if (this.retry) return;
+    for (const uid of Object.keys(this.moves)) this.kickMoney(uid);
+    if (this.owed.length) this.flushOwed();
+    if (this.chipQ.length) this.flushChips();
+    if (Object.keys(this.scores).length || this.staging.length) this.flushScores();
+  }
   moneyState() {
-    return { moves: this.moves, owed: this.owed, held: this.held, hand: this.hand, chipQ: this.chipQ };
+    const { moves, owed, held, hand, chipQ, scores, staging, retry } = this;
+    return { moves, owed, held, hand, chipQ, scores, staging, retry };
+  }
+  retryLater(task) {
+    const now = Date.now();
+    if (!this.retry) {
+      this.attempt = Math.min((this.attempt || 0) + 1, 6);
+      this.retry = { at: now + Math.min(30000, 1000 * 2 ** (this.attempt - 1)), attempt: this.attempt };
+      this.metrics.retries++;
+      report('settlement.retry', { task, attempt: this.attempt, delay: this.retry.at - now });
+      this.saveMoney();
+      this.armAlarm(now);
+    }
   }
   // Cash paid by an online player still waiting for a seat: it becomes chips once seated, and goes back
   // to the bank balance if they leave or are removed first.
@@ -301,7 +372,7 @@ export class Room {
       }
       const d = docs[uid];
       if (S && S.mode === 'online' && d && d.join && !(S.kicked && S.kicked[uid])) continue;
-      this.owed.push({ uid, amt: this.held[uid] });
+      this.owed.push({ uid, amt: this.held[uid], ref: txId() });
       delete this.held[uid];
       if (d) d.buyN = 0;
     }
@@ -309,7 +380,8 @@ export class Room {
 
   // ---- real money ----
   queueMoney(fn) {
-    this.money = this.money.then(fn).catch(e => console.warn('money', e));
+    this.money = this.money.then(fn).catch(() => this.retryLater('queue'));
+    this.ctx.waitUntil?.(this.money);
     return this.money;
   }
   tell(uid, m) {
@@ -351,7 +423,12 @@ export class Room {
       if (!this.verified[uid] && this.tokens[uid])
         this.verified[uid] = !!(await getPlayer(db, uid, this.tokens[uid]).catch(() => null));
       if (!this.verified[uid] || !this.c.S) return this.tell(uid, { ok: false, code: 'identity' });
-      const balance = await balanceOf(db, uid);
+      let balance;
+      try {
+        balance = await balanceOf(db, uid);
+      } catch {
+        return this.tell(uid, { ok: false, code: 'server' });
+      }
       if (balance == null) return this.tell(uid, { ok: false, code: 'identity' });
       const p = this.seatOf(uid),
         stack = p ? p.stack : 0,
@@ -360,25 +437,48 @@ export class Room {
       if (delta < 0 && (!p || left < 0 || (left > 0 && left < this.buy)))
         return this.tell(uid, { ok: false, code: 'chips', balance, stack });
       const old = this.moves[uid];
+      if (old?.reserved || old?.applying || old?.opening)
+        return this.tell(uid, { ok: true, pending: true, balance });
       if (old) {
         await cancelMove(db, old, 'Replaced by a newer request.');
         delete this.moves[uid];
       }
-      this.moves[uid] = await openMove(db, uid, delta, Date.now());
+      const move = newMove(uid, delta, Date.now());
+      this.moves[uid] = { ...move, opening: true };
       this.markMove(uid, delta);
       this.tell(uid, { ok: true, pending: true, balance });
-      await this.settleMove(uid);
+      await this.prepareMove(uid);
     });
   }
+  async prepareMove(uid) {
+    const m = this.moves[uid];
+    if (!m) return;
+    if (m.opening) {
+      await this.saveMoney();
+      await openMove(this.env.DB, uid, m.delta, m.created, m);
+      delete m.opening;
+      this.saveMoney();
+    }
+    return this.settleMove(uid);
+  }
   kickMoney(uid) {
-    if (this.moneyBusy.has(uid) || !this.moves[uid] || this.lockedIn(uid)) return;
+    if (
+      this.moneyBusy.has(uid) ||
+      !this.moves[uid] ||
+      (this.lockedIn(uid) &&
+        !this.moves[uid].opening &&
+        !this.moves[uid].reserved &&
+        !this.moves[uid].applying)
+    )
+      return;
     this.moneyBusy.add(uid);
-    this.queueMoney(() => this.settleMove(uid)).finally(() => this.moneyBusy.delete(uid));
+    this.queueMoney(() => !this.retry && this.prepareMove(uid)).finally(() => this.moneyBusy.delete(uid));
   }
   async dropMove(uid, move, why, code) {
-    delete this.moves[uid];
     await cancelMove(this.env.DB, move, why);
+    delete this.moves[uid];
     this.markMove(uid, 0);
+    this.saveMoney();
     this.tell(uid, {
       ok: false,
       code,
@@ -390,19 +490,36 @@ export class Room {
   async settleMove(uid) {
     const move = this.moves[uid],
       db = this.env.DB;
-    if (!move || !this.c.S || this.lockedIn(uid)) return;
+    if (!move || (!this.c.S && !move.left)) return;
+    if (!move.reserved && !move.applying) {
+      if (move.left || this.c.S.closed) return this.dropMove(uid, move, 'Left the table.', 'left');
+      if (this.lockedIn(uid)) return;
+    }
     if (move.delta > 0) {
-      if (this.c.S.mode === 'online' && !this.seatOf(uid) && !(this.c.SEATDOCS[uid] || {}).join)
+      if (
+        !move.applying &&
+        this.c.S.mode === 'online' &&
+        !this.seatOf(uid) &&
+        !(this.c.SEATDOCS[uid] || {}).join
+      )
         return this.dropMove(uid, move, 'Left before the buy-in.', 'left');
+      move.applying = true;
+      await this.saveMoney();
       let ok;
       try {
         ok = await completeBuy(db, move, Date.now());
       } catch (e) {
-        console.warn('buy', e);
-        return;
+        return this.retryLater('buy');
       }
       if (!ok) return this.dropMove(uid, move, 'Not enough cash.', 'funds');
       delete this.moves[uid];
+      if (move.left || this.c.S?.closed) {
+        this.takeHome(uid, move.delta);
+        this.markMove(uid, 0);
+        this.saveMoney();
+        this.drain();
+        return;
+      }
       // the engine adds the chips, seats a newcomer, and holds them back if a hand has started meanwhile
       this.run(() => {
         const d = st.SEATDOCS[uid] || (st.SEATDOCS[uid] = {});
@@ -419,24 +536,26 @@ export class Room {
       return this.tell(uid, { ok: true, done: move.delta, balance: await balanceOf(db, uid) });
     }
     const amt = -move.delta;
-    let took = false;
-    this.run(() => {
-      const p = st.S.seats.find(q => q.uid === uid),
-        left = p ? p.stack - amt : -1;
-      if (!p || left < 0 || (left > 0 && left < this.buy)) return;
-      payChips(p, amt);
-      p.stack -= amt;
-      ledger(p, 'cash', amt);
-      p.moneyReq = 0;
-      took = true;
-      commit();
-    });
+    let took = move.reserved;
+    if (!took)
+      this.run(() => {
+        const p = st.S.seats.find(q => q.uid === uid),
+          left = p ? p.stack - amt : -1;
+        if (!p || left < 0 || (left > 0 && left < this.buy)) return;
+        payChips(p, amt);
+        p.stack -= amt;
+        ledger(p, 'cash', amt);
+        p.moneyReq = 0;
+        took = move.reserved = true;
+        commit();
+      });
     if (!took) return this.dropMove(uid, move, 'Not enough chips on the table.', 'chips');
     let ok = false;
     try {
+      await this.lastWrite;
       ok = await completeCash(db, move, Date.now());
     } catch (e) {
-      console.warn('cash', e);
+      return this.retryLater('cash');
     }
     delete this.moves[uid];
     if (!ok) {
@@ -456,12 +575,14 @@ export class Room {
       }
       return this.tell(uid, { ok: false, code: 'server' });
     }
+    this.saveMoney();
     this.syncChips([uid]);
     this.tell(uid, { ok: true, done: move.delta, balance: await balanceOf(db, uid) });
   }
   // 退出牌桌: fold if still playing, then the whole stack goes back to the balance (regular tables
   // otherwise keep a stack on the table for next time). The answer comes once the balance is written.
   leaveTable(uid) {
+    if (this.moves[uid]) this.moves[uid].left = true;
     this.run(() => {
       const d = st.SEATDOCS[uid];
       if (d) d.join = false;
@@ -475,20 +596,22 @@ export class Room {
         cashOutStack(p);
       commit();
     });
-    if (this.real)
+    if (!this.real) return this.tell(uid, { ok: true, left: true });
+    const pending = this.owed.findLast(o => o.uid === uid);
+    if (pending) {
+      pending.notifyLeave = true;
+      this.saveMoney();
+    } else {
       this.queueMoney(async () =>
         this.tell(uid, { ok: true, left: true, balance: await balanceOf(this.env.DB, uid) }),
       );
-    else this.tell(uid, { ok: true, left: true });
+    }
   }
   // a stack taken home on leaving; any pending buy or cash-out is cancelled
   takeHome(uid, amt) {
-    this.owed.push({ uid, amt });
-    const move = this.moves[uid];
-    if (move) {
-      delete this.moves[uid];
-      this.queueMoney(() => cancelMove(this.env.DB, move, 'Left the table.'));
-    }
+    this.owed.push({ uid, amt, ref: txId() });
+    delete this.scores[uid];
+    if (this.moves[uid]) this.moves[uid].left = true;
   }
   flushOwed() {
     if (this.flushing) return;
@@ -497,16 +620,19 @@ export class Room {
       while (this.owed.length) {
         const o = this.owed[0];
         try {
-          await settleLeave(this.env.DB, o.uid, o.amt, Date.now());
+          await this.lastWrite;
+          await settleLeave(this.env.DB, o.uid, o.amt, Date.now(), o.ref);
+          await stagePlayer(this.env.DB, o.uid);
+          const balance = await balanceOf(this.env.DB, o.uid);
+          this.tell(o.uid, { ok: true, balance, left: o.notifyLeave });
         } catch (e) {
-          console.warn('leave', e);
+          this.retryLater('leave');
           break;
         }
         this.owed.shift();
-        await stagePlayer(this.env.DB, o.uid).catch(e => console.warn('stage', e)); // only a closing day's player
-        this.tell(o.uid, { ok: true, balance: await balanceOf(this.env.DB, o.uid) });
+        this.saveMoney();
       }
-      this.ctx.storage.put('MONEY', this.moneyState());
+      this.saveMoney();
     }).finally(() => {
       this.flushing = false;
     });
@@ -537,11 +663,12 @@ export class Room {
     }
     if (this.hand && this.hand.n !== st.S.hand) this.closeHand();
     // day: the Eastern date the hand started; the hand belongs to that day (prevFlag)
-    if (!this.hand) this.hand = { n: st.S.hand, id: gameId(), rows: [], day: easternDay(new Date(at)) };
+    if (!this.hand)
+      this.hand = { started: at, n: st.S.hand, id: gameId(), rows: [], day: easternDay(new Date(at)) };
     const g = this.hand.id,
       who = this.holder(p);
     const [from, to] = FROM_POT.has(kind) ? [g, who] : [who, g];
-    this.hand.rows.push({ ref: g, from, to, amt, why: REMARK[kind], at });
+    this.hand.rows.push({ id: txId(), ref: g, from, to, amt, why: REMARK[kind], at });
   }
   // Everything paid into the hand's game_id has to come back out.
   // A hand cut short without 'done' (it never reached the end) has chip rows but no games rows.
@@ -550,8 +677,15 @@ export class Room {
     if (!h) return;
     this.hand = null;
     const left = h.rows.reduce((a, r) => a + (r.to === h.id ? r.amt : -r.amt), 0);
-    if (left) console.warn('pot', h.id, 'leaves', left, 'chips');
+    if (left) report('pot.unbalanced', { left });
     const day = h.day || easternDay();
+    if (this.ctx.waitUntil)
+      report('hand', {
+        ms: h.started ? Date.now() - h.started : null,
+        seats: this.c.S?.seats?.length,
+        ...this.metrics,
+      });
+    Object.assign(this.metrics, counters());
     this.chipQ.push(games ? { id: h.id, rows: h.rows, games, day } : h.rows.map(r => ({ ...r, day })));
   }
   flushChips() {
@@ -568,17 +702,20 @@ export class Room {
           : q.day || easternDay();
         const prev = prevFlag(day, now);
         try {
+          await this.lastWrite;
           await (Array.isArray(q)
             ? writeChips(db, q, [], prev)
             : writeChips(db, q.rows, gameStatements(db, q.id, q.games, day, prev), prev));
         } catch (e) {
-          console.warn('chips', e);
+          this.retryLater('chips');
           break;
         }
+        if (this.ctx.waitUntil)
+          report('settlement.hand', { ms: Date.now() - now, queued: this.chipQ.length });
         this.chipQ.shift();
       }
-      this.ctx.storage.put('MONEY', this.moneyState());
       if (!this.chipQ.length) this.syncChips();
+      this.saveMoney();
     }).finally(() => {
       this.flushingChips = false;
     });
@@ -591,7 +728,32 @@ export class Room {
       const p = S.seats.find(q => q.uid === uid);
       return [uid, p ? p.stack : this.held[uid] || 0];
     });
-    this.queueMoney(() => setTableChips(this.env.DB, list));
+    for (const [uid, chips] of list) this.scores[uid] = chips;
+    this.saveMoney();
+    if (list.length && !this.retry) this.flushScores();
+  }
+  flushScores() {
+    if (this.scoring) return;
+    this.scoring = true;
+    this.queueMoney(async () => {
+      const db = this.env.DB;
+      while (this.staging.length || Object.keys(this.scores).length) {
+        const list = Object.entries(this.scores);
+        if (list.length) {
+          await setTableChips(db, list);
+          for (const [uid, chips] of list) if (this.scores[uid] === chips) delete this.scores[uid];
+        }
+        if (this.staging.length) {
+          const { bots, humans } = this.staging[0];
+          for (const [id, chips, label] of bots) await stage(db, id, chips, label);
+          for (const uid of humans) await stagePlayer(db, uid);
+          this.staging.shift();
+        }
+        this.saveMoney();
+      }
+    }).finally(() => {
+      this.scoring = false;
+    });
   }
 
   // ---- the day's close (DATABASE.md, "The day") ----
@@ -604,16 +766,32 @@ export class Room {
   // its owner's next visit on a new day (fetch starts them at a fresh one)
   armAlarm(now) {
     const S = this.c.S;
-    if (!S || (S.mode === 'bots' && S.closed)) return;
-    const at = nextDayMark(now);
+    const mark = !S || (S.mode === 'bots' && S.closed) ? Infinity : nextDayMark(now);
+    const at = Math.min(mark, this.retry?.at ?? Infinity);
+    if (!Number.isFinite(at)) return;
     if (this.alarmAt === at) return;
     this.alarmAt = at;
     if (this.ctx.storage.setAlarm) this.ctx.storage.setAlarm(at);
   }
   async alarm() {
     this.alarmAt = null;
-    this.tick(Date.now());
-    this.armAlarm(Date.now());
+    const now = Date.now();
+    if (this.retry && this.retry.at <= now) {
+      this.attempt = this.retry.attempt;
+      this.retry = null;
+      this.saveMoney();
+    }
+    this.tick(now);
+    this.drain();
+    await this.waitForMoney();
+    if (!this.retry) this.attempt = 0;
+  }
+  async waitForMoney() {
+    let last;
+    do {
+      last = this.money;
+      await last;
+    } while (last !== this.money);
   }
   // 23:55: no new hands; a table not mid-hand closes now, one mid-hand when the hand ends.
   // 00:00: a hand from the old day still running is overtime (the browser shows 超时牌桌). It may finish and count.
@@ -672,14 +850,7 @@ export class Room {
       reapplySeatDocs();
       commit();
     });
-    const db = this.env.DB;
-    for (const uid of humans) {
-      const move = this.moves[uid];
-      if (move) {
-        delete this.moves[uid];
-        this.queueMoney(() => cancelMove(db, move, 'The table closed for the day.'));
-      }
-    }
+    for (const uid of humans) if (this.moves[uid]) this.moves[uid].left = true;
     // a bot's copy is named for this table on the board: 🤖 Joe · 林 2/5
     const S = this.c.S,
       owner = String((this.c.SEATDOCS[S.ownerUid] || {}).name || (S.names || {})[S.ownerUid] || '').replace(
@@ -687,11 +858,14 @@ export class Room {
         '',
       );
     const stakes = S.stakes ? ` ${S.stakes.sb}/${S.stakes.bb}` : '';
-    this.queueMoney(async () => {
-      for (const [id, chips] of bots)
-        if (chips > 0) await stage(db, id, chips, `${BOT_NAMES[id] || id} · ${owner}${stakes}`.trim());
-      for (const uid of humans) await stagePlayer(db, uid); // a stack still being written is staged by flushOwed
+    this.staging.push({
+      humans,
+      bots: bots
+        .filter(([, chips]) => chips > 0)
+        .map(([id, chips]) => [id, chips, `${BOT_NAMES[id] || id} · ${owner}${stakes}`.trim()]),
     });
+    this.saveMoney();
+    this.drain();
     for (const ws of this.open()) {
       try {
         ws.send(JSON.stringify({ t: 'closed' }));
@@ -714,29 +888,26 @@ export class Room {
 
   // everyone gets the public table; each seated player also gets their own two cards
   broadcast() {
-    for (const ws of this.ctx.getWebSockets()) this.sendTable(ws, this.ctx.getTags(ws)[0]);
+    const { S } = this.c;
+    const frames = publicFrames(S, S.seats.map(publicSeat));
+    for (const ws of this.ctx.getWebSockets()) this.sendTable(ws, this.ctx.getTags(ws)[0], frames);
   }
-  // A regular table's log, ledger, book and stats are half of every update, so they only go to a page that has
-  // 记录 open (it asks with {t:'records', on}; the wish rides on the socket, so it outlasts hibernation).
-  // A bot's plans (Kmetsch counting his way to a bluff) are its own: its seat goes out without them.
-  sendTable(ws, uid) {
+  sendTable(ws, uid, frames = null) {
     const { S, H } = this.c;
-    let mine = null;
-    if (S) {
-      const i = S.seats.findIndex(p => p.uid === uid);
-      if (i >= 0 && H[i] && H[i].length) mine = { h: S.hand, c: H[i] };
-    }
-    const seats = S && S.seats.map(publicSeat);
-    const lean = S && S.mode === 'bots' && !wantsRecords(ws);
-    const pub =
-      S &&
-      (lean
-        ? { ...S, seats, log: undefined, ledger: undefined, book: undefined, stats: undefined, mine }
-        : { ...S, seats, mine });
+    if (!S) return;
+    const i = S.seats.findIndex(p => p.uid === uid);
+    const mine = i >= 0 && H[i]?.length ? { h: S.hand, c: H[i] } : null;
+    const delta = this.ctx.getTags(ws)[1] === 'delta1';
+    const lean = (delta || S.mode === 'bots') && !wantsRecords(ws);
+    const current = (frames || publicFrames(S, S.seats.map(publicSeat)))(lean);
+    const frame = tableFrame(current, mine, frames && this.baselines.get(ws), delta);
     try {
-      ws.send(JSON.stringify({ t: 'table', S: pub || null }));
-    } catch (e) {
-      /* closed */
+      ws.send(frame.text);
+      if (delta) this.baselines.set(ws, { revision: frame.revision, snapshot: frame.snapshot });
+      this.metrics.frames++;
+      this.metrics.bytes += new TextEncoder().encode(frame.text).byteLength;
+    } catch {
+      this.baselines.delete(ws);
     }
   }
 
@@ -801,15 +972,16 @@ export class Room {
     if (!this.tokens[uid] && this.c.S && this.pw && pw !== this.pw) return this.reject('password');
     if (!this.tokens[uid]) {
       this.tokens[uid] = token;
-      this.ctx.storage.put('tokens', this.tokens);
+      this.persist({ tokens: this.tokens });
     }
     if (!this.c.S) {
-      if (bots && this.real) await loadBotNames(this.env.DB).catch(e => console.warn('bots', e));
+      if (bots && this.real)
+        await loadBotNames(this.env.DB, this.source).catch(e => report('bots.error', {}));
       const preset = stakesIn(url),
         stakes = { sb: preset.sb, bb: preset.bb };
       this.code = code;
       this.pw = pw;
-      this.ctx.storage.put('pw', pw);
+      this.persist({ pw });
       this.run(() => {
         useStake(preset);
         if (bots) {
@@ -830,7 +1002,7 @@ export class Room {
       if (player) balance = player.balance;
     }
     const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1], [uid]);
+    this.ctx.acceptWebSocket(pair[1], url.searchParams.get('sync') === '1' ? [uid, 'delta1'] : [uid]);
     pair[1].send(JSON.stringify({ t: 'seat', doc: this.c.SEATDOCS[uid] || null }));
     this.sendTable(pair[1], uid);
     if (balance != null) pair[1].send(JSON.stringify({ t: 'money', ok: true, balance }));
@@ -839,7 +1011,7 @@ export class Room {
   }
   touch() {
     this.seen = Date.now();
-    this.ctx.storage.put('seen', this.seen);
+    this.persist({ seen: this.seen });
     this.report();
   }
   // keep the room list up to date: listed while anyone is connected, gone when the last one leaves
@@ -900,6 +1072,10 @@ export class Room {
         docs[uid] = Object.assign(m.op === 'set' ? data : Object.assign(old, data), kept);
         reapplySeatDocs();
       });
+      return;
+    }
+    if (m.t === 'sync') {
+      this.sendTable(ws, uid);
       return;
     }
     if (m.t === 'records') {

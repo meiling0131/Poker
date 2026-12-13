@@ -4,7 +4,10 @@ import { BOT_PLAYERS, setBotNames } from '../js/config.js';
 import { easternDay } from '../js/util.js';
 import { START_CASH } from './bank.js';
 
-let SEEDED = '';
+import { cacheFor } from './cache.js';
+
+const SEEDED = new WeakMap();
+const cachedNames = cacheFor(60000);
 
 export async function seedBots(db) {
   const ids = BOT_PLAYERS.map(b => b.id);
@@ -26,6 +29,8 @@ export async function seedBots(db) {
       ),
     );
   } catch (e) {
+    // Another room may have seeded concurrently. Do not cache a real database failure.
+    if ((await botNames(db)).length < ids.length) throw e;
     return 0;
   }
   return missing.length;
@@ -37,17 +42,19 @@ export async function botNames(db) {
   return got.results.map(r => ({ id: r.id, name: r.name }));
 }
 
-export async function loadBotNames(db) {
-  await seedBots(db);
-  const rows = await botNames(db);
+export async function loadBotNames(db, key = db) {
+  const rows = await cachedNames(key, easternDay(), async () => {
+    await seedBotsToday(db, key);
+    return botNames(db);
+  });
   setBotNames(rows);
   return rows;
 }
 
 // Once per Eastern day per Worker instance, before the first player read or write.
-export async function seedBotsToday(db) {
+export async function seedBotsToday(db, key = db) {
   const day = easternDay();
-  if (SEEDED === day) return;
+  if (SEEDED.get(key) === day) return;
   await seedBots(db);
-  SEEDED = day;
+  SEEDED.set(key, day);
 }

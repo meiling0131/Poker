@@ -498,7 +498,7 @@ document.addEventListener('click', e => {
   }
   if (t.dataset.view) {
     setVIEW(t.dataset.view);
-    if (M.solo) serverRecords(VIEW === 'records');
+    if (M.solo || M.online) serverRecords(VIEW === 'records');
     render();
     window.scrollTo && window.scrollTo(0, 0);
     return;

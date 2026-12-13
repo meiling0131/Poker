@@ -107,6 +107,16 @@ export async function checkBooks(db, now = Date.now()) {
   ).meta.changes;
   const stats = await checkStats(db, now);
   const report = { fixed, pots, stale, stats };
-  if (fixed.length || pots.length || stale || stats.length) console.warn('books', JSON.stringify(report));
+  if (fixed.length || pots.length || stale || stats.length)
+    console.warn(
+      JSON.stringify({
+        service: 'poker',
+        event: 'books',
+        fixed: fixed.length,
+        pots: pots.length,
+        stale,
+        stats: stats.length,
+      }),
+    );
   return report;
 }

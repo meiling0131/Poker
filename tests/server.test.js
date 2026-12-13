@@ -1211,3 +1211,178 @@ test('the reset command is gone', async () => {
   t.send({ t: 'cmd', name: 'restart', args: [] });
   assert.equal(t.me().stack, 400);
 });
+
+// Commit in the local database and lose just the response, as can happen on a
+// transient connection failure. The next run must be safe after a room wake.
+function loseResponse(db, match) {
+  const batch = db.batch.bind(db);
+  db.batch = async list => {
+    const result = await batch(list);
+    if (list.some(s => s.q.includes(match))) {
+      db.batch = batch;
+      throw new Error('simulated lost response');
+    }
+    return result;
+  };
+}
+async function wakeAndRetry(t) {
+  const ctx = fakeCtx(t.r.ctx.store);
+  let ready;
+  ctx.blockConcurrencyWhile = f => (ready = f());
+  const r = new Room(ctx, { DB: t.db });
+  await ready;
+  assert.ok(r.retry, 'retry survived restart');
+  r.retry.at = Date.now();
+  await r.alarm();
+  await settle(r);
+  assert.equal(r.retry, null);
+  return r;
+}
+
+test('lost buy and cash-out replies resume once after hibernation', async () => {
+  const uid = 'uretry0000000001';
+  for (const cash of [false, true]) {
+    const t = await realSolo(uid);
+    if (cash) await t.money(400);
+    loseResponse(t.db, 'balance=balance-');
+    await t.money(cash ? -200 : 200);
+    assert.equal(balance(t.db, uid), 800);
+    assert.ok(t.r.retry);
+    const r = await wakeAndRetry(t);
+    assert.equal(r.seatOf(uid).stack, 200);
+    assert.equal(balance(t.db, uid), 800);
+    assert.deepEqual(r.moves, {});
+    ledgerMatches(t.db, uid);
+  }
+});
+
+test('lost leave reply retries one durable reference and never credits twice', async () => {
+  const uid = 'uretry0000000002';
+  const t = await realSolo(uid);
+  await t.money(400);
+  loseResponse(t.db, 'table_chips=0');
+  t.send({ t: 'leave' });
+  await settle(t.r);
+  assert.equal(balance(t.db, uid), 1000);
+  const ref = t.r.owed[0].ref;
+  const restored = await wakeAndRetry(t);
+  assert.equal(restored.owed.length, 0);
+  assert.equal(balance(t.db, uid), 1000);
+  assert.equal(t.db.sql.prepare('SELECT COUNT(*) n FROM transactions WHERE ref=?').get(ref).n, 2);
+  ledgerMatches(t.db, uid);
+});
+
+test('a failed hand write can be replayed without duplicating chip rows or stats', async () => {
+  const uid = 'uretry0000000003';
+  const t = await realSolo(uid);
+  const rows = [
+    { ref: 'greplay', from: uid, to: 'greplay', amt: 10, why: 'Call.', at: Date.now() },
+    { ref: 'greplay', to: uid, from: 'greplay', amt: 10, why: 'Pot won.', at: Date.now() },
+  ];
+  const game = {
+    player_id: uid,
+    mode: 'regular',
+    won: 1,
+    won_chop: 0,
+    won_amount: 10,
+    won_pot: '[]',
+    won_hand: 'Pair',
+    vpip: 1,
+    pfr: 0,
+    ats: 0,
+    ats_opp: 0,
+    '3bet': 0,
+    saw_flop: 1,
+    wtsd: 1,
+    wsd: 1,
+    wwsf: 1,
+  };
+  loseResponse(t.db, 'INSERT INTO transactions');
+  t.r.run(() => t.r.chipQ.push({ id: 'greplay', rows, games: [game] }));
+  await settle(t.r);
+  const r = await wakeAndRetry(t);
+  assert.equal(r.chipQ.length, 0);
+  assert.equal(t.db.rows("SELECT * FROM transactions WHERE ref='greplay'").length, 2);
+  assert.equal(t.db.sql.prepare('SELECT hands FROM stats WHERE player_id=?').get(uid).hands, 1);
+});
+
+test('room snapshots skip unchanged keys and persist in-place changes', async () => {
+  const r = new Room(fakeCtx(), {});
+  await connect(r, 'SAVE1', 'test111', true);
+  const writes = [],
+    put = r.ctx.storage.put;
+  r.ctx.storage.put = changes => {
+    writes.push(Object.keys(changes));
+    return put(changes);
+  };
+  r.run(() => {});
+  assert.deepEqual(writes, []);
+  r.run(() => {
+    r.c.SEATDOCS.test111.name = 'new';
+  });
+  assert.deepEqual(writes, [['SEATDOCS']]);
+  assert.equal(r.ctx.store.get('SEATDOCS').test111.name, 'new');
+});
+
+test('delta sockets share public changes but never hole cards, and can request a fresh snapshot', async () => {
+  const r = new Room(fakeCtx(), {});
+  const a = await connect(r, 'SYNC1', 'test111', true);
+  const b = await connect(r, 'SYNC1', 'test222');
+  const old = await connect(r, 'SYNC1', 'test333');
+  a.ws.tags.push('delta1');
+  b.ws.tags.push('delta1');
+  const S = r.c.S;
+  r.c.H = S.seats.map((p, i) => [i, i + 10]);
+  for (const p of [a, b]) {
+    p.send({ t: 'sync' });
+    assert.equal(p.ws.last('table').S.log, undefined);
+  }
+  S.seats[0].stack++;
+  r.broadcast();
+  for (const p of [a, b]) {
+    const msg = p.ws.last('patch');
+    assert.equal(msg.base, p.ws.last('table').rev);
+    assert.deepEqual(Object.keys(msg.seats), ['0']);
+    assert.equal(msg.set.seats, undefined);
+    assert.deepEqual(msg.set.mine.c, r.c.H[S.seats.findIndex(u => u.uid === p.uid)]);
+    assert.ok(JSON.stringify(msg).length < JSON.stringify(old.ws.last('table')).length);
+  }
+  assert.ok(Array.isArray(old.ws.last('table').S.log));
+  a.send({ t: 'records', on: true });
+  assert.ok(Array.isArray(a.ws.last('table').S.log));
+  a.send({ t: 'records', on: false });
+  assert.equal(a.ws.last('table').S.log, undefined);
+  a.send({ t: 'sync' });
+  assert.equal(a.ws.msgs.at(-1).t, 'table');
+});
+
+test('leave retries on alarms without a connected player or another turn', async () => {
+  const uid = 'uretry0000000004';
+  const t = await realSolo(uid);
+  await t.money(200);
+  const batch = t.db.batch.bind(t.db);
+  let failures = 2,
+    alarm;
+  t.r.ctx.storage.setAlarm = at => {
+    alarm = at;
+  };
+  t.db.batch = async list => {
+    if (list.some(s => s.q.includes('table_chips=0')) && failures-- > 0) throw new Error('busy');
+    return batch(list);
+  };
+  t.send({ t: 'leave' });
+  await settle(t.r);
+  assert.equal(t.ws.last('money').left, undefined);
+  t.r.ctx.getWebSockets().length = 0;
+  for (const attempt of [1, 2]) {
+    assert.equal(t.r.retry.attempt, attempt);
+    assert.equal(alarm, t.r.retry.at);
+    assert.equal(balance(t.db, uid), 800);
+    t.r.retry.at = Date.now();
+    await t.r.alarm();
+  }
+  assert.equal(t.r.retry, null);
+  assert.equal(t.r.owed.length, 0);
+  assert.equal(balance(t.db, uid), 1000);
+  ledgerMatches(t.db, uid);
+});

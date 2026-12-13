@@ -51,7 +51,7 @@ export const kickBtn = u =>
 let ASKED = 0;
 export function renderRecords() {
   const el = $('records');
-  if (M.solo && !Array.isArray(S.log)) {
+  if ((M.solo || M.online) && !Array.isArray(S.log)) {
     if (Date.now() - ASKED > 2000) {
       ASKED = Date.now();
       serverRecords(true);

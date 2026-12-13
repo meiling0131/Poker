@@ -63,7 +63,8 @@ export function serverDb(base, id) {
     gotSeat = false,
     outbox = [],
     retry = null,
-    refused = false;
+    refused = false,
+    records = false;
   const tableSubs = new Set(),
     seatSubs = new Set(),
     waiters = [];
@@ -97,6 +98,7 @@ export function serverDb(base, id) {
     refused = false;
     const solo = R === 'solo';
     const u = new URL(base.replace(/^http/, 'ws') + (solo ? '/solo' : '/room/' + R));
+    u.searchParams.set('sync', '1');
     u.searchParams.set('uid', id.uid);
     u.searchParams.set('token', id.token);
     if (solo) {
@@ -111,18 +113,40 @@ export function serverDb(base, id) {
     }
     if (M.roomPw) u.searchParams.set('pw', M.roomPw);
     const s = (sock = new WebSocket(u));
+    let revision = 0,
+      syncing = false;
     s.onopen = () => {
+      if (sock !== s) return;
+      if (records) s.send(JSON.stringify({ t: 'records', on: true }));
       for (const m of outbox.splice(0)) s.send(m);
     };
     s.onmessage = e => {
+      if (sock !== s) return;
       let m;
       try {
         m = JSON.parse(e.data);
       } catch (err) {
         return;
       }
-      if (m.t === 'table') {
-        table = m.S;
+      if (m.t === 'table' || m.t === 'patch') {
+        if (m.t === 'patch') {
+          if (syncing) return;
+          if (!table || revision !== m.base || m.rev !== revision + 1) {
+            syncing = true;
+            send({ t: 'sync' });
+            return;
+          }
+          table = { ...table, ...m.set };
+          for (const key of m.remove) delete table[key];
+          if (m.seats) {
+            table.seats = table.seats.slice();
+            for (const [i, seat] of Object.entries(m.seats)) table.seats[Number(i)] = seat;
+          }
+        } else {
+          table = m.S;
+          syncing = false;
+        }
+        revision = m.rev || 0;
         gotTable = true;
         for (const f of tableSubs) f(snap(table));
       } else if (m.t === 'seat') {
@@ -174,12 +198,20 @@ export function serverDb(base, id) {
   }
   function send(obj) {
     if (refused) return;
+    if (obj.t === 'records') {
+      records = obj.on;
+      if (!sock || sock.readyState !== 1) return;
+    }
     const m = JSON.stringify(obj);
     if (sock && sock.readyState === 1) sock.send(m);
     else outbox.push(m);
   }
   const done = () => {
-    if (!tableSubs.size && !seatSubs.size) close();
+    if (!tableSubs.size && !seatSubs.size) {
+      records = false;
+      outbox = [];
+      close();
+    }
   };
   function doc(path) {
     const p = path.split('/');
