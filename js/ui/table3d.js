@@ -278,13 +278,18 @@ function faceMat(code, dim) {
   }
   return f[dim ? 1 : 0];
 }
-let WOOD = null,
-  WOODV = null,
-  STONE = null;
+let STONE = null;
+const feltMaps = new Map();
 function topTexture(f1, tall) {
   if (!f1) return STONE || (STONE = tex(TX.stone()));
-  if (tall) return WOODV || (WOODV = tex(TX.walnut(true)));
-  return WOOD || (WOOD = tex(TX.walnut(false)));
+  if (!feltMaps.has(tall)) {
+    const map = tex(TX.felt(tall, () => {
+      map.needsUpdate = true;
+      kick();
+    }));
+    feltMaps.set(tall, map);
+  }
+  return feltMaps.get(tall);
 }
 
 // ---- the camera and the table, fitted to the HTML table's box ----
@@ -372,8 +377,8 @@ function buildTable() {
     f1 = G.skin !== 'f2';
   const thick = 15 * k,
     bevel = 2.5 * k,
-    rad = (f1 ? 28 : 20) * k,
-    rimW = (f1 ? 6 : 8) * k,
+    rad = (f1 ? 42 : 20) * k,
+    rimW = (f1 ? 9 : 8) * k,
     rimH = 3.2 * k;
   if (G.table) {
     G.scene.remove(G.table);
@@ -383,11 +388,11 @@ function buildTable() {
     });
   }
   const grp = new Group(),
-    map = topTexture(f1, depth > 2 * hw * 1.1);
+    map = topTexture(f1, depth > 2 * hw * 0.73);
   map.repeat.set(1 / (2 * hw), 1 / depth);
   map.offset.set(0.5, 0.5);
-  const topMat = new MeshStandardMaterial({ map, roughness: f1 ? 0.5 : 0.32, metalness: 0 });
-  const sideMat = new MeshStandardMaterial({ map, color: f1 ? 0x6e4a36 : 0x7a7f86, roughness: 0.6 });
+  const topMat = new MeshStandardMaterial({ map, roughness: f1 ? 0.94 : 0.32, metalness: 0 });
+  const sideMat = new MeshStandardMaterial({ map: f1 ? null : map, color: f1 ? 0x231711 : 0x7a7f86, roughness: 0.6 });
   const slab = new ExtrudeGeometry(rshape(2 * hw, depth, rad), {
     depth: thick,
     bevelEnabled: true,
@@ -414,8 +419,8 @@ function buildTable() {
   });
   rimGeo.rotateX(-Math.PI / 2).translate(0, 0, cz);
   const rimMat = new MeshStandardMaterial({
-    map,
-    color: f1 ? 0x8a5a3c : 0x8d939b,
+    map: f1 ? null : map,
+    color: f1 ? 0x2c1d15 : 0x8d939b,
     roughness: f1 ? 0.45 : 0.3,
   });
   const rim = new Mesh(rimGeo, [rimMat, rimMat]);
@@ -431,9 +436,9 @@ function buildTable() {
   const lineMesh = new Mesh(
     new ShapeGeometry(line, 20).rotateX(-Math.PI / 2).translate(0, 0.25, cz),
     new MeshBasicMaterial({
-      color: f1 ? 0xffe2bf : 0xffffff,
+      color: f1 ? 0xf0c47d : 0xffffff,
       transparent: true,
-      opacity: f1 ? 0.16 : 0.08,
+      opacity: f1 ? 0.45 : 0.08,
       depthWrite: false,
     }),
   );
@@ -890,7 +895,9 @@ function stepChips(now) {
           p.y + th * (j + 0.5),
           p.z + c.z * r + jit(j, c.d, 1) * r * 0.05,
         );
-        o3.rotation.set(0, jit(j, c.d, 2) * 3, 0);
+        // The cap UVs start a quarter turn from the camera. Keep the top value readable.
+        const yaw = j === c.n - 1 ? Math.PI / 2 + jit(j, c.d, 2) * 0.09 : jit(j, c.d, 2) * 0.55;
+        o3.rotation.set(0, yaw, 0);
         o3.scale.setScalar(r);
         o3.updateMatrix();
         mesh.setMatrixAt(i, o3.matrix);

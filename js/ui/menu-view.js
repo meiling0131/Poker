@@ -75,9 +75,6 @@ export const BALANCE = 1000;
 export function tableCash() {
   return M.host ? BALANCE : shownBalance();
 }
-const chip = cls => `<i class="chip-d ${cls}" aria-hidden="true"></i>`;
-const stakeIcon = sb =>
-  sb === 2 ? `<span class="chip-stack">${chip('w')}${chip('w')}</span>` : chip(sb === 5 ? 'r' : 'w');
 // 查看数据: the player's stats row for today. STATS: undefined until loaded, null before the first hand, 'error'.
 let STATS;
 export function setStats(v) {
@@ -477,7 +474,7 @@ function stakesHTML(closing, bal) {
       on = !locked && PRESET === i;
     const label = tr('盲注 {sb}/{bb}，最低买入 {buy}', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) });
     return `<button type="button" class="stake-tile${on ? ' on' : ''}" data-stake="${i}" aria-pressed="${on}"${locked ? ' disabled' : ''} aria-label="${label}">
-        <span class="stake-icon">${stakeIcon(p.sb)}</span><b>${p.sb}/${p.bb}</b><small>${tr('最低买入 {buy}', { buy: fmt(p.buy) })}</small>
+        <span class="stake-icon"><img src="icons/stake${i}.webp" alt="" width="64" height="64"></span><b>${p.sb}/${p.bb}</b><small>${tr('最低买入 {buy}', { buy: fmt(p.buy) })}</small>
       </button>`;
   }).join('');
   return `<div class="stakes" role="group" aria-label="${tr('盲注')}">${tiles}</div>`;
@@ -527,8 +524,8 @@ export function renderMenu() {
       <button data-about="1">${icon('info')}${tr('关于')}</button>
     </div>
     <div class="cover">
-      <img src="icons/aces.svg" alt="" width="480" height="332">
-      <div>Texas Hold’em</div>
+      <img src="icons/lobby.webp" alt="" width="1600" height="1050" fetchpriority="high">
+      <div>Texas <i>Hold’em</i></div>
       <span aria-hidden="true">♠ ♥ ♦ ♣</span>
     </div>
     <section class="lobby-panel" aria-label="${tr('游戏大厅')}">

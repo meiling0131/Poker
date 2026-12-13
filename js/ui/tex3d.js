@@ -1,5 +1,5 @@
 // Pictures for the 3D table (table3d.js), drawn on canvases: card faces and backs as the HTML cards draw them
-// (3-theme.css, 9-depth.css), chips in the table's four colours (0-tokens.css), the walnut of 一楼's table and the
+// (3-theme.css, 9-depth.css), chips in the table's four colours (0-tokens.css), the felt of 一楼's table and the
 // stone of 二楼's, and the soft shapes for shadows, glows and empty board places.
 import { SUITS, rankOf, rankStr, suitOf } from '../cards.js';
 
@@ -74,9 +74,15 @@ export function cardFace(c) {
   } catch (e) {}
   g.font = `${Math.round(su)}px ${BODY}`;
   g.fillText(SUITS[s], CW / 2, top + r + CW * 0.06 + su * 0.52);
+  // Small suit marks keep the colour visible at both corners of a fanned hand.
+  g.font = `${Math.round(CW * 0.18)}px ${BODY}`;
+  g.fillText(SUITS[s], CW * 0.16, CH * 0.13);
+  g.translate(CW, CH);
+  g.rotate(Math.PI);
+  g.fillText(SUITS[s], CW * 0.16, CH * 0.13);
   return cv;
 }
-// the back: a white border, blue with a fine crosshatch and a soft light, a thin inner frame and a diamond
+// the back: a white border, emerald with a fine crosshatch and a soft light, a thin inner frame and a diamond
 export function cardBack() {
   const cv = canvas(CW, CH),
     g = cv.getContext('2d'),
@@ -89,8 +95,8 @@ export function cardBack() {
   rrect(g, b, b, CW - 2 * b, CH - 2 * b, R - b);
   g.clip();
   const blue = g.createLinearGradient(0, 0, CW * 0.36, CH);
-  blue.addColorStop(0, '#3d5c7c');
-  blue.addColorStop(1, '#243a52');
+  blue.addColorStop(0, '#165045');
+  blue.addColorStop(1, '#05251f');
   g.fillStyle = blue;
   g.fillRect(0, 0, CW, CH);
   g.strokeStyle = 'rgba(255,255,255,.075)';
@@ -111,7 +117,7 @@ export function cardBack() {
   g.fillStyle = light;
   g.fillRect(0, 0, CW, CH);
   g.restore();
-  g.strokeStyle = 'rgba(237,232,218,.4)';
+  g.strokeStyle = 'rgba(242,203,130,.8)';
   g.lineWidth = K;
   rrect(g, b + 3 * K, b + 3 * K, CW - 2 * b - 6 * K, CH - 2 * b - 6 * K, 2 * K);
   g.stroke();
@@ -119,7 +125,7 @@ export function cardBack() {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = `500 ${Math.round(CW * 0.52)}px Georgia,serif`;
-  g.fillText('◇', CW / 2, CH / 2);
+  g.fillText('♠', CW / 2, CH / 2);
   return cv;
 }
 // the cream of a card's edge
@@ -132,147 +138,74 @@ export const CHIP = {
   10: ['#1f4f9c', '#f3ece0'],
   25: ['#1f7a45', '#f3ece0'],
 };
-// the top of a chip: sixteen edge spots round the rim, a plain middle with a thin ring (as .chip-d)
+// Match the paired edge inserts, gold diamonds and porcelain centre of the Blender chips.
 export function chipTop(d) {
-  const n = 128,
-    cv = canvas(n, n),
+  const cv = canvas(192, 192),
     g = cv.getContext('2d'),
-    [c, e] = CHIP[d],
-    r = n / 2;
-  for (let k = 0; k < 16; k++) {
+    [body, insert] = CHIP[d];
+  g.translate(96, 96);
+  const circle = (radius, fill) => {
     g.beginPath();
-    g.moveTo(r, r);
-    g.arc(r, r, r, (k * Math.PI) / 8, ((k + 1) * Math.PI) / 8);
-    g.closePath();
-    g.fillStyle = k % 2 ? e : c;
+    g.arc(0, 0, radius, 0, Math.PI * 2);
+    g.fillStyle = fill;
     g.fill();
+  };
+  circle(96, body);
+  g.save();
+  for (let k = 0; k < 6; k++) {
+    g.fillStyle = insert;
+    g.fillRect(-13, -96, 10, 40);
+    g.fillRect(3, -96, 10, 40);
+    g.rotate(Math.PI / 6);
+    g.fillStyle = '#ecc47a';
+    g.beginPath();
+    g.moveTo(0, -88);
+    g.lineTo(10, -80);
+    g.lineTo(0, -72);
+    g.lineTo(-10, -80);
+    g.fill();
+    g.rotate(Math.PI / 6);
   }
-  const ri = r * 0.64;
-  g.beginPath();
-  g.arc(r, r, ri, 0, Math.PI * 2);
-  g.fillStyle = c;
-  g.fill();
-  g.lineWidth = n * 0.022;
-  g.strokeStyle = e;
-  g.beginPath();
-  g.arc(r, r, ri - n * 0.02, 0, Math.PI * 2);
-  g.stroke();
-  g.lineWidth = n * 0.012;
-  g.strokeStyle = 'rgba(255,255,255,.28)';
-  g.beginPath();
-  g.arc(r, r, ri - n * 0.05, 0, Math.PI * 2);
-  g.stroke();
-  const shade = g.createRadialGradient(r, r, r * 0.6, r, r, r);
-  shade.addColorStop(0, 'rgba(0,0,0,0)');
-  shade.addColorStop(1, 'rgba(0,0,0,.18)');
-  g.fillStyle = shade;
-  g.beginPath();
-  g.arc(r, r, r, 0, Math.PI * 2);
-  g.fill();
+  g.restore();
+  circle(67, '#e3b664');
+  circle(63, '#fff3dc');
+  g.fillStyle = '#15202a';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'bold 82px Georgia, serif';
+  g.fillText(String(d), 0, 3);
   return cv;
 }
-// its side: the same sixteen spots going round
 export function chipSide(d) {
-  const cv = canvas(256, 16),
+  const cv = canvas(384, 24),
     g = cv.getContext('2d'),
-    [c, e] = CHIP[d];
-  for (let k = 0; k < 16; k++) {
-    g.fillStyle = k % 2 ? e : c;
-    g.fillRect(k * 16, 0, 16, 16);
+    [body, insert] = CHIP[d];
+  g.fillStyle = body;
+  g.fillRect(0, 0, 384, 24);
+  g.fillStyle = insert;
+  for (let k = 0; k < 384; k += 64) {
+    g.fillRect(k + 2, 0, 6, 24);
+    g.fillRect(k + 56, 0, 6, 24);
   }
-  g.fillStyle = 'rgba(0,0,0,.12)';
-  g.fillRect(0, 0, 256, 2);
-  g.fillRect(0, 14, 256, 2);
+  g.fillStyle = '#0005';
+  g.fillRect(0, 21, 384, 3);
+  g.fillStyle = '#fff3';
+  g.fillRect(0, 0, 384, 2);
   return cv;
 }
 
-// 一楼: walnut, the grain running along the table's long side: across (a wide table) or up it (tall, on a phone)
-export function walnut(tall) {
-  const flat = grain();
-  if (!tall) return flat;
-  const cv = canvas(flat.height, flat.width),
-    g = cv.getContext('2d');
-  g.translate(cv.width, 0);
-  g.rotate(Math.PI / 2);
-  g.drawImage(flat, 0, 0);
-  return cv;
-}
-function grain() {
-  const w = 2048,
-    h = 1024,
-    cv = canvas(w, h),
-    g = cv.getContext('2d'),
-    rnd = rng(11);
-  const base = g.createLinearGradient(0, 0, w, h * 0.45);
-  [
-    [0, '#a9673d'],
-    [0.35, '#8f532f'],
-    [0.55, '#b07040'],
-    [0.8, '#8a4e2b'],
-    [1, '#9b5c34'],
-  ].forEach(([o, c]) => base.addColorStop(o, c));
-  g.fillStyle = base;
-  g.fillRect(0, 0, w, h);
-  // planks' worth of long grain: dark and light lines, wavering
-  for (let k = 0; k < 900; k++) {
-    const y0 = rnd() * h,
-      a = 0.04 + rnd() * 0.12,
-      dark = rnd() < 0.65,
-      lw = 0.6 + rnd() * 2.8,
-      amp = 1.5 + rnd() * 9,
-      f = ((0.6 + rnd() * 2.2) * Math.PI * 2) / w,
-      ph = rnd() * 6.28;
-    g.strokeStyle = dark ? `rgba(52,20,5,${a.toFixed(3)})` : `rgba(255,222,180,${(a * 0.45).toFixed(3)})`;
-    g.lineWidth = lw;
-    g.beginPath();
-    for (let x = -16; x <= w + 16; x += 16) {
-      const y = y0 + Math.sin(x * f + ph) * amp + Math.sin(x * f * 2.9 + ph * 1.7) * amp * 0.3;
-      if (x < 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
-    }
-    g.stroke();
-  }
-  // a few darker figures in the grain
-  for (let k = 0; k < 14; k++) {
-    const x = rnd() * w,
-      y = rnd() * h,
-      rx = 60 + rnd() * 220,
-      ry = 6 + rnd() * 18;
-    const fig = g.createRadialGradient(x, y, 0, x, y, rx);
-    fig.addColorStop(0, 'rgba(60,26,8,.16)');
-    fig.addColorStop(1, 'rgba(60,26,8,0)');
-    g.save();
-    g.translate(x, y);
-    g.scale(1, ry / rx);
-    g.translate(-x, -y);
-    g.fillStyle = fig;
-    g.beginPath();
-    g.arc(x, y, rx, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-  }
-  // Inset felt on the walnut top. Rotate the complete texture for portrait tables.
-  g.fillStyle = '#24130db0';
-  g.fillRect(0, 0, w, h);
-  rrect(g, 28, 28, w - 56, h - 56, 108);
-  g.strokeStyle = '#b38c51';
-  g.lineWidth = 6;
-  g.stroke();
-  g.clip();
-  g.scale(2, 1);
-  const felt = g.createRadialGradient(512, 495, 0, 512, 512, 650);
-  felt.addColorStop(0, '#176953');
-  felt.addColorStop(0.65, '#0e503f');
-  felt.addColorStop(1, '#052e28');
-  g.fillStyle = felt;
-  g.fillRect(0, 0, 1024, h);
-  g.resetTransform();
-  g.fillStyle = '#ffffff0c';
-  for (let i = 0; i < 85000; i++) g.fillRect(rnd() * w, rnd() * h, 2, 1);
-  rrect(g, 78, 78, w - 156, h - 156, 94);
-  g.strokeStyle = '#f6d99c55';
-  g.lineWidth = 2;
-  g.stroke();
+// Keep a playable surface while the Blender render loads or if it is unavailable.
+export function felt(tall, ready) {
+  const cv = canvas(tall ? 1024 : 2048, 1024);
+  const g = cv.getContext('2d');
+  g.fillStyle = '#105440';
+  g.fillRect(0, 0, cv.width, cv.height);
+  const img = document.createElement('img');
+  img.onload = () => {
+    g.drawImage(img, 0, 0, cv.width, cv.height);
+    ready();
+  };
+  img.src = new URL(tall ? '../../icons/portrait.webp' : '../../icons/felt.webp', import.meta.url).href;
   return cv;
 }
 // 二楼: dark stone, finely speckled
