@@ -1,0 +1,130 @@
+/* Shared surfaces. Keep the stone table and the walnut rail distinct. */
+body[data-skin] {
+  --sk-card:linear-gradient(140deg,#163532,#0d2423);
+  --sk-flat:#173330; --sk-deep:#071c1b; --sk-edge:#ffffff20; --sk-plate:#0d2222f7;
+  --line:#27433e; --line2:#365750; --mute:#a3bbb5; --cream:#fff7e6; --text:#edf6ef;
+  --brass:#e7c27f; --win:#f8d891; --btn-raise:#edc783; --btn-call:#80debd; --btn-call-ink:#09261d;
+  background:radial-gradient(ellipse at 42% 36%,#14483f 0%,#092725 44%,#041413 90%) fixed;
+}
+body[data-skin] .top {border-color:#ffffff17}
+.top h1 {color:var(--cream);letter-spacing:.04em}
+.top h1:before {content:'♠';color:var(--brass);margin-right:.42em;font-family:Georgia,serif}
+.top .wm-tail {color:var(--brass)}
+body[data-view="menu"] .wrap {position:relative;max-width:1120px}
+body[data-view="menu"] .top {padding:0 8px;min-height:66px}
+body[data-view="menu"] .top .row {width:100%}
+body[data-view="menu"] .top h1 {text-align:left;font-size:21px}
+#menu {width:100%;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:36px;
+  margin:auto;padding:42px 24px}
+.lobby-tools {display:flex;gap:14px;position:absolute;top:11px;right:6px}
+.lobby-tools button {border:none;background:none;display:flex;align-items:center;gap:7px;color:#c5d9d1;
+  cursor:pointer;font:600 14px var(--body);min-height:44px}
+.lobby-tools button:hover {color:var(--brass)}
+.cover {text-align:center;color:var(--cream);font:700 clamp(38px,4.8vw,66px)/1.15 Georgia,serif;letter-spacing:-.045em}
+.cover img {width:100%;max-width:480px;height:auto;display:block;margin:auto}
+.cover span {display:flex;align-items:center;justify-content:center;gap:14px;font:18px Georgia,serif;
+  color:var(--brass);letter-spacing:.25em;margin:18px auto 0}
+.cover span:before,.cover span:after {content:'';width:17%;height:1px;background:linear-gradient(90deg,transparent,#e7c27fa6)}
+.cover span:after {transform:scaleX(-1)}
+.lobby-panel {padding:32px;border-radius:26px;background:linear-gradient(145deg,#183c37,#0b2322 80%);
+  border:1px solid #e6d3a433;box-shadow:0 26px 65px #0004,inset 0 1px #ffffff0b;min-width:0}
+.lobby-panel h2 {font:600 15px var(--body);letter-spacing:.04em;margin:24px 0 13px;color:#d7e9e3}
+.lobby-panel .bal {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;
+  padding-bottom:22px;border-bottom:1px solid var(--sk-edge);text-align:right}
+.lobby-panel .bal strong,.lobby-panel .greet {grid-row:1/3;text-align:left;font:700 18px var(--body);
+  background:none;border:0;outline-offset:3px;box-shadow:none;margin:0;padding:6px 0;color:var(--cream);
+  white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
+.lobby-panel .greet:not(:focus-visible){outline:none}
+.lobby-panel .bal strong:before,.lobby-panel .greet:before {content:'♠';display:inline-grid;place-items:center;
+  width:42px;height:42px;border-radius:50%;background:#234e44;color:var(--brass);
+  border:1px solid #ebcc8659;font:26px Georgia,serif;margin-right:12px;vertical-align:middle}
+.lobby-panel .bal b {font:700 30px/1.1 var(--num);color:var(--win);letter-spacing:-.04em}
+.lobby-panel .bal span {font-size:12px;font-weight:500}
+#menu .stake-tile {opacity:1;background:#071d1d99;box-shadow:none;border:1px solid #ffffff22;
+  border-radius:14px;gap:7px;padding:18px 2px;transition:.18s}
+#menu .stake-tile.on {background:#e9c07614;border-color:var(--brass);box-shadow:inset 0 0 0 .5px var(--brass)}
+#menu .stake-tile.on b {color:var(--win)}
+#menu .stake-tile:not(:disabled):hover {border-color:var(--brass);transform:translateY(-2px)}
+#menu .stake-tile:disabled {opacity:.52}
+#menu .stake-icon {height:36px}
+#menu .stake-tile .chip-d {--cs:36px;filter:drop-shadow(0 3px 2px #0006)}
+#menu .stake-tile small {font-weight:500}
+#menu .lobby-panel .play {display:flex;align-items:center;justify-content:center;gap:9px;min-height:54px;
+  padding:0 5px;border-radius:13px;box-shadow:none;letter-spacing:.025em;transition:.16s}
+#menu .lobby-panel .amber {width:100%;background:linear-gradient(105deg,#ffdf9e,#e9b965);
+  color:#30200d;font-size:17px;margin:20px 0 14px;box-shadow:0 5px 20px #e5ba6212}
+#menu .side-modes .teal {flex-direction:column;background:#ffffff08;border:1px solid #ffffff17;
+  color:#ecf5ef;min-height:83px;font-size:14px}
+#menu .side-modes svg {color:#91dabe;width:23px;height:23px}
+#menu .lobby-panel .play:disabled {opacity:.55}
+#menu .lobby-panel .play:hover:not(:disabled) {filter:brightness(1.1);transform:translateY(-2px);border-color:#91dabe88}
+#menu .lb {grid-column:1/-1;width:100%;margin:0;background:none;border:0}
+#menu .lb-item b {color:var(--brass)}
+#langPopup .usernamePopup-card {padding:32px 24px;background:var(--sk-card)}
+#langPopup .usernamePopup-card:before {content:'♠';color:var(--brass);font:36px Georgia;text-align:center}
+#langPopup .go.teal {background:#28554b;color:white}
+body[data-skin] .hero .betzone,body[data-skin] .hero .betzone.has {background:#061816;box-shadow:inset 0 3px 10px #0004}
+body[data-skin] .hero .betzone .rack-clock {background:#061816;box-shadow:0 0 8px 4px #061816}
+body[data-skin] .hero,body[data-skin] .hero.win {box-shadow:0 8px 25px #0004;border-color:#ffffff24}
+body[data-skin="f1"] .table .seat::before {display:none}
+body[data-skin] .plate {background:var(--sk-plate);box-shadow:0 5px 12px #0005}
+body[data-skin] .nav button.on {background:#255249;color:#c4f7e3}
+body[data-skin] #exitBtn {background:#ff807612;color:#ffaaa2;border:1px solid #ff807633}
+body[data-skin="f1"] .stage::before {border-color:#60391f;border-radius:44px;
+  background:radial-gradient(ellipse,#18735a,#0d5343 65%,#08382f);
+  box-shadow:0 10px 0 #27180f,inset 0 0 0 2px #bf995c,inset 0 0 48px #0008}
+body[data-skin="f1"] .stage::after {border-radius:44px;border:1px solid #efce822f;background:none}
+@media(max-width:900px) {
+  #menu {padding:28px 4px;gap:16px;grid-template-columns: .85fr 1.15fr}
+  .lobby-panel {padding:20px}
+}
+@media(max-width:720px) {
+  body[data-view="menu"] .top {min-height:48px;padding:0 4px}
+  body[data-view="menu"] .top h1 {font-size:clamp(14px,4.2vw,20px)}
+  .lobby-tools {top:2px;right:0;gap:3px}
+  .lobby-tools button {font-size:12px;gap:4px;padding:0 5px}
+  .lobby-tools svg {width:16px}
+  #menu {display:flex;gap:clamp(10px,2vh,20px);max-width:480px;padding:12px 2px 20px}
+  .cover {font-size:clamp(29px,4.5vh,40px)}
+  .cover img {height:clamp(114px,23vh,205px);object-fit:contain}
+  .cover span {display:none}
+  .lobby-panel {width:100%;padding:16px;border-radius:20px}
+  .lobby-panel .bal {padding-bottom:12px}
+  .lobby-panel .bal b {font-size:24px}
+  .lobby-panel .bal span {font-size:11px}
+  .lobby-panel h2 {font-size:13px;margin:14px 0 10px}
+  #menu .stake-tile {padding:12px 1px;gap:5px}
+  #menu .stake-icon {height:30px}
+  #menu .stake-tile .chip-d {--cs:30px}
+  #menu .lobby-panel .amber {margin:14px 0 10px;min-height:48px}
+  #menu .side-modes .teal {font-size:13px;gap:6px;min-height:68px}
+}
+@media(max-width:720px) and (max-height:720px) {
+  .cover img {height:115px}
+  .cover {font-size:26px}
+  #menu {gap:10px;padding-block:6px}
+}
+@media(prefers-reduced-motion:reduce) {
+  #menu .lb {overflow:auto}
+  #menu .lb-track {animation:none}
+  #menu .lb-run[aria-hidden] {display:none}
+}
+body[data-view="menu"] .top .pills:empty {display:none}
+body[data-view="menu"] .top {justify-content:center}
+body[data-skin] .preacts button:not(.on) {background:#21443f;border:1px solid #ffffff1a;color:#e1f0ea;box-shadow:none}
+body[data-skin] .preacts button.any:not(.on) {background:#e6bf751a;color:#ffdc98;border-color:#ebc78545}
+@media(max-width:370px) {
+  .lobby-tools button {font-size:11px;padding:0 3px}
+  .lobby-panel {padding:12px}
+  .lobby-panel .bal strong:before,.lobby-panel .greet:before {display:none}
+}
+@media(display-mode:browser) {
+  body[data-view="menu"] .wrap {min-height:100%}
+}
+body[data-skin] .hero .actions .btn.call {background:#84dfba;color:#0a2b21}
+body[data-skin] .hero .actions .btn.raise:not(.off) {background:#f2cd8c;color:#32230e}
+body[data-skin] .hero .actions .btn.fold {background:#402729;color:#ffccc6;border:1px solid #f5aa9e44}
+body[data-skin] .hero .actions .btn:disabled {background:#243936;color:#91a7a2;opacity:1;box-shadow:none}
+@media(max-width:700px) {
+  .table.topmid:not(:has(.seat ~ .seat)) .seat {--sw:84px}
+}

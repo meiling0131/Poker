@@ -251,6 +251,28 @@ function grain() {
     g.fill();
     g.restore();
   }
+  // Inset felt on the walnut top. Rotate the complete texture for portrait tables.
+  g.fillStyle = '#24130db0';
+  g.fillRect(0, 0, w, h);
+  rrect(g, 28, 28, w - 56, h - 56, 108);
+  g.strokeStyle = '#b38c51';
+  g.lineWidth = 6;
+  g.stroke();
+  g.clip();
+  g.scale(2, 1);
+  const felt = g.createRadialGradient(512, 495, 0, 512, 512, 650);
+  felt.addColorStop(0, '#176953');
+  felt.addColorStop(0.65, '#0e503f');
+  felt.addColorStop(1, '#052e28');
+  g.fillStyle = felt;
+  g.fillRect(0, 0, 1024, h);
+  g.resetTransform();
+  g.fillStyle = '#ffffff0c';
+  for (let i = 0; i < 85000; i++) g.fillRect(rnd() * w, rnd() * h, 2, 1);
+  rrect(g, 78, 78, w - 156, h - 156, 94);
+  g.strokeStyle = '#f6d99c55';
+  g.lineWidth = 2;
+  g.stroke();
   return cv;
 }
 // 二楼: dark stone, finely speckled

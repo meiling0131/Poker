@@ -464,14 +464,16 @@ function balanceHTML(named, closing, bal) {
   }
   const reset = named
     ? `<span>${tr('可用余额 · {t} 后重置', { t: `<span class="when" id="balReset">${resetInLabel()}</span>` })}</span>`
-    : '';
-  return `<div class="bal"><button type="button" class="greet" data-greet>${named ? esc(sessionName()) : tr('请留尊姓大名')}</button><b${named ? '' : ' class="struck"'}>${fmt(bal)}</b>${reset}</div>`;
+    : `<span>${tr('起始筹码')}</span>`;
+  const player = named
+    ? `<button type="button" class="greet" data-greet>${esc(sessionName())} ›</button>`
+    : `<strong>${tr('游客')}</strong>`;
+  return `<div class="bal">${player}<b>${fmt(bal)}</b>${reset}</div>`;
 }
-// The three stakes, each a chip with its blinds and minimum buy-in; one you can't afford (or before you've left a
-// name, or while the day closes) is locked.
-function stakesHTML(named, closing, bal) {
+// Practice and heads-up also use the selected stake.
+function stakesHTML(closing, bal) {
   const tiles = PRESETS.map((p, i) => {
-    const locked = !named || p.buy > bal || closing,
+    const locked = p.buy > bal || closing,
       on = !locked && PRESET === i;
     const label = tr('盲注 {sb}/{bb}，最低买入 {buy}', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) });
     return `<button type="button" class="stake-tile${on ? ' on' : ''}" data-stake="${i}" aria-pressed="${on}"${locked ? ' disabled' : ''} aria-label="${label}">
@@ -484,11 +486,23 @@ function stakesHTML(named, closing, bal) {
 // The run is there twice over, twice, so the scroll (lbscroll, css/6-lobby.css) comes round without a seam; a redraw
 // patches the items in place and the scroll carries on.
 function boardHTML() {
+  if (!SLOTS.some(([k]) => BOARD?.[k])) return '';
   const items = SLOTS.map(([k, label]) => {
     const r = BOARD && BOARD[k];
     return `<span class="lb-item"><small>${esc(tr(label))}</small><span>${r ? esc(r.name) : tr('暂无')}</span><b>${r ? fmt(r.money) : '—'}</b></span>`;
   }).join('');
   return `<div class="lb" role="marquee" aria-label="${tr('排行榜')}"><div class="lb-track"><div class="lb-run">${items}${items}</div><div class="lb-run" aria-hidden="true">${items}${items}</div></div></div>`;
+}
+const paths = {
+  settings: 'M10 2h4l.7 2.6 2 .9 2.4-1.1 2.1 3.5-2 2.1v4l2 2.1-2.1 3.5-2.4-1.1-2 .9L14 22h-4l-.7-2.6-2-.9-2.4 1.1-2.1-3.5 2-2.1v-4l-2-2.1 2.1-3.5 2.4 1.1 2-.9ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.3',
+  arrow: 'M3 12h17m-7-7 7 7-7 7',
+  practice: 'M12 3v3M5 6h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V8q0-2 2-2ZM8 11v2m8-2v2m-6 3h4M1 11v4m22-4v4',
+  duel: 'M3 3l5 2 11 12-2 2L5 8ZM14 20l6-6m-2 4 4 4M3 21l6-6m-5-1 6 6m4-12 3-3 4-2-2 5-3 3',
+  friends: 'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21a7 6 0 0 1 14 0M17 5a4 4 0 0 1 0 7m1 3q4 1 4 6',
+};
+function icon(key) {
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
 }
 export function renderMenu() {
   const bal = shownBalance(),
@@ -508,19 +522,30 @@ export function renderMenu() {
   draw(
     $('menu'),
     `
-    ${boardHTML()}
-    <div class="hub">${balanceHTML(named, closing, bal)}</div>
-    ${stakesHTML(named, closing, bal)}
-    <p id="lobbyError" class="why" role="alert">${FLASH && !NAME_POPUP ? esc(FLASH) : ''}</p>
-    <button type="button" class="go amber play" data-mode="normal"${named && !closing ? '' : ' disabled'}>${tr('进入游戏')}</button>
-    <div class="side-modes three">
-      <button type="button" class="go teal play" data-mode="practice">${tr('练习模式')}</button>
-      <button type="button" class="go teal play" data-hu="1">${tr('单挑模式')}</button>
-      <button type="button" class="go teal play" data-friends="1"${named && !closing && M.server ? '' : ' disabled'}>${tr('好友模式')}</button>
+    <div class="lobby-tools">
+      <button data-settings="1">${icon('settings')}${tr('设置')}</button>
+      <button data-about="1">${icon('info')}${tr('关于')}</button>
     </div>
-    <div class="side-modes">
-      <button type="button" class="go plain play" data-settings="1">${tr('设置')}</button>
-      <button type="button" class="go plain play" data-about="1">${tr('关于')}</button>
-    </div>${popup}`,
+    <div class="cover">
+      <img src="icons/aces.svg" alt="" width="480" height="332">
+      <div>Texas Hold’em</div>
+      <span aria-hidden="true">♠ ♥ ♦ ♣</span>
+    </div>
+    <section class="lobby-panel" aria-label="${tr('游戏大厅')}">
+      ${balanceHTML(named, closing, bal)}
+      <h2>${tr('选择盲注')}</h2>
+      ${stakesHTML(closing, bal)}
+      <p id="lobbyError" class="why" role="alert">${FLASH && !NAME_POPUP ? esc(FLASH) : ''}</p>
+      <button type="button" class="go amber play" ${named ? 'data-mode="normal"' : 'data-greet'}${closing || (named && PRESETS[PRESET].buy > bal) ? ' disabled' : ''}>
+        ${named ? tr('进入游戏') : tr('设置昵称')} ${icon('arrow')}
+      </button>
+      <div class="side-modes three">
+        <button type="button" class="go teal play" data-mode="practice">${icon('practice')}${tr('练习模式')}</button>
+        <button type="button" class="go teal play" data-hu="1">${icon('duel')}${tr('单挑模式')}</button>
+        <button type="button" class="go teal play" data-friends="1"${named && !closing && M.server ? '' : ' disabled'}>${icon('friends')}${tr('好友模式')}</button>
+      </div>
+    </section>
+    ${boardHTML()}
+    ${popup}`,
   );
 }

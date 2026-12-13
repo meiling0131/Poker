@@ -371,7 +371,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (t.dataset.stake != null) {
-    if (t.disabled || !M.player || PRESETS[+t.dataset.stake].buy > shownBalance()) return;
+    if (t.disabled || PRESETS[+t.dataset.stake].buy > shownBalance()) return;
     applyPreset(+t.dataset.stake);
     renderMenu();
     return;

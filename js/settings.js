@@ -66,9 +66,9 @@ export function setSHOW_HAND(v) {
   SHOW_HAND = v;
 }
 
-// 牌桌皮肤 (设置 → 牌桌): 'f1' Verve 一楼（会议室：胡桃木长桌、千鸟格扶手椅）| 'f2' Verve 二楼（休息区：石面方桌、皮沙发）
+// 牌桌皮肤 (设置 → 牌桌): 'f1' Verve 一楼（会议室：胡桃木桌沿、绿绒桌面）| 'f2' Verve 二楼（休息区：石面方桌、皮沙发）
 export const SKINS = [
-  ['f1', N_('一楼'), N_('会议室 · 胡桃木长桌')],
+  ['f1', N_('一楼'), N_('会议室 · 绿绒牌桌')],
   ['f2', N_('二楼'), N_('休息区 · 皮沙发')],
 ];
 const validSkin = v => SKINS.some(([k]) => k === v);

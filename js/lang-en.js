@@ -2,6 +2,11 @@
 // its English. EN_ACTS and EN_RULES put the text the dealer writes into the table's state into English.
 export const EN = {
   // ---- the lobby
+  设置昵称: 'Choose a name',
+  起始筹码: 'Starting stack',
+  选择盲注: 'Select blinds',
+  游戏大厅: 'Game lobby',
+  游客: 'Guest',
   今日最佳: "Today's best",
   昨日最佳: "Yesterday's best",
   本周最佳: 'Best this week',
@@ -101,7 +106,7 @@ export const EN = {
   中等: 'Medium',
   较快: 'Fast',
   一楼: '1st floor',
-  '会议室 · 胡桃木长桌': 'Meeting room · walnut table',
+  '会议室 · 绿绒牌桌': 'Meeting room · green felt',
   二楼: '2nd floor',
   '休息区 · 皮沙发': 'Lounge · leather sofas',
   清除账号: 'Clear account',
