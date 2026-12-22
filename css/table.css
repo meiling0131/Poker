@@ -85,6 +85,25 @@
 .many .sits{top:.205rem}
 .many .pie{width:.64rem;height:.64rem;margin:-.32rem}
 
+/* ---- a table of two ---- */
+/* Turing sits across from you from the chest up, his cards in his hands; all of him is measured by his head (--m) */
+.duel .center{top:max(3.28rem,57%,calc(2.86rem + 40px))}
+.duel .twice{top:max(3.36rem,57%)}
+.duel .won.two{max-width:none}
+.seat.whole{--m:.82rem;left:50%;top:.08rem;width:1.8rem;margin:0 0 0 -.9rem}
+.seat.whole .mug{--m:inherit;margin-bottom:calc(var(--m)*.87)}
+.whole .sits{display:none}
+.seat.whole .mc,.seat.whole.open .mc{z-index:2;left:50%;right:auto;top:0;margin:0}
+.seat.whole .mc .card,.seat.whole.open .mc .card{--w:calc(var(--m)*.5);position:absolute;left:calc(var(--m)*-.46);top:calc(var(--m)*1.11);margin:0;rotate:-9deg;translate:0 0}
+.seat.whole .mc .card+.card,.seat.whole.open .mc .card+.card{left:calc(var(--m)*-.04);margin:0;rotate:9deg}
+.seat.whole.open .mc .card{left:calc(var(--m)*-.54)}
+.seat.whole.open .mc .card+.card{left:calc(var(--m)*.04)}
+.whole .hands{position:absolute;z-index:3;left:50%;top:0;width:var(--m);height:var(--m);margin-left:calc(var(--m)*-.5);overflow:visible;pointer-events:none}
+.hands use{animation:said .16s ease-out .42s both}
+.seat.whole.open .mug,#stage .whole .mug.shows{z-index:auto;scale:1;translate:0 0}
+.seat.whole .dealer,.seat.whole.open .dealer{left:.1rem;top:calc(var(--m)*1.62)}
+.duel .spot{left:50%;top:max(2.13rem,calc(1.61rem + 45px))}
+
 /* ---- what they say ---- */
 .talk{position:absolute;inset:0;pointer-events:none;z-index:6}
 .bubble{position:absolute;left:50%;top:50%;max-width:2rem;padding:.06rem .11rem;border-radius:.1rem;background:var(--paper);color:var(--text);font-size:max(12px,.13rem);line-height:1.3;animation:pop .22s cubic-bezier(.3,1.3,.6,1) both}
@@ -94,6 +113,22 @@
 .bubble[data-tail="left"]::after{left:0;top:var(--ty)}
 .bubble[data-tail="right"]::after{left:100%;top:var(--ty)}
 @keyframes pop{from{opacity:0;scale:.8}}
+/* a thing they send is only its drawing; a mood is on their own face, which comes forward to show it */
+.bubble.thing{padding:0;background:none}
+.bubble.thing::after{display:none}
+.bubble.thing .mug{--m:.6rem}
+.bubble.gone .mug{animation:gone 3.4s ease-in both}
+#stage .mug.shows{z-index:5;opacity:1;scale:1.5;transform-origin:50% 92%}
+#stage .seat.open .mug.shows{scale:1;transform-origin:50% 50%}
+.shows.laugh svg{animation:laugh .16s ease-in-out 14 alternate}
+.shows.angry svg{animation:angry .07s linear 18 alternate}
+.shows.cry svg{animation:laugh .5s ease-in-out 6 alternate}
+/* the hand at the chin comes lower than a face does: up a little, so the name can be read */
+.shows.think svg{transform:translateY(-10%)}
+.whole .shows.think svg{transform:none}
+@keyframes laugh{to{transform:translateY(-5%)}}
+@keyframes angry{from{transform:translateX(-2.5%)}to{transform:translateX(2.5%)}}
+@keyframes gone{0%,35%{transform:none;opacity:1}to{transform:translate(30%,-150%) rotate(14deg);opacity:0}}
 
 /* ---- a window ---- */
 @media (min-width:900px) and (min-height:501px){
@@ -143,6 +178,12 @@
   .many .sits{top:.38rem}
   .many .pie{width:1.04rem;height:1.04rem;margin:-.52rem}
   .bubble{font-size:.15rem}
+  .bubble.thing .mug{--m:.96rem}
+  #stage .mug.shows{scale:1.32}
+  .duel .center{top:max(4rem,52%)}
+  .duel .twice{--cw:.74rem;top:max(4.2rem,54%)}
+  .seat.whole{--m:1.1rem;top:.05rem;width:2.4rem;margin:0 0 0 -1.2rem}
+  .duel .spot{left:calc(50% + 1.3rem);top:2.32rem}
 }
 /* a phone on its side: a row of players over the board and one under it, and you at the right */
 @media (max-height:500px) and (min-aspect-ratio:1/1){
@@ -179,4 +220,8 @@
   .seat.open .dealer,.seat.open.right .dealer,.many .seat.open .dealer{left:.05rem;top:.27rem}
   .sits,.many .sits{top:.22rem}
   .pie,.many .pie{width:.6rem;height:.6rem;margin:-.3rem}
+  #stage .me .mug.shows{transform-origin:75% 92%}
+  .duel .center,.duel .twice{top:1.86rem}
+  .seat.whole{--m:.62rem;left:50%;top:0;width:1.4rem;margin:0 0 0 -.7rem}
+  .duel .spot{left:calc(50% + 1.05rem);top:1.1rem}
 }

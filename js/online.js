@@ -81,6 +81,7 @@ export function onSeatDocs(snap) {
   let changed = false,
     dealt = false;
   S.names = S.names || {};
+  S.faces = S.faces || {};
   for (const u in SEATDOCS) {
     const nm = String(SEATDOCS[u].name || '')
       .replace(/\s+/g, ' ')
@@ -88,6 +89,11 @@ export function onSeatDocs(snap) {
       .slice(0, 16);
     if (nm && S.names[u] !== nm) {
       S.names[u] = nm;
+      changed = true;
+    }
+    const face = SEATDOCS[u].face || '';
+    if (face !== (S.faces[u] || '')) {
+      S.faces[u] = face;
       changed = true;
     }
   }
@@ -166,10 +172,20 @@ export function unkick(uid) {
   log(`房主允许 ${who({ kind: 'human', uid })} 重新加入`, 'h');
   commit();
 }
+// your seat as it is first written: who you are, and whether you sit down
+const mySeatDoc = (join, buyN = 0) => ({
+  name: M.nick,
+  face: M.face,
+  join,
+  t: Date.now(),
+  act: null,
+  buyN,
+  cashN: 0,
+});
 export async function joinTable() {
   setFLASH('');
   try {
-    await myRef.set({ name: M.nick, join: true, t: Date.now(), act: null, buyN: 1, cashN: 0 });
+    await myRef.set(mySeatDoc(true, 1));
     if (M.server) serverMoney(BUY);
   } catch (e) {
     setFLASH(tr('入座失败，请检查网络'));
@@ -214,13 +230,10 @@ export async function startOnline() {
   try {
     const ms = await myRef.get();
     if (g !== SESSION) return;
-    if (M.solo) {
-      if (!ms.exists)
-        await myRef.set({ name: M.nick, join: true, t: Date.now(), act: null, buyN: 0, cashN: 0 });
-      else await myRef.update({ name: M.nick, join: true });
-    } else if (!ms.exists)
-      await myRef.set({ name: M.nick, join: false, t: Date.now(), act: null, buyN: 0, cashN: 0 });
-    else if (ms.data().name !== M.nick) await myRef.update({ name: M.nick });
+    if (!ms.exists) await myRef.set(mySeatDoc(M.solo));
+    else if (M.solo) await myRef.update({ name: M.nick, face: M.face, join: true });
+    else if (ms.data().name !== M.nick || (ms.data().face || '') !== M.face)
+      await myRef.update({ name: M.nick, face: M.face });
   } catch (e) {
     console.warn(e);
   }

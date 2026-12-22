@@ -15,6 +15,8 @@
 .crowd>div:nth-child(5){translate:-50% -77%}
 .crowd>div:nth-child(6){translate:-50% -71%}
 .mug.free path{fill:none;stroke:var(--f-ink);stroke-opacity:.62;stroke-width:2.6;stroke-dasharray:6.5 6.5;stroke-linecap:round}
+.mug.free path.add{stroke-dasharray:none}
+.crowd button:active{--awake:none;--glad:inline}
 
 .name{margin-left:-.03em;font:700 .84rem/.92 var(--fig);letter-spacing:-.025em;white-space:nowrap}
 .call{font-size:.36rem;line-height:1.2;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
@@ -56,6 +58,8 @@
 .best dd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .best .num{font-size:.155rem}
 @media (hover:hover){
+  .crowd button:hover{--awake:none;--glad:inline}
+  .mug.free:hover path{stroke-opacity:1}
   .ways button:hover:not(:disabled) .ic,.ways button:hover:not(:disabled) span{color:var(--ink)}
   .lay button:hover:not([aria-checked="true"]){background:color-mix(in srgb,var(--well),var(--ink) 7%)}
 }

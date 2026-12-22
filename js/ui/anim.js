@@ -54,11 +54,11 @@ export function sync() {
     flips = { hand: S.hand, t: {} };
     if (BETTING.includes(S.street) && !S.board.length) {
       startDeal(now);
-      // a card sound as the cards fly (fold-card.mp3 for now), never closer than DEAL_SOUND_GAP: nearer cards share one
+      // a card sound as the cards fly, never closer than DEAL_SOUND_GAP: nearer cards share one
       let last = -Infinity;
       for (const t of [...deal.start.values()].flat().sort((x, y) => x - y))
         if (t - last >= DEAL_SOUND_GAP) {
-          sfx('fold-card', t);
+          sfx('deal', t);
           last = t;
         }
     }
@@ -87,7 +87,7 @@ export function sync() {
   const grow = (key, len, was) => {
     for (let k = was; k < len; k++) {
       flips.t[key + k] = at;
-      sfx('card-drop', at - now);
+      sfx('card', at - now);
       at += FLIP_STEP;
       flipped = true;
     }
@@ -108,7 +108,7 @@ export function sync() {
         if (p.win)
           queue.push({ kind: 'pot', to: i, delay, amount: lone != null ? inPot : p.won || prev.pot });
       });
-    if (winners.length) sfx('collect-chips', lone != null && inPot <= 0 ? 0 : delay); // as the chips leave for the winner
+    if (winners.length) sfx('pot', lone != null && inPot <= 0 ? 0 : delay); // as the chips leave for the winner
     winAt = delay + TO_WINNER * 0.6;
   }
   // stacks and the pot count to their new values (a winner's stack waits for the chips to arrive)
@@ -133,13 +133,13 @@ function actionSounds() {
         last = k === h.length - 1;
       const name =
         t === 'fold'
-          ? 'fold-card'
+          ? 'fold'
           : t === 'check'
             ? 'check'
             : t === 'call' || t === 'raise'
               ? last && p.allIn
                 ? 'allin'
-                : 'place-bet'
+                : 'bet'
               : null;
       if (name) {
         sfx(name, at);
@@ -267,7 +267,8 @@ export function after() {
     if (!r.width || !el.children.length) return;
     const i = el.closest('.seat').dataset.i;
     cardAt[i] = mid(r);
-    cardHTML[i] = `<div class="seat">${el.outerHTML.replace(/ data-deal="1" style="[^"]*"/g, '')}</div>`;
+    cardHTML[i] =
+      `<div class="seat${el.closest('.whole') ? ' whole' : ''}">${el.outerHTML.replace(/ data-deal="1" style="[^"]*"/g, '')}</div>`;
   });
   prev = {
     t: Date.now(),

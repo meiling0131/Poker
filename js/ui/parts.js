@@ -1,6 +1,7 @@
-// What the views are built from: the artwork drawn by code (suits, icons, the players' faces from faces.js) and the cards.
+// What the views are built from: the artwork drawn by code (suits, icons, and from faces.js the players' faces and what
+// they send) and the cards.
 import { cardTxt, rankOf, rankStr, suitOf } from '../cards.js';
-import { faceDefs } from './faces.js';
+import { faceDefs, thingDefs, turingDefs } from './faces.js';
 
 // ---- artwork ----
 const PIP = {
@@ -18,7 +19,7 @@ export function installArt() {
   );
   document.body.insertAdjacentHTML(
     'afterbegin',
-    `<svg id="art" width="0" height="0" aria-hidden="true"><defs>${pips.join('')}${faceDefs()}</defs></svg>`,
+    `<svg id="art" width="0" height="0" aria-hidden="true"><defs>${pips.join('')}${faceDefs()}${turingDefs()}${thingDefs()}</defs></svg>`,
   );
 }
 const ICON = {

@@ -23,6 +23,8 @@
   --green:#1c5c42;--red:#ae2f22;--on-red:#f8efe0;
   --card:#f5eedf;--card-ink:#17201b;--card-red:#bf3627;--back:#c03d2c;
 
+  --coat:#2f5d94;--lapel:#234873;                                     /* Turing's, at a table of two */
+
   --fig:"Surprise Figures","STIX Two Text",Georgia,"Songti SC",serif;
   --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
   --t-s:max(10.5px,.115rem);--t:max(12px,.14rem);--t-l:max(13px,.16rem);
@@ -54,5 +56,5 @@
   --p-ink:#efe6d6;--p-ink-2:rgb(239 230 214/.74);--p-ink-3:rgb(239 230 214/.52);--p-print:rgb(239 230 214/.17);--p-well:rgb(239 230 214/.1);--p-on-ink:#1b1614;
   --paper:#322b27;--paper-2:#3f3732;--paper-3:#544a43;
   --text:#efe6d6;--text-2:#bdb2a2;--text-3:#93887a;--green:#8fc7a8;--red:#ef8570;--on-red:#1b1614;
-  --back:#2f5d94;
+  --back:#2f5d94;--coat:#17201b;--lapel:#3a4640;
 }

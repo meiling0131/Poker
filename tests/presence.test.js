@@ -296,3 +296,29 @@ test('a seat doc keeps only the fields it is made of, cut to size', async () => 
   a.send({ t: 'seat', op: 'update', data: { act: 'fold', emo: 7 } });
   assert.equal(r.c.SEATDOCS.alice28.act, null);
 });
+test('a chosen face is seen by the others at the table, and what is not a face is dropped', async () => {
+  const ctx = fakeCtx(),
+    r = new Room(ctx, {});
+  const a = await sit(r, 'FACE1', 'alice29', true),
+    b = await sit(r, 'FACE1', 'bobby29'),
+    choose = (r, p, face) => p.send({ t: 'seat', op: 'update', data: { face } }),
+    seen = p => p.ws.last('table').S.faces;
+  choose(r, a, 'hat3');
+  assert.equal(seen(b).alice29, 'hat3');
+  assert.ok(!seen(b).bobby29, 'who has chosen none has none');
+  for (const junk of ['hat9', 'HAT3', 'x'.repeat(200), '<b>1', 7, null]) {
+    choose(r, a, 'curls1');
+    assert.equal(seen(b).alice29, 'curls1');
+    choose(r, a, junk);
+    assert.ok(['', 'curls1'].includes(seen(b).alice29), `${junk} → ${seen(b).alice29}`);
+  }
+  // a table kept from before there were any
+  for (const v of ctx.store.values()) if (v && v.seats) delete v.faces;
+  const again = new Room(fakeCtx(ctx.store), {});
+  await null;
+  await null;
+  assert.ok(!again.c.S.faces);
+  const b2 = await open(again, '/room/FACE1', 'bobby29');
+  choose(again, b2, 'bun5');
+  assert.equal(seen(b2).bobby29, 'bun5');
+});

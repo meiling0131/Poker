@@ -11,6 +11,7 @@ import { store } from './util.js';
 
 export async function boot() {
   M.nick = (store.get('poker.nick') || '').slice(0, 16);
+  M.face = store.get('poker.face') || '';
   const invited = takeInvite();
   // a browser that last played an older version: its regular table was the one of the blinds last chosen
   if (store.get('poker.table') === null) store.set('poker.table', String(PRESET));

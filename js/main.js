@@ -6,6 +6,7 @@ import { boot } from './start.js';
 import { H, M, S, setSPEED } from './state.js';
 import { SPEEDS } from './ui/settings-view.js';
 import './ui/events.js';
+import { facesFrom } from './ui/faces.js';
 import './ui/keys.js';
 import './ui/render.js';
 import { installArt } from './ui/parts.js';
@@ -13,6 +14,8 @@ import { openSheet } from './ui/sheet.js';
 import { store } from './util.js';
 
 installArt();
+// your own face is the one you chose, the others' come with their seats (js/online.js)
+facesFrom(k => (k === 'local' || k === M.uid ? M.face || M.uid : S?.faces?.[k]) || k);
 loadStake();
 applySkin();
 applyLang();

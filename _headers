@@ -1,6 +1,7 @@
 # How long a browser keeps the site's files (Cloudflare reads this file from dist/). Scripts and styles carry their
 # version in the address (tools/stamp.js), and the pages that name them are always asked for again. A copy is used for
-# ten minutes without asking; after that it is still used at once and checked behind the page's back.
+# ten minutes without asking; after that it is still used at once and checked behind the page's back. An icon that
+# changes needs a new name: browsers keep the picture of a tab for as long as its address stays the same.
 /js/*
   Cache-Control: public, max-age=600, stale-while-revalidate=2592000
 /css/*
@@ -8,6 +9,4 @@
 /fonts/*
   Cache-Control: public, max-age=600, stale-while-revalidate=2592000
 /icons/*
-  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
-/sounds/*
   Cache-Control: public, max-age=600, stale-while-revalidate=2592000

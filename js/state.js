@@ -6,6 +6,7 @@ export const M = {
   room: null,
   creating: false,
   nick: '',
+  face: '', // the face you chose (js/ui/faces.js), '' until you do
   mode: null,
   db: null,
   uid: null,

@@ -80,6 +80,10 @@ export function renderSheet() {
   // the first one slides in; one that follows it only changes what the paper says
   if (fresh) {
     host.classList.toggle('coming', !SHOWN);
+    // what was typed into the sheet below is still there when this one closes
+    const below = OPEN.find(o => o.id === SHOWN);
+    if (below)
+      below.typed = [...host.querySelectorAll('input[id]:not([type="range"])')].map(el => [el.id, el.value]);
     host.replaceChildren();
   }
   draw(
@@ -93,6 +97,7 @@ export function renderSheet() {
   );
   if (!fresh) return;
   SHOWN = s.id;
+  for (const [id, text] of s.typed || []) if ($(id)) $(id).value = text;
   for (const f of WATCH) f(s.kind);
   const card = host.querySelector('.sheet-card');
   (card.querySelector('[data-focus]') || card).focus({ preventScroll: true });

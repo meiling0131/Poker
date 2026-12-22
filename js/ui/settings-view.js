@@ -40,6 +40,7 @@ function settingsHTML() {
   const rows = [
     table ? go('data-records="1"', tr('记录'), tr('牌局、账本、统计')) : '',
     room ? go('data-invite="1"', tr('邀请'), tr('房间 {code}', { code: esc(M.room) })) : '',
+    go('data-faces="1"', tr('头像'), mugHTML(M.uid || 'local')),
     onOff('sound', SOUND, tr('声音')),
     choose(
       'skin',
@@ -92,6 +93,7 @@ const ABOUT = [
   ],
   [N_('排行榜'), N_('按余额加桌上筹码排名，分今日、昨日、本周、本月和历史。')],
   [N_('数据'), N_('在大厅点自己的昵称，或在牌桌上点任意玩家，查看今日数据。')],
+  [N_('头像和表情'), N_('头像在设置中更换，同桌的人都能看到。在牌桌上点自己的头像可以发表情。')],
   [N_('每日结束'), N_('美东时间 23:55 起不再发新牌。到 00:05 还没打完的牌作废，下注全额退回。')],
   [
     N_('洗牌'),
@@ -196,7 +198,7 @@ defineSheets({
     else if (then === 'room') hint = tr('设置昵称后进入房间 {code}', { code: esc(M.prefill) });
     return {
       title: old ? tr('修改昵称') : tr('设置昵称'),
-      body: `<form data-form="name"><div class="name-field">${mugHTML(M.uid)}<input id="nameIn" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="${tr('昵称')}" aria-label="${tr('昵称')}" value="${esc(old)}"${used ? ' disabled' : ''} data-focus="1"></div>
+      body: `<form data-form="name"><div class="name-field">${mugHTML(M.uid, { attrs: ` data-faces="1" aria-label="${tr('更换头像')}"` })}<input id="nameIn" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="${tr('昵称')}" aria-label="${tr('昵称')}" value="${esc(old)}"${used ? ' disabled' : ''} data-focus="1"></div>
         <p class="hint">${hint}</p><p class="why" role="alert">${esc(ERROR)}</p><button hidden></button></form>`,
       foot: `<button type="button" class="btn main" data-name-save="1"${used || SAVING ? ' disabled' : ''}>${then === 'sit' ? tr('入座') : then === 'room' ? tr('进入房间') : tr('保存')}</button>`,
     };

@@ -8,18 +8,19 @@
 <meta name="apple-mobile-web-app-title" content="Surpr!se">
 <meta name="theme-color" content="#20694b">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="icon" href="icons/tab.svg" type="image/svg+xml">
+<link rel="icon" href="icons/tab-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/app-180.png">
 <title>Surpr!se Poker</title>
 <link rel="preload" href="fonts/figures-600.woff" as="font" type="font/woff" crossorigin>
 <link rel="preload" href="fonts/figures-700.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="css/tokens.css?v=08838b10">
+<link rel="stylesheet" href="css/tokens.css?v=d8294dec">
 <link rel="stylesheet" href="css/base.css?v=8c923639">
-<link rel="stylesheet" href="css/pieces.css?v=e1f51c5c">
-<link rel="stylesheet" href="css/table.css?v=913d9cca">
-<link rel="stylesheet" href="css/dock.css?v=14ac4fa2">
-<link rel="stylesheet" href="css/lobby.css?v=45bdec76">
-<link rel="stylesheet" href="css/sheets.css?v=f892ad9e">
+<link rel="stylesheet" href="css/pieces.css?v=e8302aa1">
+<link rel="stylesheet" href="css/table.css?v=3ef8404f">
+<link rel="stylesheet" href="css/dock.css?v=37775148">
+<link rel="stylesheet" href="css/lobby.css?v=9dc69e21">
+<link rel="stylesheet" href="css/sheets.css?v=16108d61">
 <link rel="stylesheet" href="css/motion.css?v=ab39ddda">
 </head>
 <body data-view="lobby">
@@ -44,97 +45,101 @@
     "./js/cards.js": "./js/cards.js?v=04bcca7d",
     "./js/chips.js": "./js/chips.js?v=54fbfe56",
     "./js/config.js": "./js/config.js?v=ddf0e5bb",
-    "./js/engine.js": "./js/engine.js?v=0fdbf57d",
+    "./js/engine.js": "./js/engine.js?v=9d894e5e",
     "./js/flop-table.js": "./js/flop-table.js?v=a078a1fc",
     "./js/flops.js": "./js/flops.js?v=934c7163",
-    "./js/fx.js": "./js/fx.js?v=4d5fe100",
+    "./js/fx.js": "./js/fx.js?v=410df862",
     "./js/gto-table.js": "./js/gto-table.js?v=e25721ca",
     "./js/gto.js": "./js/gto.js?v=fd3f07e5",
     "./js/i18n.js": "./js/i18n.js?v=6e8cacd5",
-    "./js/lang-en.js": "./js/lang-en.js?v=874f7be1",
-    "./js/main.js": "./js/main.js?v=79ddc916",
+    "./js/lang-en.js": "./js/lang-en.js?v=afc7c181",
+    "./js/main.js": "./js/main.js?v=ce749868",
     "./js/modes.js": "./js/modes.js?v=19103634",
     "./js/net.js": "./js/net.js?v=3175a935",
-    "./js/online.js": "./js/online.js?v=8fbd9bcb",
+    "./js/online.js": "./js/online.js?v=44d600fd",
     "./js/player.js": "./js/player.js?v=b943b4ad",
     "./js/pots.js": "./js/pots.js?v=d4a196ca",
     "./js/preflop.js": "./js/preflop.js?v=aa6dc179",
     "./js/settings.js": "./js/settings.js?v=fdd49195",
-    "./js/start.js": "./js/start.js?v=e63731b0",
-    "./js/state.js": "./js/state.js?v=c0fad34e",
+    "./js/sounds.js": "./js/sounds.js?v=e4458d30",
+    "./js/start.js": "./js/start.js?v=a9b01d2a",
+    "./js/state.js": "./js/state.js?v=b0827b92",
     "./js/stats.js": "./js/stats.js?v=6ef2c5b3",
     "./js/table.js": "./js/table.js?v=a347eb50",
-    "./js/talk.js": "./js/talk.js?v=d9a43051",
+    "./js/talk.js": "./js/talk.js?v=e95056bd",
     "./js/turing.js": "./js/turing.js?v=1df8b0a5",
     "./js/turing/worker.js": "./js/turing/worker.js?v=e6b5b89a",
-    "./js/ui/anim.js": "./js/ui/anim.js?v=c2189ef6",
-    "./js/ui/bank-view.js": "./js/ui/bank-view.js?v=afce74d7",
+    "./js/ui/anim.js": "./js/ui/anim.js?v=68299ceb",
+    "./js/ui/bank-view.js": "./js/ui/bank-view.js?v=92de4693",
     "./js/ui/bar-view.js": "./js/ui/bar-view.js?v=1d596d15",
     "./js/ui/chips-view.js": "./js/ui/chips-view.js?v=a83b18d1",
-    "./js/ui/events.js": "./js/ui/events.js?v=abd5634a",
-    "./js/ui/faces.js": "./js/ui/faces.js?v=80aec900",
+    "./js/ui/events.js": "./js/ui/events.js?v=0b78c7cf",
+    "./js/ui/face-view.js": "./js/ui/face-view.js?v=b90eeb8f",
+    "./js/ui/faces.js": "./js/ui/faces.js?v=1fb9b499",
     "./js/ui/friends-view.js": "./js/ui/friends-view.js?v=c7963f45",
     "./js/ui/hand-text.js": "./js/ui/hand-text.js?v=01a52e90",
-    "./js/ui/hero-view.js": "./js/ui/hero-view.js?v=bc7d0ee9",
+    "./js/ui/hero-view.js": "./js/ui/hero-view.js?v=55e6eb72",
     "./js/ui/keys.js": "./js/ui/keys.js?v=0c79cfaf",
-    "./js/ui/lobby-view.js": "./js/ui/lobby-view.js?v=bd3c80ec",
+    "./js/ui/lobby-view.js": "./js/ui/lobby-view.js?v=22ac9c7f",
     "./js/ui/morph.js": "./js/ui/morph.js?v=35a40331",
-    "./js/ui/notes.js": "./js/ui/notes.js?v=c278f1dc",
-    "./js/ui/parts.js": "./js/ui/parts.js?v=e77f32e0",
+    "./js/ui/notes.js": "./js/ui/notes.js?v=2bcc86df",
+    "./js/ui/parts.js": "./js/ui/parts.js?v=36cfc97d",
     "./js/ui/records-view.js": "./js/ui/records-view.js?v=0f77a227",
-    "./js/ui/render.js": "./js/ui/render.js?v=79d26f12",
-    "./js/ui/settings-view.js": "./js/ui/settings-view.js?v=74d01120",
-    "./js/ui/sheet.js": "./js/ui/sheet.js?v=2039d62f",
-    "./js/ui/stats-view.js": "./js/ui/stats-view.js?v=03c5e764",
-    "./js/ui/table-view.js": "./js/ui/table-view.js?v=a7f5b859",
+    "./js/ui/render.js": "./js/ui/render.js?v=d0db3399",
+    "./js/ui/settings-view.js": "./js/ui/settings-view.js?v=a51abc4c",
+    "./js/ui/sheet.js": "./js/ui/sheet.js?v=502ca6d5",
+    "./js/ui/stats-view.js": "./js/ui/stats-view.js?v=63629013",
+    "./js/ui/table-view.js": "./js/ui/table-view.js?v=858aba67",
     "./js/ui/track.js": "./js/ui/track.js?v=9bd1a427",
     "./js/util.js": "./js/util.js?v=aba9dd0c"
   }
 }
 </script>
-<link rel="modulepreload" href="js/main.js?v=79ddc916">
+<link rel="modulepreload" href="js/main.js?v=ce749868">
 <link rel="modulepreload" href="js/i18n.js?v=6e8cacd5">
-<link rel="modulepreload" href="js/lang-en.js?v=874f7be1">
+<link rel="modulepreload" href="js/lang-en.js?v=afc7c181">
 <link rel="modulepreload" href="js/util.js?v=aba9dd0c">
 <link rel="modulepreload" href="js/modes.js?v=19103634">
 <link rel="modulepreload" href="js/actions.js?v=dc55a6d1">
 <link rel="modulepreload" href="js/chips.js?v=54fbfe56">
 <link rel="modulepreload" href="js/config.js?v=ddf0e5bb">
-<link rel="modulepreload" href="js/engine.js?v=0fdbf57d">
+<link rel="modulepreload" href="js/engine.js?v=9d894e5e">
 <link rel="modulepreload" href="js/turing.js?v=1df8b0a5">
-<link rel="modulepreload" href="js/state.js?v=c0fad34e">
+<link rel="modulepreload" href="js/state.js?v=b0827b92">
 <link rel="modulepreload" href="js/settings.js?v=fdd49195">
 <link rel="modulepreload" href="js/table.js?v=a347eb50">
 <link rel="modulepreload" href="js/cards.js?v=04bcca7d">
-<link rel="modulepreload" href="js/online.js?v=8fbd9bcb">
+<link rel="modulepreload" href="js/online.js?v=44d600fd">
 <link rel="modulepreload" href="js/net.js?v=3175a935">
-<link rel="modulepreload" href="js/talk.js?v=d9a43051">
+<link rel="modulepreload" href="js/talk.js?v=e95056bd">
 <link rel="modulepreload" href="js/stats.js?v=6ef2c5b3">
 <link rel="modulepreload" href="js/pots.js?v=d4a196ca">
 <link rel="modulepreload" href="js/player.js?v=b943b4ad">
-<link rel="modulepreload" href="js/start.js?v=e63731b0">
-<link rel="modulepreload" href="js/ui/settings-view.js?v=74d01120">
-<link rel="modulepreload" href="js/fx.js?v=4d5fe100">
-<link rel="modulepreload" href="js/ui/lobby-view.js?v=bd3c80ec">
-<link rel="modulepreload" href="js/ui/faces.js?v=80aec900">
+<link rel="modulepreload" href="js/start.js?v=a9b01d2a">
+<link rel="modulepreload" href="js/ui/settings-view.js?v=a51abc4c">
+<link rel="modulepreload" href="js/fx.js?v=410df862">
+<link rel="modulepreload" href="js/sounds.js?v=e4458d30">
+<link rel="modulepreload" href="js/ui/lobby-view.js?v=22ac9c7f">
+<link rel="modulepreload" href="js/ui/faces.js?v=1fb9b499">
 <link rel="modulepreload" href="js/ui/morph.js?v=35a40331">
-<link rel="modulepreload" href="js/ui/parts.js?v=e77f32e0">
-<link rel="modulepreload" href="js/ui/sheet.js?v=2039d62f">
-<link rel="modulepreload" href="js/ui/events.js?v=abd5634a">
-<link rel="modulepreload" href="js/ui/bank-view.js?v=afce74d7">
+<link rel="modulepreload" href="js/ui/parts.js?v=36cfc97d">
+<link rel="modulepreload" href="js/ui/sheet.js?v=502ca6d5">
+<link rel="modulepreload" href="js/ui/events.js?v=0b78c7cf">
+<link rel="modulepreload" href="js/ui/bank-view.js?v=92de4693">
 <link rel="modulepreload" href="js/ui/track.js?v=9bd1a427">
+<link rel="modulepreload" href="js/ui/face-view.js?v=b90eeb8f">
 <link rel="modulepreload" href="js/ui/friends-view.js?v=c7963f45">
-<link rel="modulepreload" href="js/ui/hero-view.js?v=bc7d0ee9">
-<link rel="modulepreload" href="js/ui/anim.js?v=c2189ef6">
+<link rel="modulepreload" href="js/ui/hero-view.js?v=55e6eb72">
+<link rel="modulepreload" href="js/ui/anim.js?v=68299ceb">
 <link rel="modulepreload" href="js/ui/chips-view.js?v=a83b18d1">
 <link rel="modulepreload" href="js/ui/hand-text.js?v=01a52e90">
-<link rel="modulepreload" href="js/ui/notes.js?v=c278f1dc">
-<link rel="modulepreload" href="js/ui/table-view.js?v=a7f5b859">
+<link rel="modulepreload" href="js/ui/notes.js?v=2bcc86df">
+<link rel="modulepreload" href="js/ui/table-view.js?v=858aba67">
 <link rel="modulepreload" href="js/ui/records-view.js?v=0f77a227">
-<link rel="modulepreload" href="js/ui/stats-view.js?v=03c5e764">
+<link rel="modulepreload" href="js/ui/stats-view.js?v=63629013">
 <link rel="modulepreload" href="js/ui/keys.js?v=0c79cfaf">
-<link rel="modulepreload" href="js/ui/render.js?v=79d26f12">
+<link rel="modulepreload" href="js/ui/render.js?v=d0db3399">
 <link rel="modulepreload" href="js/ui/bar-view.js?v=1d596d15">
-<script type="module" src="js/main.js?v=79ddc916"></script>
+<script type="module" src="js/main.js?v=ce749868"></script>
 </body>
 </html>

@@ -87,7 +87,7 @@ defineSheets({
 // your own buy-in or cash-out has gone through (never a bot's)
 view.moneyDone = (p, delta) => {
   if (p.uid !== M.me) return;
-  sfx('notify-bank-complete');
+  sfx('bank');
   const n = fmt(Math.abs(delta));
   if (!tookAlong()) setFLASH(delta > 0 ? tr('已买入 {n}', { n }) : tr('已取出 {n}', { n }));
   if (sheetNow() === 'bank') renderSheet();

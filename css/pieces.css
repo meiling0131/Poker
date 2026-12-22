@@ -16,6 +16,10 @@
 /* a player: their face, and in front of it whether they are awake (js/ui/faces.js) */
 .mug{--m:.54rem;position:relative;display:block;flex:none;width:var(--m);height:var(--m);color:inherit}
 .mug>svg:last-child{position:relative;display:block;width:100%;height:100%;overflow:visible}
+/* the cog in Turing's head goes round a tooth at a time while he thinks */
+.cog{transform-origin:66.5px 53px}
+.seat.turn .cog,.shows .cog{animation:cog .62s cubic-bezier(.6,0,.3,1) infinite}
+@keyframes cog{to{transform:rotate(45deg)}}
 .dealer{width:.18rem;height:.18rem;border-radius:50%;background:var(--paper);color:var(--text);font:700 .11rem/.18rem var(--fig);text-align:center;box-shadow:var(--edge)}
 
 /* chips: discs of the same paper as the faces, seen from above like the cards, each lying over the one before it.

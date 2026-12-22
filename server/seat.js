@@ -1,10 +1,11 @@
-// A player's seat doc: whether they are at the table, their next action, their emoji and their counters. The browser
-// writes its own (js/online.js, js/actions.js); this is everything it may write. Whatever else a message carries is
-// dropped before it reaches the table, which is stored and sent to everyone in the room.
+// A player's seat doc: their name and face, whether they are at the table, their next action, their emoji and their
+// counters. The browser writes its own (js/online.js, js/actions.js); this is everything it may write. Whatever else a
+// message carries is dropped before it reaches the table, which is stored and sent to everyone in the room.
 import { DV } from '../js/chips.js';
 import { EMOJIS } from '../js/talk.js';
 
 const NAME_MAX = 16;
+const FACE = /^[a-z]{2,8}[0-7]$/; // a head and its colour (js/ui/faces.js)
 const ACTS = new Set(['fold', 'check', 'call', 'raise']);
 const whole = v => {
   const n = Math.floor(Number(v));
@@ -30,6 +31,7 @@ export function seatWrite(d) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
   const out = {};
   if (typeof d.name === 'string') out.name = d.name.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+  if (typeof d.face === 'string') out.face = FACE.test(d.face) ? d.face : '';
   if ('join' in d) out.join = !!d.join;
   if ('act' in d) out.act = action(d.act);
   if ('emo' in d) {

@@ -25,7 +25,7 @@ export function drawAll(f) {
 
 // What a bubble should leave visible, and how much it matters per pixel covered; outside the table counts 6.
 const KEEP = [
-  ['.mug', 5],
+  [':is(.seat,.me) .mug', 5],
   ['.card.face', 5],
   ['.stk', 4],
   ['.pot', 3],
@@ -39,8 +39,9 @@ const cover = (a, r) =>
   Math.max(0, Math.min(a.b, r.bottom) - Math.max(a.t, r.top));
 const TAIL = 7,
   SPOT = new Map();
-// It goes above the speaker, over their own face-down cards, below or beside them (your own: beside or above your
-// cards), whichever covers least, and keeps its place while that is no worse, so it doesn't hop about.
+// It goes beside the speaker, over their own face-down cards, above or below them (what you send: above your face or
+// beside it, or else above your cards), whichever covers least, and keeps its place while that is no worse, so it
+// doesn't hop about.
 // Everything is measured first and changed after: a measurement that follows a change lays the page out again.
 function placeBubbles() {
   const stage = document.getElementById('stage');
@@ -59,18 +60,24 @@ function placeBubbles() {
       seat = stage.querySelector(me ? '#meSeat .me' : `.seat[data-i="${b.dataset.seatOf}"]`);
     if (!seat) continue;
     const s = seat.getBoundingClientRect(),
-      face = seat.querySelector(me ? '.hc' : '.mug').getBoundingClientRect(),
+      face = seat.querySelector('.mug').getBoundingClientRect(),
+      hand = me && seat.querySelector('.hc').getBoundingClientRect(),
       w = b.offsetWidth,
       h = b.offsetHeight,
       cx = (face.left + face.right) / 2,
       cy = (face.top + face.bottom) / 2,
       at = b.parentElement.getBoundingClientRect();
     // above or below: centred on the speaker, or reaching out to one side with the tail still on them
-    const across = (y, t) => [cx - w / 2, cx - 20, cx + 20 - w].map(x => ({ x, y, t, ax: cx }));
+    const across = (y, t, ax = cx) => [ax - w / 2, ax - 20, ax + 20 - w].map(x => ({ x, y, t, ax }));
     const spots = me
       ? [
           ...across(face.top - TAIL - h, 'down'),
-          { x: face.right + TAIL, y: face.top, t: 'left', ay: face.top + 14 },
+          { x: face.left - TAIL - w, y: cy - h / 2, t: 'right', ay: cy },
+          // away from the face: only when there is much in the way there
+          ...across(hand.top - TAIL - h, 'down', (hand.left + hand.right) / 2).map(o => ({
+            ...o,
+            far: w * h,
+          })),
         ]
       : [
           { x: face.right + TAIL, y: cy - h / 2, t: 'left', ay: cy },
@@ -85,7 +92,7 @@ function placeBubbles() {
       if (o.ax != null) o.x = Math.max(box.left + 6, Math.min(box.right - 6 - w, o.x));
       else o.y = Math.max(box.top + 2, Math.min(box.bottom - 2 - h, o.y));
       const R = { l: o.x, t: o.y, r: o.x + w, b: o.y + h };
-      o.cost = 6 * (w * h - cover(R, box));
+      o.cost = 6 * (w * h - cover(R, box)) + (o.far || 0);
       for (const g of keep) if (!own(g)) o.cost += g.w * cover(R, g.r);
       for (const q of placed) o.cost += 5 * cover(R, q);
     }

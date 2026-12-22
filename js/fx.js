@@ -1,25 +1,14 @@
 // The table's sounds, your-turn prompts and keeping the screen awake.
 import { M, S, SESSION } from './state.js';
 import { mySeat, myTurn } from './table.js';
+import { NAMES, TUNED, makeSound } from './sounds.js';
 import { store } from './util.js';
 
 // ---- sounds ----
-// sounds/*.mp3, all levelled to the same loudness. They are decoded once into memory, so a sound starts the moment it is
-// asked for and can be scheduled ahead to land with an animation.
-// SOUND (设置 → 声音) turns every one of them on or off, the prompts included.
-const SFX = [
-  'notify',
-  'notify-allin',
-  'notify-bank-complete',
-  'check',
-  'place-bet',
-  'allin',
-  'fold-card',
-  'card-drop',
-  'collect-chips',
-];
-const BUF = {}; // decoded sounds play on any context, also one made later
-let LOADING = false;
+// Made once (sounds.js) and kept, so a sound starts the moment it is asked for and can be scheduled ahead to land with
+// an animation. SOUND (设置 → 声音) turns every one of them on or off, the prompts included.
+const BUF = {}; // they play on any audio context, also one made later
+let MAKING = false;
 export let SOUND = store.get('poker.sfx') !== 'off',
   AC = null;
 export function setSOUND(v) {
@@ -33,17 +22,22 @@ function newContext() {
   }
 }
 const resume = () => (AC ? Promise.resolve(AC.resume()).catch(() => {}) : Promise.resolve());
-function load() {
-  if (LOADING || !AC) return;
-  LOADING = true;
-  for (const n of SFX)
-    fetch(`sounds/${n}.mp3`)
-      .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
-      .then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no)))
-      .then(buf => {
-        BUF[n] = buf;
-      })
-      .catch(() => {});
+// one at a time, so that the tap that starts it is answered at once
+function makeAll() {
+  if (MAKING || !AC) return;
+  MAKING = true;
+  const ac = AC,
+    rate = ac.sampleRate,
+    todo = NAMES.slice();
+  const next = () => {
+    const name = todo.shift(),
+      ears = makeSound(name, rate),
+      buf = ac.createBuffer(2, ears[0].length, rate);
+    ears.forEach((ear, i) => buf.getChannelData(i).set(ear));
+    BUF[name] = buf;
+    if (todo.length) setTimeout(next, 0);
+  };
+  setTimeout(next, 0);
 }
 // Browsers allow audio only once the page has been touched, and phones stop it whenever another app, a call or the lock
 // screen takes over: iOS then calls it 'interrupted' (not 'suspended') and leaves it so. Every tap therefore makes sure
@@ -58,7 +52,7 @@ function touch() {
     if (!AC) return;
   }
   if (AC.state !== 'running') resume();
-  load();
+  makeAll();
   const ac = AC,
     at = ac.currentTime;
   setTimeout(() => {
@@ -82,7 +76,11 @@ function play(name, delay) {
     const src = AC.createBufferSource(),
       g = AC.createGain();
     src.buffer = BUF[name];
-    g.gain.value = 0.8;
+    // chips and cards never fall twice in quite the same way
+    if (!TUNED.has(name)) {
+      src.playbackRate.value = 0.94 + 0.12 * Math.random();
+      g.gain.value = 0.75 + 0.25 * Math.random();
+    }
     src.connect(g).connect(AC.destination);
     src.start(AC.currentTime + Math.max(0, delay) / 1000);
   } catch (e) {}
@@ -105,10 +103,10 @@ export function sfx(name, delay = 0) {
     if (ac === AC && ac.state === 'running' && late < 300) play(name, delay - late);
   });
 }
-// your turn: notify.mp3 + vibration (Android)
+// your turn: two notes, and a shake (Android)
 export function beep() {
   if (!SOUND) return;
-  sfx('notify');
+  sfx('turn');
   try {
     if (navigator.vibrate) navigator.vibrate(70);
   } catch (e) {}
@@ -123,7 +121,7 @@ export function turnAlert() {
   ALERTED = k;
   if (document.visibilityState === 'visible') beep();
 }
-// all-in: asked to run it once or twice (notify-allin.mp3, instead of notify), once per vote
+// all-in: asked to run it once or twice, once per vote
 function voteAlert() {
   const R = S && S.runout,
     m = mySeat();
@@ -131,7 +129,7 @@ function voteAlert() {
   const k = SESSION + '/' + S.hand + '/' + R.turn;
   if (VOTED_ALERT === k) return;
   VOTED_ALERT = k;
-  sfx('notify-allin');
+  sfx('twice');
 }
 
 // The screen stays on while you are at a table: a phone that dims mid-hand drops its connection.

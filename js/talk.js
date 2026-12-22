@@ -1,4 +1,4 @@
-// Table talk: the bots' banter and emoji reactions.
+// Table talk: the bots' banter and the players' reactions.
 import { commit } from './online.js';
 import { M, MYDOC, S, myRef, setFLASH, view } from './state.js';
 import { later, mySeat } from './table.js';
@@ -69,7 +69,8 @@ export const PERSONA_LINES = {
 };
 // a bot that always says its line for a given action
 export const PERSONA_ALWAYS = { [BOT.SC]: { fold: 1 } };
-export const EMOJIS = ['😂', '👍', '😭', '😡', '🤔', '🔥', '🙏', '🤡', '💸', '🐟'];
+// What a player can send. These characters are what goes over the wire; js/ui/faces.js draws them.
+export const EMOJIS = ['😂', '😏', '🤔', '🙄', '😡', '😭', '🤡', '👍', '🙏', '🔥', '💸', '🐟'];
 export function say(p, t, ms = 3600) {
   p.say = { t: String(t).slice(0, 24), until: Date.now() + ms };
 }

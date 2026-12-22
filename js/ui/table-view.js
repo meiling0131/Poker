@@ -1,5 +1,6 @@
 // The felt: the board and the pot in the middle, the other players round it, and the bets in front of them.
 import { best5 } from '../cards.js';
+import { BOT } from '../config.js';
 import { MYHOLE, H, M, S, SUBMITTED } from '../state.js';
 import { N, bookKey, isAway, mySeat, nameOfUid, names, potTotal } from '../table.js';
 import { $, cdSpan, esc, fmt } from '../util.js';
@@ -9,7 +10,7 @@ import { chipsHTML } from './chips-view.js';
 import { handText } from './hand-text.js';
 import { draw } from './morph.js';
 import { settle } from './notes.js';
-import { mugHTML } from './faces.js';
+import { REACTS, handsHTML, mugHTML } from './faces.js';
 import { cardHTML, plain } from './parts.js';
 
 export const seatName = p => plain(p.kind === 'bot' ? p.name : nameOfUid(p.uid));
@@ -235,12 +236,28 @@ export const dealerHTML = i =>
   i === S.dealer && S.street !== 'idle' ? `<i class="dealer" title="${tr('庄位')}">D</i>` : '';
 
 // ---- a player ----
+const saying = p => (p.say && p.say.until > Date.now() ? p.say.t : '');
+// Their face, and on it the mood they are showing, for as long as a bubble would stand (render.js: tick).
+export function faceHTML(p, key, attrs, body) {
+  const says = saying(p),
+    mood = REACTS[says]?.mood;
+  if (!mood) return mugHTML(key, { attrs, body });
+  return mugHTML(key, {
+    attrs: `${attrs} data-bubble-until="${p.say.until}"`,
+    cls: `shows ${mood}`,
+    sends: says,
+    body,
+  });
+}
 function seatHTML(i, at) {
   const p = S.seats[i],
     live = p.inHand && S.street !== 'idle',
     open = live && !!p.shown && !p.folded,
+    // at a table of two Turing sits there from the chest up, and holds his cards until he shows them
+    whole = S.hu && p.id === BOT.TURING,
     name = seatName(p);
   const cls = ['seat', at.side];
+  if (whole) cls.push('whole');
   if (p.folded || p.leaving || isAway(p) || (!p.inHand && S.street !== 'idle')) cls.push('out');
   if (open) cls.push('open');
   if (S.actor === i) cls.push('turn');
@@ -254,9 +271,7 @@ function seatHTML(i, at) {
   return `<div class="${cls.join(' ')}" data-i="${i}" style="${at.seat}">
     <div class="sits" aria-hidden="true">${S.actor === i ? pieHTML() : ''}</div>
     <div class="mc">${cards}</div>
-    ${mugHTML(bookKey(p), {
-      attrs: ` data-seat="${i}" data-home="${i}" aria-label="${tr('{name} 的数据', { name: esc(name) })}"`,
-    })}${live ? dealerHTML(i) : ''}
+    ${faceHTML(p, bookKey(p), ` data-seat="${i}" data-home="${i}" aria-label="${tr('{name} 的数据', { name: esc(name) })}"`, whole ? 'turing-body' : '')}${whole ? handsHTML(cards && !open) : ''}${live ? dealerHTML(i) : ''}
     <div class="nm">${esc(name)}</div>
     <div class="stk"><span class="num" data-n="${p.stack}">${fmt(p.stack)}</span></div>
   </div>`;
@@ -291,6 +306,7 @@ export function renderTable() {
     tb = $('table');
   HOT = winningCards();
   tb.classList.toggle('many', n > 7);
+  tb.classList.toggle('duel', !!S.hu);
   // each seat keeps its place in the page whether it has something in front of it or not, so nothing moves up
   let seats = '';
   places.forEach((at, k) => {
@@ -366,8 +382,13 @@ function resultHTML() {
     .join('')}</div>`;
 }
 
-// What a player says, by their seat. It pops in when first drawn and stays until it runs out (notes.js places it).
+// What a player says, or a thing they send, by their seat. It pops in when first drawn and stays until it runs out
+// (notes.js places it).
 function bubbleHTML(p, i, me) {
-  if (!p.say || p.say.until <= Date.now()) return '';
-  return `<div class="bubble${me ? ' mine' : ''}" data-seat-of="${i}" data-bubble-until="${p.say.until}">${esc(tx(p.say.t))}</div>`;
+  const says = saying(p),
+    { mood, thing, name } = REACTS[says] || {};
+  if (!says || mood) return '';
+  const cls = `bubble${thing ? ` thing ${thing}` : ''}${me ? ' mine' : ''}`,
+    label = thing ? ` role="img" aria-label="${tr(name)}"` : '';
+  return `<div class="${cls}"${label} data-seat-of="${i}" data-bubble-until="${p.say.until}">${thing ? mugHTML(bookKey(p), { sends: says }) : esc(tx(says))}</div>`;
 }

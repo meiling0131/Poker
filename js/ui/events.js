@@ -27,6 +27,7 @@ import { lockedIn, mySeat } from '../table.js';
 import { EMO_OPEN, sendEmoji, setEMO_OPEN } from '../talk.js';
 import { store } from '../util.js';
 import { confirmBank, openBank } from './bank-view.js';
+import { setFace } from './face-view.js';
 import { createRoom, joinByCode, joinWithPassword, newRoom, openFriends, tapRoom } from './friends-view.js';
 import { justChanged, renderHero } from './hero-view.js';
 import { invite, openRecords, turnTo } from './records-view.js';
@@ -102,6 +103,8 @@ const CLICK = {
     view.render();
   },
   name: () => askName(),
+  faces: () => openSheet('face'),
+  face: setFace,
   nameSave: submitName,
   rename: confirmRename,
   clear: openClear,

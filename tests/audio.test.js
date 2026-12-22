@@ -35,17 +35,21 @@ globalThis.AudioContext = class {
   async close() {
     this.state = 'closed';
   }
-  decodeAudioData(b, ok) {
-    ok({ of: b });
+  get sampleRate() {
+    return 8000;
+  }
+  createBuffer(ears, length) {
+    const made = Array.from({ length: ears }, () => new Float32Array(length));
+    return { getChannelData: i => made[i] };
   }
   createGain() {
     return { gain: { value: 1 }, connect: x => x };
   }
   createBufferSource() {
-    return { connect: x => x, start: () => played.push(this) };
+    return { connect: x => x, playbackRate: { value: 1 }, start: () => played.push(this) };
   }
 };
-globalThis.fetch = async url => ({ ok: true, arrayBuffer: async () => url });
+globalThis.fetch = () => assert.fail('a sound is not fetched');
 const { sfx, AC, setSOUND } = await import('../js/fx.js');
 const fx = await import('../js/fx.js');
 setSOUND(true);
@@ -61,7 +65,7 @@ test('nothing sounds before the page is touched; the first tap starts it', async
   await tap();
   assert.equal(made.length, 1);
   assert.equal(fx.AC.state, 'running');
-  await turn();
+  advance(100); // they are made one after another
   sfx('check');
   assert.equal(played.length, 1);
 });
@@ -100,7 +104,7 @@ test('an audio context that never starts again, or says it runs while its clock 
     assert.notEqual(fx.AC, ac, `${broken}: a new one`);
     assert.equal(ac.state, 'closed');
     played = [];
-    sfx('check'); // the sounds already loaded still play
+    sfx('check'); // the sounds already made still play
     assert.deepEqual(played, [fx.AC]);
     advance(1000);
     await tap();
@@ -112,7 +116,7 @@ test('sounds asked for while the audio is stopped do not all play when it starts
   const ac = fx.AC;
   ac.state = 'interrupted';
   ac.wakes = false;
-  for (let i = 0; i < 20; i++) sfx('place-bet');
+  for (let i = 0; i < 20; i++) sfx('bet');
   await turn();
   ac.wakes = true;
   ac.state = 'running';

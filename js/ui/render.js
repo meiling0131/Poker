@@ -67,8 +67,13 @@ let DAY = easternDay(),
   BOARD_AT = 0;
 export function tick() {
   const now = Date.now();
-  for (const el of document.querySelectorAll('[data-bubble-until]'))
-    if (+el.dataset.bubbleUntil < now) el.remove();
+  // what someone said or showed is over
+  if (
+    S &&
+    M.mode &&
+    [...document.querySelectorAll('[data-bubble-until]')].some(el => +el.dataset.bubbleUntil < now)
+  )
+    render();
   for (const el of document.querySelectorAll('[data-until]')) el.textContent = secsLeft(el.dataset.until);
   if ($('dayCountdown')) $('dayCountdown').textContent = closingLabel();
   if ($('balReset')) $('balReset').textContent = resetInLabel();

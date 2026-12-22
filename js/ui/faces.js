@@ -1,6 +1,8 @@
 // The players' pictures: poker faces. One cut shape for the head, another for what is on it, a few strokes of ink, flat
 // colour and nothing else. During a hand nobody shows a thing; who has folded shuts their eyes, and only who wins smiles.
+// What a player feels like showing they send: their own face in a mood, or one of a few things.
 import { BOT } from '../config.js';
+import { N_ } from '../i18n.js';
 
 const INK = '#17201b';
 // The two colours are the player's (--c the head, --c2 what they wear), so each drawing is in the page once.
@@ -12,7 +14,9 @@ const fill = (d, c = INK) => `<path d="${d}" style="fill:${c}"/>`,
 const C = 'var(--c)',
   C2 = 'var(--c2)',
   WHITE = '#fbf5e9',
-  RED = '#c93a2b';
+  RED = '#c93a2b',
+  THROAT = '#6b1f19',
+  TEAR = '#4f94d4';
 
 // ---- the pieces, in a box of 100 × 100 ----
 const HEAD = {
@@ -24,6 +28,7 @@ const HEAD = {
   heart:
     'M45 13 56 13C75 14 88 27 87 45L84 58C78 73 66 85 52 93L47 92C33 84 21 71 16 58L13 45C13 27 26 14 45 13Z',
   pear: 'M44 12 58 13C69 17 74 27 77 40L87 61C89 78 74 91 52 91L36 90C20 86 11 75 14 60L24 39C27 24 33 15 44 12Z',
+  long: 'M30 13 70 12C79 14 84 23 84 35L82 62C79 79 68 92 51 93C34 92 22 79 19 62L16 35C16 23 21 14 30 13Z',
 };
 const both = f => f(36) + f(64);
 const EYES = {
@@ -32,8 +37,6 @@ const EYES = {
   lids: y => both(x => line(`M${x - 8} ${y}h16`, 4.4) + fill(`M${x - 4.5} ${y}a4.6 6 0 0 0 9.2 0z`)),
   wide: y => both(x => dot(x, y, 8.4, 8.4, WHITE) + dot(x + 1.5, y, 4.1)),
 };
-const SHUT = y => both(x => line(`M${x - 6.5} ${y - 1}q6.5 5.5 13 0`, 4.4)),
-  GLAD = y => both(x => line(`M${x - 6.5} ${y + 2}q6.5 -8 13 0`, 4.4));
 const NOSE = {
   long: line('M52 47C48 54 46 60 45 66L54 67'),
   hook: line('M49 48C54 55 57 61 55 65C53 68 49 68 47 66'),
@@ -50,9 +53,90 @@ const MOUTH = {
       RED,
     ) + line(`M39 ${y - 1}C45 ${y} 55 ${y} 61 ${y - 1}`, 3),
 };
-const SMILE = (y, c) => line(`M37 ${y - 4}q13 13 26 0`, 4.6, c);
+// What a face can do. eyes: at what height; brows: it has some, so the face's own stay away; mouth: at what height and
+// in which ink; tears: from the eyes down, under anything worn; over: on top of everything. What is left out stays as it
+// is when the face shows nothing.
+const drop = (x, y) =>
+    fill(
+      `M${x} ${y}C${x - 3} ${y + 6} ${x - 6} ${y + 9} ${x - 6} ${y + 13}a6 6 0 0 0 12 0C${x + 6} ${y + 9} ${x + 3} ${y + 6} ${x} ${y}Z`,
+      TEAR,
+    ),
+  shape = (d, c, w = 4) =>
+    `<path d="${d}" style="fill:${c};stroke:${INK};stroke-width:${w};stroke-linecap:round;stroke-linejoin:round"/>`;
+const MOODS = {
+  awake: {},
+  shut: { eyes: y => both(x => line(`M${x - 6.5} ${y - 1}q6.5 5.5 13 0`, 4.4)) },
+  glad: {
+    eyes: y => both(x => line(`M${x - 6.5} ${y + 2}q6.5 -8 13 0`, 4.4)),
+    mouth: (y, ink) => line(`M37 ${y - 4}q13 13 26 0`, 4.6, ink),
+  },
+  laugh: {
+    eyes: y => line(`M28 ${y - 6} 42 ${y} 28 ${y + 6}M72 ${y - 6} 58 ${y} 72 ${y + 6}`),
+    mouth: y =>
+      fill(`M32 ${y - 11}H68C69 ${y + 3} 61 ${y + 11} 50 ${y + 11}S31 ${y + 3} 32 ${y - 11}Z`, THROAT) +
+      fill(`M34 ${y - 11}H66L64.6 ${y - 5.5}H35.4Z`, WHITE) +
+      fill(`M39 ${y + 6}C42 ${y - 1} 58 ${y - 1} 61 ${y + 6}C56 ${y + 12} 44 ${y + 12} 39 ${y + 6}Z`, RED),
+    over: y => drop(17, y + 1) + drop(83, y + 1),
+  },
+  cry: {
+    eyes: y => both(x => line(`M${x - 8} ${y - 1}h16`)),
+    tears: y => both(x => line(`M${x} ${y + 4}V${y + 34}`, 8.6, TEAR)),
+    mouth: y =>
+      fill(
+        `M39 ${y + 8}C38 ${y - 4} 42 ${y - 9} 50 ${y - 9}S62 ${y - 4} 61 ${y + 8}C56 ${y + 5} 44 ${y + 5} 39 ${y + 8}Z`,
+        THROAT,
+      ),
+  },
+  angry: {
+    brows: true,
+    eyes: y =>
+      line(`M27 ${y - 14} 44 ${y - 7}M73 ${y - 14} 56 ${y - 7}`, 5.4) + both(x => dot(x, y + 1.5, 4.2)),
+    mouth: y =>
+      shape(
+        `M36 ${y - 7}H64C68 ${y - 7} 68 ${y + 7} 64 ${y + 7}H36C32 ${y + 7} 32 ${y - 7} 36 ${y - 7}ZM42 ${y - 6}V${y + 6}M50 ${y - 6}V${y + 6}M58 ${y - 6}V${y + 6}`,
+        WHITE,
+        3.2,
+      ),
+  },
+  think: {
+    brows: true,
+    eyes: y => both(x => dot(x + 3, y - 3, 4.2, 5)) + line(`M26 ${y - 13}q8 -5 17 -1M58 ${y - 10}h15`, 4.8),
+    mouth: (y, ink) => line(`M47 ${y - 2}q8 -4 14 1`, 4.6, ink),
+    // a hand at the chin
+    over: () =>
+      shape(
+        'M22 103C15 92 17 80 27 78C31 77 33 80 32 85L31 88 52 81C58 79 61 87 55 90L45 94C52 95 52 103 45 105Z',
+        C,
+      ),
+  },
+  smirk: {
+    brows: true,
+    eyes: y =>
+      both(x => line(`M${x - 8} ${y - 1}h16`, 4.4) + fill(`M${x - 1} ${y - 1}a4.6 6 0 0 0 9.2 0z`)) +
+      line(`M56 ${y - 12}q9 -6 18 0`, 5),
+    mouth: (y, ink) => line(`M38 ${y + 1}q15 5 25 -8`, 4.6, ink),
+  },
+  roll: {
+    eyes: y =>
+      both(
+        x =>
+          shape(`M${x - 8.5} ${y}a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0Z`, WHITE, 3) +
+          dot(x + 1, y - 4, 3.8),
+      ),
+    mouth: (y, ink) => line(`M41 ${y + 2}q9 -5 18 0`, 4.6, ink),
+  },
+  clown: {
+    eyes: y => both(x => line(`M${x} ${y - 12}v24`, 4, TEAR) + dot(x, y, 4.4, 5.4)),
+    mouth: y =>
+      fill(
+        `M27 ${y - 10}C34 ${y - 5} 66 ${y - 5} 73 ${y - 10}C73 ${y + 4} 63 ${y + 12} 50 ${y + 12}S27 ${y + 4} 27 ${y - 10}Z`,
+        WHITE,
+      ) + line(`M34 ${y - 2}C40 ${y + 7} 60 ${y + 7} 66 ${y - 2}`, 4.6, RED),
+    over: y => dot(50, y + 11, 9.5, 9, '#b4281b'),
+  },
+};
 
-// Who there is. eyes and mouth: which, and how high; on: over the head; behind: under it; face: drawn on it.
+// Who there is. eyes and mouth: which, and how high; brows; on: over the head; behind: under it; face: drawn on it.
 const PEOPLE = {
   hat: {
     head: 'egg',
@@ -79,7 +163,7 @@ const PEOPLE = {
     eyes: ['dots', 51],
     nose: 'small',
     mouth: ['tiny', 78],
-    face: line('M28 40C32 37 37 37 41 39M59 39C63 37 68 37 72 40', 4),
+    brows: line('M28 40C32 37 37 37 41 39M59 39C63 37 68 37 72 40', 4),
     behind: line('M12 54C8 22 28 4 50 4S92 22 88 54', 6.5),
     on: fill(
       'M4 48C4 42 8 40 13 41L16 68C11 70 5 68 4 62ZM96 48C96 42 92 40 87 41L84 68C89 70 95 68 96 62Z',
@@ -166,7 +250,7 @@ const PEOPLE = {
     eyes: ['dots', 47],
     nose: 'long',
     mouth: ['', 78, C],
-    face: line('M27 36 43 37M57 37 73 36', 5),
+    brows: line('M27 36 43 37M57 37 73 36', 5),
     on: fill(
       'M14 52C20 60 28 62 35 66C44 62 56 62 65 66C72 62 80 60 86 52L86 72C82 90 68 99 50 99S18 90 14 72Z',
     ),
@@ -199,60 +283,242 @@ const PEOPLE = {
       ),
   },
 };
-const WHO = Object.keys(PEOPLE);
+// what a player can choose from
+export const WHO = Object.keys(PEOPLE);
 
-// Awake, with shut eyes, and glad. Which one shows is set round it by css (--awake, --shut, --glad): what is drawn by
+// ---- Turing ----
+// Half a man and half a machine, and nobody else looks like that. Where the halves meet is a face seen from the side.
+// The machine's eye is a cog. Its teeth are drawn with the page and not from its <defs>, because they turn while he is
+// thinking (css/pieces.css); its middle goes dark when he has folded.
+const EYE = [66.5, 53],
+  tooth = a =>
+    [-2.6, -11, -1.7, -16.2, 1.7, -16.2, 2.6, -11]
+      .map((v, k, at) => {
+        const [x, y] = k % 2 ? [at[k - 1], v] : [v, at[k + 1]];
+        return k % 2
+          ? EYE[1] + x * Math.sin(a) + y * Math.cos(a)
+          : EYE[0] + x * Math.cos(a) - y * Math.sin(a);
+      })
+      .map(v => v.toFixed(1))
+      .join(' '),
+  TEETH = `<g class="cog">${shape(
+    Array.from({ length: 8 }, (_, i) => `M${tooth((i * Math.PI) / 4)}Z`).join(''),
+    INK,
+    1.6,
+  )}</g>`;
+PEOPLE.turing = {
+  head: 'long',
+  under: fill(
+    'M55 11.4 70 11.4C79.5 13.4 84.6 22.8 84.6 35L82.6 62.1C79.5 79.5 68.3 92.6 51 93.6C49 91 48 88 49 85C47 84 45 82 47 79C45 78 44 75 46 72.5C47 71 47 70 46 68.5L39.5 67C38 66 38.5 64.5 39.5 63C44 56 49 50 50.5 43C52 33 52 22 55 11.4Z',
+    C2,
+  ),
+  eyes: ['dots', 54],
+  brows: line('M25 43.5C30 38.5 38 38.5 44 42.5', 6),
+  mouth: ['flat', 80],
+  face: `${dot(...EYE, 12)}${dot(...EYE, 7.8, 7.8, WHITE)}${dot(...EYE, 3.9)}<g style="display:var(--shut,none)">${dot(...EYE, 7.8)}</g>`,
+  // hair with a parting in it
+  on:
+    fill(
+      'M13.5 48C5 27 12 8 31 5.5C45 -3 65 -3.5 78 5C91 13 93 30 87 48C85 39 81 32 75 27.5C60 30 46 28 35 21.5C25 25 17.5 34 13.5 48Z',
+    ) + fill('M39 1.5 43.5 -.5 36.5 22.4 33.5 20.8Z', C),
+};
+// Where there are only the two of you he sits across the table from the chest up: a jacket, a tie of punched tape, and
+// both hands on his cards. Drawn round the same box as his head, which goes on top.
+const COAT = 'var(--coat)',
+  mirror = d => `<g transform="translate(100 0) scale(-1 1)">${d}</g>`,
+  HAND = c =>
+    fill('M-24 172C-23 163 -20 156 -14 152L1 164 -3 172Z', COAT) +
+    fill('M-13 151 -5 145 6 163 -1 169Z', WHITE) +
+    fill(
+      'M-1 158C0 147 8 141 17 141C22 141 23 146 19 148L14 149.5 22 149C27 149 27 155 23 156L22 156C27 157 26 163 22 163L20 163.5C23 165 21 170 17 170L9 171C2 169 -2 165 -1 158Z',
+      c,
+    ) +
+    line('M14 149.5 9 151M22 156H12M20 163.5H12', 2.4),
+  BODY =
+    fill('M-24 172C-25 141 -16 123 5 115L37 104H63L95 115C116 123 125 141 124 172Z', COAT) +
+    fill('M33 105H67L71 118 61 172H39L29 118Z', '#e9dfc9') +
+    fill('M37 76H63L66 106 50 121 34 106Z', C) +
+    fill('M50 76H63L66 106 50 121Z', C2) +
+    fill('M45 119H55L58.5 129 57.5 172H42.5L41.5 129Z') +
+    line(
+      'M46.4 134v.01M53.6 134v.01M53.6 142v.01M46.4 150v.01M46.4 158v.01M53.6 158v.01M53.6 166v.01',
+      4,
+      WHITE,
+    ) +
+    fill('M34 98 50 120 40 132 24 108ZM66 98 50 120 60 132 76 108Z', WHITE) +
+    line('M26 110 20 130 30 135 40 171M74 110 80 130 70 135 60 171', 2.8, 'var(--lapel)');
+export const turingDefs = () =>
+  `<g id="turing-body">${BODY}</g><g id="turing-hands">${HAND(C)}${mirror(HAND(C2))}</g>`;
+
+// All of its moods in one drawing. Which one shows is set round it by css (--awake, --shut, --glad …): what is drawn by
 // <use> can't be reached from outside in any other way.
 function drawing(p) {
-  const [mouth, my, mc] = p.mouth || [],
-    [eyes, ey] = p.eyes || [],
-    when = (k, d) =>
-      d ? `<g style="display:var(--${k},${k === 'awake' ? 'inline' : 'none'})">${d}</g>` : '',
-    flat = mc ? line(`M42 ${my}h16`, 4.6, mc) : mouth ? MOUTH[mouth](my) : '',
-    face =
-      (p.under || '') +
-      when('awake', (eyes ? EYES[eyes](ey) : '') + (mc ? '' : flat)) +
-      when('shut', (eyes ? SHUT(ey) : '') + (mc ? '' : flat)) +
-      when('glad', (eyes ? GLAD(ey) : '') + (mouth ? SMILE(my) : '')) +
-      (p.nose ? NOSE[p.nose] : '') +
-      (p.face || '');
-  // a mouth in a beard is drawn over it
-  const inBeard = mc ? when('awake', flat) + when('shut', flat) + when('glad', SMILE(my, mc)) : '';
-  const head = fill(HEAD[p.head], C) + face;
-  return `${p.behind || ''}${p.small ? `<g transform="translate(50 54) scale(.8) translate(-50 -52)">${head}</g>` : head}${p.on || ''}${inBeard}`;
+  const [eyes, e = 53] = p.eyes || [],
+    [mouth, m = 85, ink] = p.mouth || [],
+    each = f =>
+      Object.entries(MOODS)
+        .map(([k, mood]) => [k, f(mood)])
+        .map(([k, d]) =>
+          d ? `<g style="display:var(--${k},${k === 'awake' ? 'inline' : 'none'})">${d}</g>` : '',
+        )
+        .join(''),
+    // a mouth in a beard is drawn over it
+    says = mood =>
+      mood.mouth ? mood.mouth(m, ink) : ink ? line(`M42 ${m}h16`, 4.6, ink) : mouth ? MOUTH[mouth](m) : '',
+    near = d => (p.small && d ? `<g transform="translate(50 54) scale(.8) translate(-50 -52)">${d}</g>` : d);
+  const head =
+    fill(HEAD[p.head], C) +
+    (p.under || '') +
+    each(
+      mood =>
+        (mood.tears ? mood.tears(e) : '') +
+        (eyes ? (mood.eyes || EYES[eyes])(e) : '') +
+        (mood.brows ? '' : p.brows || '') +
+        (ink ? '' : says(mood)),
+    ) +
+    (p.nose ? NOSE[p.nose] : '') +
+    (p.face || '');
+  return `${p.behind || ''}${near(head)}${p.on || ''}${near(each(mood => (ink ? says(mood) : '') + (mood.over ? mood.over(e) : '')))}`;
 }
+// ---- things to send ----
+// hands in the sender's own colours
+const THINGS = {
+  thumb:
+    fill('M6 52 27 49 31 91 10 94Z', C2) +
+    fill(
+      'M31 50C42 44 47 33 48 17C49 5 66 5 67 19C68 30 66 37 64 44H83C94 44 95 57 86 58.5C95 60 94 71 85 71.5C92 73.5 90 84 82 84C86 87 83 95 75 95H49C42 95 37 93 33 89Z',
+      C,
+    ) +
+    line('M68 58.5H86M68 71.5H85M67 84H82M33 60C43 58 50 53 54 45', 4),
+  pray:
+    fill('M17 76 40 66 47 100H17Z', C2) +
+    fill('M83 76 60 66 53 100H83Z', C2) +
+    fill(
+      'M50 9C43 2 36 8 36 17L33 43C25 52 19 60 17 73L37 91C43 86 47 82 50 77C53 82 57 86 63 91L83 73C81 60 75 52 67 43L64 17C64 8 57 2 50 9Z',
+      C,
+    ) +
+    line('M50 14V72M37 50C39 58 41 62 44 65M63 50C61 58 59 62 56 65', 4),
+  fire:
+    fill(
+      'M52 3C55 20 77 31 82 55C86 80 69 96 50 96S13 81 18 56C20 45 27 40 31 30C36 36 38 41 41 45C40 30 43 15 52 3Z',
+      '#e2603f',
+    ) +
+    fill(
+      'M52 45C55 55 67 61 66 76C65 88 58 93 50 93S34 88 35 75C36 67 41 64 43 58C46 61 47 63 48 65C48 58 49 51 52 45Z',
+      '#f0bf4c',
+    ),
+  gone:
+    fill(
+      'M31 55C22 33 9 25 1 30C2 34 4 36 7 38C3 39 3 43 5 46C8 47 10 47 13 47C10 50 11 54 14 57C19 61 26 62 33 61Z',
+      WHITE,
+    ) +
+    fill(
+      'M69 55C78 33 91 25 99 30C98 34 96 36 93 38C97 39 97 43 95 46C92 47 90 47 87 47C90 50 89 54 86 57C81 61 74 62 67 61Z',
+      WHITE,
+    ) +
+    dot(50, 58, 26, 26, '#e2603f') +
+    `<circle cx="50" cy="58" r="21.5" style="fill:none;stroke:${WHITE};stroke-width:9;stroke-dasharray:9 13.5"/>` +
+    dot(50, 58, 13.5, 13.5, WHITE) +
+    line('M45 56.5v.01M55 56.5v.01', 5) +
+    line('M45 64q5 -5 10 0', 3.4),
+  fish:
+    fill('M65 52 96 28C90 42 90 62 96 76Z', '#4f7fb8') +
+    fill('M38 33C46 18 60 18 66 24L62 40Z', '#4f7fb8') +
+    fill('M4 53C16 30 48 22 74 52C48 82 16 76 4 53Z', '#8cb6e2') +
+    dot(25, 47, 8.4, 8.4, WHITE) +
+    dot(26.5, 47, 4.1) +
+    line('M10 60q7 1 11 6M45 38q9 14 0 29M57 43q6 10 0 19', 4),
+};
+// what goes over the wire → what it looks like, and what it is called (talk.js has the list)
+export const REACTS = {
+  '😂': { mood: 'laugh', name: N_('大笑') },
+  '😭': { mood: 'cry', name: N_('大哭') },
+  '😡': { mood: 'angry', name: N_('生气') },
+  '🤔': { mood: 'think', name: N_('想一想') },
+  '😏': { mood: 'smirk', name: N_('得意') },
+  '🙄': { mood: 'roll', name: N_('翻白眼') },
+  '🤡': { mood: 'clown', name: N_('小丑') },
+  '👍': { thing: 'thumb', name: N_('赞') },
+  '🙏': { thing: 'pray', name: N_('拜托') },
+  '🔥': { thing: 'fire', name: N_('火') },
+  '💸': { thing: 'gone', name: N_('筹码飞了') },
+  '🐟': { thing: 'fish', name: N_('鱼') },
+};
+
 // for the page's <defs> (parts.js)
-export const faceDefs = () => WHO.map(k => `<g id="face-${k}">${drawing(PEOPLE[k])}</g>`).join('');
+export const faceDefs = () =>
+  Object.entries(PEOPLE)
+    .map(([k, p]) => `<g id="face-${k}">${drawing(p)}</g>`)
+    .join('');
+export const thingDefs = () =>
+  Object.entries(THINGS)
+    .map(([k, d]) => `<g id="do-${k}">${d}</g>`)
+    .join('');
 
 // ---- who looks like what ----
 // head and what is worn: yellow, tomato, sky, pink, lilac, paper, orange, mint
-const COLOURS = ['#f0bf4c', '#e2603f', '#8cb6e2', '#f0b6c5', '#b6a7e2', '#f5eedf', '#eb9a48', '#a9d9c3'],
+export const COLOURS = [
+    '#f0bf4c',
+    '#e2603f',
+    '#8cb6e2',
+    '#f0b6c5',
+    '#b6a7e2',
+    '#f5eedf',
+    '#eb9a48',
+    '#a9d9c3',
+  ],
   WITH = [1, 2, 0, 2, 0, 1, 2, 1];
-// the bots, each in a colour of its own
+// the bots, each in a colour of its own (and Turing in two)
 const BOTS = {
   [BOT.JOE]: ['shades', 1],
   [BOT.SC]: ['cap', 5],
   [BOT.ST]: ['hood', 3],
-  [BOT.TURING]: ['specs', 0],
+  [BOT.TURING]: ['turing', 0, 2],
   [BOT.KMETSCH]: ['beard', 2],
   [BOT.DWAN]: ['curls', 7],
 };
-// the same player always has the same face
+// A face a player chose is written as its head and the number of its colour: hat3. Where to look it up, main.js says:
+// f(player) is what they chose, or the player themself.
+let chosen = k => k;
+export const facesFrom = f => {
+  chosen = f;
+};
+const LOOK = /^([a-z]+)([0-7])$/;
+// A face for a bot, a player, or one by its name. Who has chosen none always gets the same one.
 export function lookOf(key) {
-  const k = String(key),
-    bot = BOTS[k];
-  if (bot) return bot;
+  const k = String(chosen(String(key))),
+    [, who, i] = LOOK.exec(k) || [];
+  if (BOTS[k]) return BOTS[k];
+  if (WHO.includes(who)) return [who, Number(i)];
   let h = 2166136261;
   for (const c of k) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
   h = (h ^ (h >>> 15)) >>> 0;
   return [WHO[h % WHO.length], (h >>> 8) % COLOURS.length];
 }
-// a place nobody has taken
-export const emptyMug = () =>
-  `<span class="mug free"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${HEAD.round}"/></svg></span>`;
-// attrs: what makes it a button; extra: drawn with it
-export function mugHTML(key, { attrs = '', extra = '', cls = '' } = {}) {
-  const [who, i] = lookOf(key),
-    tag = attrs ? 'button' : 'span';
-  return `<${tag}${attrs ? ' type="button"' : ''} class="mug ${cls}" style="--c:${COLOURS[i]};--c2:${COLOURS[WITH[i]]}"${attrs}>${extra}<svg viewBox="0 0 100 100" aria-hidden="true"><use href="#face-${who}"/></svg></${tag}>`;
+const mug = (drawn, cls, attrs, style = '') => {
+  const tag = attrs ? 'button' : 'span';
+  return `<${tag}${attrs ? ' type="button"' : ''} class="mug ${cls}"${style}${attrs}><svg viewBox="0 0 100 100" aria-hidden="true">${drawn}</svg></${tag}>`;
+};
+// a place nobody has taken; as a button, one to be filled
+export const emptyMug = (attrs = '') =>
+  mug(`<path d="${HEAD.round}"/>${attrs ? '<path class="add" d="M50 39V63M38 51H62"/>' : ''}`, 'free', attrs);
+const colours = key => {
+  const [, i, j = WITH[i]] = lookOf(key);
+  return `--c:${COLOURS[i]};--c2:${COLOURS[j]}`;
+};
+// Turing's hands, for in front of his cards; without any they are out of sight.
+export const handsHTML = holds =>
+  `<svg class="hands" viewBox="0 0 100 100" style="${colours(BOT.TURING)}" aria-hidden="true">${holds ? '<use href="#turing-hands"/>' : ''}</svg>`;
+// attrs: what makes it a button; sends: what they are sending (REACTS). A mood shows on their face, a thing is drawn
+// instead of it. body: with this under the head.
+export function mugHTML(key, { attrs = '', cls = '', sends = '', body = '' } = {}) {
+  const [who] = lookOf(key),
+    { mood, thing } = REACTS[sends] || {},
+    shows = mood ? `;--awake:none;--shut:none;--glad:none;--${mood}:inline` : '';
+  return mug(
+    `${body && `<use href="#${body}"/>`}<use href="#${thing ? `do-${thing}` : `face-${who}`}"/>${who === 'turing' && !thing ? TEETH : ''}`,
+    cls,
+    attrs,
+    ` style="${colours(key)}${shows}"`,
+  );
 }

@@ -27,10 +27,15 @@ export function closingLabel() {
   return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 }
 
-// The six who are always there, over the edge of the table, and between them the place that is free.
+// The six who are always there, over the edge of the table, and between them the place that is free: yours, once you
+// have chosen a face.
 const THERE = [BOT.DWAN, BOT.KMETSCH, BOT.TURING, null, BOT.SC, BOT.ST, BOT.JOE];
+const yoursHTML = () => {
+  const attrs = ` data-faces="1" aria-label="${tr('更换头像')}"`;
+  return M.face ? mugHTML('local', { attrs }) : emptyMug(attrs);
+};
 const crowdHTML = () =>
-  `<div class="crowd" aria-hidden="true">${THERE.map((id, i) => `<div style="--k:${i - 3}">${id ? mugHTML(id) : emptyMug()}</div>`).join('')}</div>`;
+  `<div class="crowd">${THERE.map((id, i) => `<div style="--k:${i - 3}">${id ? mugHTML(id) : yoursHTML()}</div>`).join('')}</div>`;
 // In large type: the name of the game, or the one thing to know first (the name then stands small in the corner).
 const news = () =>
   isClosing() ? tr('今日已结束') : M.lost ? tr('暂时离线') : tableLeft()?.chips > 0 ? tr('座位已保留') : '';

@@ -103,6 +103,7 @@ export function baseTable(mode) {
     hostUid: M.mode === 'online' ? M.uid : null,
     room: M.room,
     names: {},
+    faces: {},
     seats: [],
   };
 }

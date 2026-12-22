@@ -40,11 +40,11 @@ import { $, cdSpan, esc, fmt } from '../util.js';
 import { dealCard } from './anim.js';
 import { pushedHTML, towerHTML } from './chips-view.js';
 import { handText, handTexts } from './hand-text.js';
-import { mugHTML } from './faces.js';
+import { REACTS, mugHTML } from './faces.js';
 import { draw } from './morph.js';
 import { settle } from './notes.js';
 import { cardHTML, icon } from './parts.js';
-import { betHTML, dealerHTML, heat, myHoleCards, seatName } from './table-view.js';
+import { betHTML, dealerHTML, faceHTML, heat, myHoleCards, seatName } from './table-view.js';
 import { onTrack, trackHTML } from './track.js';
 
 const num = n => `<span class="num">${fmt(n)}</span>`;
@@ -107,11 +107,11 @@ function handHTML(p, m) {
       <div class="purse">
         ${hasBank() ? `<button type="button" class="stk" data-bank="1" data-home="${m}" aria-label="${tr('筹码 {n}，买入或取出', { n: fmt(left) })}"><span class="num" data-n="${left}">${fmt(left)}</span>${icon('plus')}</button>` : `<span class="stk" data-home="${m}"><span class="num" data-n="${left}">${fmt(left)}</span></span>`}
         ${p.inHand ? dealerHTML(m) : ''}
-        ${mugHTML(M.uid || 'local', { cls: 'mine', attrs: ` data-emo-open="1" aria-label="${tr('表情')}" aria-expanded="${EMO_OPEN}"` })}
+        ${faceHTML(p, 'local', ` data-emo-open="1" aria-label="${tr('表情')}" aria-expanded="${EMO_OPEN}"`)}
       </div>
       <div class="what">${what}</div>
       <div class="towers">${DV.map(d => towerHTML(d, p.chips[d] - (pushed ? PUSH[d] : 0), canPlay() && !pendingIsCurrent())).join('')}</div>
-      ${EMO_OPEN ? `<div class="emopick" role="group" aria-label="${tr('表情')}">${EMOJIS.map(e => `<button type="button" data-emo="${e}">${e}</button>`).join('')}</div>` : ''}
+      ${EMO_OPEN ? `<div class="emopick" role="group" aria-label="${tr('表情')}">${EMOJIS.map(e => `<button type="button" data-emo="${e}" aria-label="${tr(REACTS[e].name)}" title="${tr(REACTS[e].name)}">${mugHTML('local', { sends: e })}</button>`).join('')}</div>` : ''}
     </div>
   </div>`;
 }

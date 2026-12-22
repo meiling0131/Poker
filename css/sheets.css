@@ -30,6 +30,7 @@
 .row>span{flex:1;min-width:0;text-align:right;font-size:max(12px,.13rem);line-height:1.4;color:var(--text-2)}
 .row>.ic{width:.17rem;height:.17rem;margin-right:-.02rem;color:var(--text-3)}
 .row>.seg{margin-left:auto}
+.row .mug{--m:.36rem;display:inline-block;vertical-align:middle;margin:-.04rem 0}
 .row.big{min-height:.6rem;font-size:max(15px,.17rem)}
 .row.big b{flex:1}
 .switch{position:relative;flex:none;width:.46rem;height:.28rem;border-radius:.14rem;background:var(--text-3);transition:background .18s}
@@ -69,10 +70,29 @@ input::placeholder{color:var(--text-3)}
 .sheet-card .track{--on:var(--green);--off:var(--paper-3);--say:var(--text-2);height:.62rem;margin:0 0 .06rem;flex:none}
 [data-kind="bank"] .hint{min-height:.22rem;margin-bottom:.04rem;text-align:center}
 
+/* your face: as it looks on the felt, the colours, the heads */
+.me-now{display:grid;justify-items:center;gap:.03rem;padding:.18rem 0 .1rem;border-radius:var(--r);background:var(--felt);color:var(--f-ink)}
+.me-now .mug{--m:1.2rem}
+.me-now b{min-height:1.4em;font-weight:600}
+.colours{display:grid;grid-template-columns:repeat(8,1fr);margin:.12rem 0 .06rem}
+.colours button{height:max(40px,.42rem);display:grid;place-items:center}
+.colours button::before{content:"";width:.27rem;height:.27rem;border-radius:50%;background:var(--c)}
+.colours [aria-checked="true"]::before{outline:2px solid var(--text);outline-offset:3px}
+.heads{display:grid;grid-template-columns:repeat(7,1fr);gap:.05rem .03rem}
+.heads .mug{width:100%;height:auto;aspect-ratio:1;padding:.03rem;border-radius:.1rem}
+.heads svg{height:auto!important;aspect-ratio:1}
+.heads [aria-checked="true"]{background:var(--felt)}
+/* at night the paper is as dark as their hair: there the faces lie on a piece of cloth */
+[data-skin="f2"] :is(.heads,.emopick){background:var(--felt)}
+[data-skin="f2"] .heads{padding:.06rem;border-radius:var(--r)}
+[data-skin="f2"] .heads [aria-checked="true"]{box-shadow:inset 0 0 0 2px var(--text)}
+[data-skin="f2"] :is(.row,.name-field,.person-head,.people,.purse) .mug{border-radius:28%;background:var(--felt)}
+
 /* a player's numbers */
 .person-head{display:flex;align-items:center;gap:.14rem;padding-bottom:.12rem}
 .person-head .mug{--m:.84rem}
 .person-head b{display:block;font-size:max(16px,.19rem);line-height:1.3}
+.person-head .link+.link{margin-left:.18rem}
 .person-head span:not(.mug){color:var(--text-2)}
 .stat{border-top:1px solid var(--paper-3)}
 .stat button{width:100%;min-height:.44rem;display:flex;align-items:center;justify-content:space-between;gap:.1rem;text-align:left}

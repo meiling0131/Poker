@@ -10,10 +10,11 @@
 if (/[?&](room|server)=/.test(location.search)) location.replace('./game' + location.search + location.hash);
 </script>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/tab.svg" type="image/svg+xml">
+<link rel="icon" href="icons/tab-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/app-180.png">
 <link rel="preload" href="fonts/figures-700.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="css/tokens.css?v=08838b10">
+<link rel="stylesheet" href="css/tokens.css?v=d8294dec">
 <style>
 /* The same table as in the lobby (css/lobby.css), seen from further back: the name, the six over its edge, one button. */
 *{box-sizing:border-box}
@@ -98,25 +99,28 @@ document.querySelector('dialog').onclick = e => e.target === e.currentTarget && 
   "imports": {
     "./js/config.js": "./js/config.js?v=ddf0e5bb",
     "./js/i18n.js": "./js/i18n.js?v=6e8cacd5",
-    "./js/lang-en.js": "./js/lang-en.js?v=874f7be1",
-    "./js/ui/faces.js": "./js/ui/faces.js?v=80aec900",
+    "./js/lang-en.js": "./js/lang-en.js?v=afc7c181",
+    "./js/ui/faces.js": "./js/ui/faces.js?v=1fb9b499",
     "./js/util.js": "./js/util.js?v=aba9dd0c"
   }
 }
 </script>
 <link rel="modulepreload" href="js/config.js?v=ddf0e5bb">
 <link rel="modulepreload" href="js/i18n.js?v=6e8cacd5">
-<link rel="modulepreload" href="js/lang-en.js?v=874f7be1">
+<link rel="modulepreload" href="js/lang-en.js?v=afc7c181">
 <link rel="modulepreload" href="js/util.js?v=aba9dd0c">
-<link rel="modulepreload" href="js/ui/faces.js?v=80aec900">
+<link rel="modulepreload" href="js/ui/faces.js?v=1fb9b499">
 <script type="module">
 import { BOT } from './js/config.js';
 import { emptyMug, faceDefs, mugHTML } from './js/ui/faces.js';
-// who sits where, how far each head stands over the edge, and the place in the middle that is free
-const SEATS = [[BOT.DWAN, 72], [BOT.KMETSCH, 78], [BOT.TURING, 70], [null, 74], [BOT.SC, 77], [BOT.ST, 71], [BOT.JOE, 74]];
+import { store } from './js/util.js';
+// who sits where, how far each head stands over the edge, and the place in the middle that is free: yours, once you have
+// chosen a face
+const SEATS = [[BOT.DWAN, 72], [BOT.KMETSCH, 78], [BOT.TURING, 70], [null, 74], [BOT.SC, 77], [BOT.ST, 71], [BOT.JOE, 74]],
+  YOU = store.get('poker.face');
 document.querySelector('.crowd').innerHTML =
   `<svg width="0" height="0"><defs>${faceDefs()}</defs></svg>` +
-  SEATS.map(([id, up], i) => `<div style="--k:${i - 3};--up:-${up}%;--i:${Math.abs(i - 3)}">${id ? mugHTML(id) : emptyMug()}</div>`).join('');
+  SEATS.map(([id, up], i) => `<div style="--k:${i - 3};--up:-${up}%;--i:${Math.abs(i - 3)}">${id || YOU ? mugHTML(id || YOU) : emptyMug()}</div>`).join('');
 // the lobby's files, fetched while this page is being looked at, so it opens at once
 addEventListener('load', async () => {
   const html = await fetch('./game').then(r => r.text(), () => '');

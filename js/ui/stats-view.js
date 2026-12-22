@@ -150,7 +150,7 @@ export function openPlayer(i) {
 defineSheets({
   stats: () => ({
     title: tr('今日数据'),
-    body: `<div class="person-head">${mugHTML(M.uid)}<div><b>${esc(myName())}</b><button type="button" class="link" data-name="1">${tr('修改昵称')}</button></div></div>${numbersHTML(true)}`,
+    body: `<div class="person-head">${mugHTML(M.uid, { attrs: ` data-faces="1" aria-label="${tr('更换头像')}"` })}<div><b>${esc(myName())}</b><button type="button" class="link" data-name="1">${tr('修改昵称')}</button><button type="button" class="link" data-faces="1">${tr('更换头像')}</button></div></div>${numbersHTML(true)}`,
   }),
   player({ key, name }) {
     if (!live()) OPEN = { data: (S && S.stats && S.stats[key]) || null };
