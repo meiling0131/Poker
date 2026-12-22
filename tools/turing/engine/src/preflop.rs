@@ -148,14 +148,17 @@ impl Pay {
 
 enum End { Fold(f32), Pay(usize) }
 enum To { None, Node(usize), End(End) }
-struct Node { player: usize, ask: Ask, raises: u32, to: [To; 4], /** a raise's chips in, by action */ size: [f32; 4] }
+struct Node { player: usize, ask: Ask, raises: u32, to: [To; 4], /** a raise's chips in, by action */ size: [f32; 4], /** the classes that may move in */ jams: [bool; NC] }
+
+impl Node { fn may(&self, c: usize, a: usize) -> bool { !matches!(self.to[a], To::None) && (a < 3 || self.jams[c]) } }
 
 /// a player's chances at every node: [node][class][action]
 pub type Plan = Vec<[[f32; 4]; NC]>;
 
 /// the hand as it is played: the stacks (the smaller one, big blinds), and the actions so far by the tree's node, the
-/// action there and the player's chips in after it
-pub struct Real<'a> { pub stack: f32, pub path: &'a [(usize, usize, f32)] }
+/// action there and the player's chips in after it. `most`: if finite, we never move in for more than this many pots, and
+/// otherwise only with hands that balanced play moves in with
+pub struct Real<'a> { pub stack: f32, pub path: &'a [(usize, usize, f32)], pub most: f32 }
 
 /// a pot that sees a flop: each player's chips in, the raises so far, and whether we act last and raised last
 pub struct Pot { pub paid: f32, pub raises: u32, pub last: bool, pub ours: bool }
@@ -166,6 +169,11 @@ pub struct Game { nodes: Vec<Node>, pays: Vec<Pay>, even: Pay, base: Plan, stack
 const ALL: f32 = 0.9;
 /// a raise of ours to this share of the stack is played as all in (`game::Spot::legal`)
 const MOVE_IN: f32 = 0.85;
+/// a hand that balanced play moves in with: this share of the time, when it gets there this often
+const OFTEN: f32 = 0.3;
+const GETS: f32 = 0.05;
+/// what balanced play does with a tree's stacks says nothing for a large all in this much larger in pots
+const DEEPER: f32 = 1.3;
 
 impl Game {
     /// the blueprint's tree with the real stacks and bets; bets yet to come keep the tree's size against the pot. `risk`
@@ -189,13 +197,23 @@ impl Game {
         let mut raiser = vec![0usize; bp.pre.len()];
         let mut nodes: Vec<Option<Node>> = bp.pre.iter().map(|_| None).collect();
         let mut todo = vec![0usize];
+        // our hands that get to each node by balanced play (with a short stack anything may move in)
+        let short = (real.stack as f64) < crate::style::SHORT;
+        let mut gets = vec![[1f32; NC]; if real.most.is_finite() && !short { bp.pre.len() } else { 0 }];
         while let Some(n) = todo.pop() {
             let nd = &bp.pre[n];
             let (p, o, now) = (nd.player, 1 - nd.player, c[n]);
             let closed = now[o] >= ALL * real.stack;
+            let ours = p == me && !gets.is_empty() && !real.path.iter().any(|x| x.0 == n && x.1 == 3);
+            let jams: [bool; NC] = std::array::from_fn(|h| !ours || gets[n][h] >= GETS && bp.pre_probs(n, h)[3] >= OFTEN);
+            let out = ours && {
+                let pots = |c: f32, stack: f32| (stack - c) / (2.0 * c);
+                let (real, tree, most) = (pots(now[o], real.stack), pots(nd.c[o], bp.stack), real.most);
+                real > most || real > 2.0 && real > DEEPER * tree || !jams.contains(&true)
+            };
             let mut size = [0f32; 4];
             let to = std::array::from_fn(|a| {
-                if a >= 2 && closed { return To::None; }
+                if a >= 2 && closed || a == 3 && out { return To::None; }
                 let (tree, k) = match nd.kids[a] { Kid::None => return To::None, Kid::Node(k) => (bp.pre[k].c, Some(k)), Kid::Leaf(l) => (bp.leaves[l].c, None) };
                 let mut after = now;
                 match a {
@@ -212,6 +230,9 @@ impl Game {
                     },
                 }
                 size[a] = after[p];
+                if let (Some(k), false) = (k, gets.is_empty()) {
+                    gets[k] = if p == me { std::array::from_fn(|h| gets[n][h] * bp.pre_probs(n, h)[a]) } else { gets[n] };
+                }
                 if let Some(k) = k { c[k] = after; raises[k] = raises[n] + (a >= 2) as u32; raiser[k] = if a >= 2 { p } else { raiser[n] }; todo.push(k); return To::Node(k); }
                 let Kid::Leaf(l) = nd.kids[a] else { unreachable!() };
                 let l = &bp.leaves[l];
@@ -231,9 +252,9 @@ impl Game {
                 To::End(End::Pay(g.pays.len() - 1))
             });
             let owed = (now[o] - now[p]).max(0.0);
-            nodes[n] = Some(Node { player: p, ask: Ask { street: 0, odds: owed / (now[0] + now[1] + owed), open: raises[n] == 0 && p == 1, last: p == 1, again: raises[n] > 1, short: (real.stack as f64) < crate::style::SHORT }, raises: raises[n], to, size });
+            nodes[n] = Some(Node { player: p, ask: Ask { street: 0, odds: owed / (now[0] + now[1] + owed), open: raises[n] == 0 && p == 1, last: p == 1, again: raises[n] > 1, short }, raises: raises[n], to, size, jams });
         }
-        g.nodes = nodes.into_iter().map(|n| n.unwrap_or(Node { player: 0, ask: Ask { street: 0, odds: 0.0, open: false, last: false, again: false, short: false }, raises: 0, to: [To::None, To::None, To::None, To::None], size: [0.0; 4] })).collect();
+        g.nodes = nodes.into_iter().map(|n| n.unwrap_or(Node { player: 0, ask: Ask { street: 0, odds: 0.0, open: false, last: false, again: false, short: false }, raises: 0, to: [To::None, To::None, To::None, To::None], size: [0.0; 4], jams: [true; NC] })).collect();
         g.base = (0..bp.pre.len()).map(|n| std::array::from_fn(|c| {
             let mut p = bp.pre_probs(n, c);
             for (a, t) in g.nodes[n].to.iter().enumerate() { if matches!(t, To::None) { if a > 0 { p[1] += p[a]; } p[a] = 0.0; } }
@@ -291,7 +312,7 @@ impl Game {
             if nd.player != p { for (x, q) in next.iter_mut().zip(&theirs[n]) { *x *= q[a]; } }
             let v = self.after(to, p, own, theirs, &next, best);
             if nd.player != p { for (o, x) in out.iter_mut().zip(&v) { *o += x; } }
-            else if best { for (o, x) in out.iter_mut().zip(&v) { *o = if first { *x } else { o.max(*x) }; } first = false; }
+            else if best { for ((o, x), &jams) in out.iter_mut().zip(&v).zip(&nd.jams) { if first { *o = *x } else if a < 3 || jams { *o = o.max(*x) } } first = false; }
             else { for ((o, x), q) in out.iter_mut().zip(&v).zip(&own[n]) { *o += x * q[a]; } }
         }
         out
@@ -324,7 +345,10 @@ impl Game {
     pub fn solve(&self, held: Option<(usize, &Plan, &[f32])>, rounds: usize) -> Plan {
         let n = self.nodes.len();
         let mut regret: Plan = vec![[[0.0; 4]; NC]; n];
-        let mut now: Plan = self.nodes.iter().map(|nd| { let k = nd.to.iter().filter(|t| !matches!(t, To::None)).count() as f32; [std::array::from_fn(|a| if matches!(nd.to[a], To::None) { 0.0 } else { 1.0 / k }); NC] }).collect();
+        let mut now: Plan = self.nodes.iter().map(|nd| std::array::from_fn(|c| {
+            let k = (0..4).filter(|&a| nd.may(c, a)).count() as f32;
+            std::array::from_fn(|a| if nd.may(c, a) { 1.0 / k } else { 0.0 })
+        })).collect();
         let mut sum: Plan = vec![[[0.0; 4]; NC]; n];
         // what a held player does in all: its own play for the free share
         let blend = |now: &Plan| -> Plan {
@@ -370,7 +394,7 @@ impl Game {
                 // regret of the free share's own choice
                 let v: f32 = (0..4).map(|a| now[n][c][a] * each[a][c]).sum();
                 for a in 0..4 {
-                    if matches!(nd.to[a], To::None) { continue; }
+                    if !nd.may(c, a) { continue; }
                     regret[n][c][a] = (regret[n][c][a] + each[a][c] - v).max(0.0);
                     sum[n][c][a] += w * mine[c] * now[n][c][a];
                 }
@@ -387,7 +411,7 @@ impl Game {
     }
 
     /// the share of each node's play that is free, by its kind of decision
-    pub fn free(&self, m: &Mix) -> Vec<f32> { self.nodes.iter().map(|n| m.free[n.ask.kind()]).collect() }
+    pub fn free(&self, m: &Mix) -> Vec<f32> { self.nodes.iter().map(|n| m.free_for(&n.ask)).collect() }
     /// the chips in (big blinds) that a node's raise is to
     pub fn raise_to(&self, n: usize, a: usize) -> Option<f32> { (a >= 2 && !matches!(self.nodes[n].to[a], To::None)).then_some(self.nodes[n].size[a]) }
     pub fn len(&self) -> usize { self.nodes.len() }
@@ -406,7 +430,7 @@ mod tests {
     /// a blueprint file and pots worth their equity: enough to check the game itself
     fn game(stack: f32, path: &[(usize, usize, f32)], risk: &Risk) -> Option<Game> {
         let (bp, v) = pots()?;
-        Some(Game::new(&bp, &v, &Real { stack, path }, risk, |_| vec![]))
+        Some(Game::new(&bp, &v, &Real { stack, path, most: f32::INFINITY }, risk, |_| vec![]))
     }
 
     fn pots() -> Option<(Blueprint, Values)> {
@@ -485,6 +509,40 @@ mod tests {
         assert!(matches + 0.03 < chips, "calls {chips} for chips, {matches} for the match");
     }
 
+    /// with a limit we move in only with hands that balanced play moves in with, and never for more pots than that; the
+    /// other player may do as it likes, and so may we once it is what we did, or with a short stack
+    #[test]
+    fn our_all_ins_are_balanced_plays() {
+        let Some((bp, v)) = pots() else { return };
+        // balanced play with 25 big blinds moves in never first in (12 pots), over a limp with 13% of hands (12 pots), and
+        // facing a raise to 2.5 (4.5 pots) with 13%
+        let has = |stack: f32, me: usize, most: f32, path: &[(usize, usize, f32)]| {
+            let g = Game::new(&bp, &v, &Real { stack, path, most }, &Risk { me, ..Default::default() }, |_| vec![]);
+            let (To::Node(limp), To::Node(open)) = (&g.nodes[0].to[1], &g.nodes[0].to[2]) else { panic!() };
+            [0, *limp, *open].map(|n| !matches!(g.nodes[n].to[3], To::None))
+        };
+        assert_eq!(has(25.0, 1, f32::INFINITY, &[]), [true, true, true]);
+        assert_eq!(has(25.0, 1, 8.0, &[]), [false, true, true], "ours is the first");
+        assert_eq!(has(25.0, 0, 8.0, &[]), [true, false, true], "ours are the others");
+        assert_eq!(has(25.0, 0, 13.0, &[]), [true, true, true]);
+        assert_eq!(has(45.0, 0, 13.0, &[]), [true, false, false], "far more pots than with 25");
+        assert_eq!(has(25.0, 1, 8.0, &[(0, 3, 25.0)]), [true, true, true], "it is what we did");
+        assert_eq!(has(9.0, 1, 8.0, &[]), [true, true, true], "a short stack");
+        // against a player who raises most hands, calls small re-raises with them and folds nearly all to an all in
+        let share = |most: f32| {
+            let g = Game::new(&bp, &v, &Real { stack: 25.0, path: &[], most }, &Risk { me: 0, ..Default::default() }, |_| vec![]);
+            let To::Node(n) = g.nodes[0].to[2] else { panic!() };
+            let m = Mix::one(Style::from(&[0.4, 0.4, 0.6, 0.9, 0.3, 1.0, 0.01, 1.0, 0.7, 0.8, 0.1, 0.9, 0.9, 0.3, 0.8]), 0.0);
+            let s = g.solve(Some((1, &g.model(&m), &g.free(&m))), 200);
+            let sum = |f: &dyn Fn(usize) -> f32| (0..NC).map(|c| weight(c) * f(c)).sum::<f32>() / 1326.0;
+            let odd = (0..NC).filter(|&c| s[n][c][3] > 0.0 && bp.pre_probs(n, c)[3] < OFTEN).count();
+            (sum(&|c| s[n][c][3]), sum(&|c| bp.pre_probs(n, c)[3]), odd)
+        };
+        let ((free, _, _), (held, balanced, odd)) = (share(f32::INFINITY), share(8.0));
+        assert!(free > 0.3, "moves in with {free}");
+        assert!(held < 1.3 * balanced && odd == 0, "moves in with {held}, balanced play with {balanced}; {odd} kinds of hands it does not");
+    }
+
     /// raises all in as often as it was seen to
     #[test]
     fn all_ins_are_counted() {
@@ -509,7 +567,7 @@ mod tests {
     #[test]
     fn squares_measure_the_scatter() {
         let Some((bp, v)) = pots() else { return };
-        let real = Real { stack: 25.0, path: &[] };
+        let real = Real { stack: 25.0, path: &[], most: f32::INFINITY };
         let (g, q) = (Game::new(&bp, &v, &real, &Risk::default(), |_| vec![]), Game::squares(&bp, &v, &real));
         let mix = Mix::one(player(0.45, 0.6), 0.0);
         let m = g.model(&mix);

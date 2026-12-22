@@ -115,10 +115,12 @@ pub(crate) fn round(nodes: &mut Vec<N>, nexts: &mut Vec<[f64; 2]>, sz: &Sizes, r
         } else {
             vec![]
         };
+        let most = tos.iter().any(|&x| x >= 0.8 * max_to);       // a size that is most of the stack: all in stands for it
         tos.retain(|&x| x >= min_raise - 1e-9 && x < 0.8 * max_to);
         if root && !sz.first.is_empty() { tos = sz.first.iter().cloned().filter(|&x| x < max_to - 0.5).collect(); }
-        // all in, unless it is a far bigger bet than the pot (then it is left out of the tree)
-        if max_to - bets[o] <= sz.cap * (pot + to_call) { tos.push(max_to); }
+        // all in, unless it is a far bigger bet than the pot (then it is left out of the tree): the other can lose no more
+        // than its own stack
+        if most || max_to.min(stack[o] - c[o] + bets[o]) - bets[o] <= sz.cap * (pot + to_call) { tos.push(max_to); }
         tos.dedup_by(|a, b| (*a - *b).abs() < 0.5);
         for to in tos {
             let (mut c2, mut b2) = (c, bets);
@@ -759,6 +761,34 @@ mod tests {
         let leaves = g.nodes.iter().filter(|x| matches!(x.kind, K::Next(_))).count();
         eprintln!("turn nodes {}, river trees {}, river nodes per card {}", g.nodes.len(), leaves,
                   g.rivers.iter().map(|r| r.len()).sum::<usize>());
+    }
+
+    #[test]
+    fn a_bet_of_most_of_the_stack_is_all_in_whatever_the_limit() {
+        let acts = |stack: f64, cap: f64| {
+            let (board, spec, bb) = spec_100bb_turn();
+            let spec = Spec { to_act: 1, opp_acted: true, stack: [stack; 2], ..spec };
+            let s = Sizes { their: Some((1, 2.0, 1.0)), cap, ..Sizes::turn() };
+            TurnGame::with_sizes(&board, &spec, bb, &s, &Sizes::river()).nodes[0].acts.clone()
+        };
+        // it bets two pots, 240, with 290 or 940 behind
+        assert_eq!(acts(350.0, 2.0), [SAct::Check, SAct::Raise(290.0)]);
+        assert_eq!(acts(1000.0, 2.0), [SAct::Check, SAct::Raise(240.0)]);
+        assert_eq!(acts(1000.0, f64::INFINITY), [SAct::Check, SAct::Raise(240.0), SAct::Raise(940.0)]);
+    }
+
+    #[test]
+    fn an_all_in_is_as_large_as_the_shorter_stack() {
+        // the pot is 120: is there an all in for player 0, who has put in 60 of its chips?
+        let all_in = |stack: [f64; 2]| {
+            let (board, spec, bb) = spec_100bb_turn();
+            let g = TurnGame::with_sizes(&board, &Spec { stack, ..spec }, bb, &Sizes { cap: 2.0, ..Sizes::turn() }, &Sizes::river());
+            g.nodes[0].acts.contains(&SAct::Raise(stack[0] - 60.0))
+        };
+        assert!(!all_in([1000.0, 1000.0]));
+        assert!(!all_in([1000.0, 400.0]));
+        assert!(all_in([1000.0, 260.0]), "the other can lose 200 more, under two pots");
+        assert!(all_in([260.0, 1000.0]));
     }
 
     #[test]

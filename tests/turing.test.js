@@ -37,12 +37,21 @@ test('单挑: you and Turing alone; Turing plays from its engine, legally, and c
   });
   S.seats[0].qBuy = 1;
   await startHand();
+  const huge = [];
   const count = () => {
+    // chips in, from the blinds on; an all in's size is counted in pots after a call
+    const bb = S.stakes.bb,
+      paid = S.seats.map((_, i) => (i === S.sbPos ? bb / 2 : bb)),
+      deep = Math.min(...S.hstart) >= 40 * bb;
     for (const a of S.acts || []) {
       if (a.k === 1) {
         its++;
         if (a.t === 'raise') raises++;
+        const pots = (Math.min(a.tot, S.hstart[0]) - paid[0]) / (2 * paid[0]);
+        if (a.t === 'raise' && a.tot >= S.hstart[1] && deep && pots > 4)
+          huge.push(`hand ${S.hand}, street ${a.s}: ${Math.round(pots)} pots`);
       } else mine++;
+      paid[a.k] = a.tot;
     }
   };
   for (let guard = 0; state.S.hand <= 120 && guard < 4e5; guard++) {
@@ -82,6 +91,8 @@ test('单挑: you and Turing alone; Turing plays from its engine, legally, and c
   assert.equal(core, 0, 'Turing never fell back to what the other bots play by');
   assert.ok(its > 100 && mine > 100, `Turing acted ${its} times, you ${mine}`);
   assert.ok(raises > 10, 'Turing raises too');
+  // you call three times in four: that says nothing of what you do facing a bet of many pots
+  assert.ok(huge.length <= 2, `Turing moves in for many pots: ${huge.join('; ')}`);
   const bought = Object.values(state.S.book).reduce((a, b) => a + b.in - b.out, 0);
   assert.equal(
     state.S.seats.reduce((a, p) => a + p.stack + p.total, 0),

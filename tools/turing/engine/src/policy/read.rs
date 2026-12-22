@@ -158,9 +158,10 @@ impl Policy {
 
     /// what a flop is worth to us beyond the preflop tables, in pots, as far as the opponent is known
     fn beyond<'a>(&'a self, m: &'a Mix, stack: f32) -> impl Fn(&Pot) -> Vec<f32> + 'a {
-        let traits = if self.edge.is_some() { crate::learner::traits(m) } else { [0.0; crate::learner::TRAITS] };
+        let edge = self.edge.as_ref().filter(|_| self.edge_share > 0.0);
+        let traits = if edge.is_some() { crate::learner::traits(m) } else { [0.0; crate::learner::TRAITS] };
         move |pot| {
-            let Some(e) = &self.edge else { return vec![self.pre_x; crate::preflop::NC] };
+            let Some(e) = edge else { return vec![self.pre_x; crate::preflop::NC] };
             // nor do solves live reach all that the fit's did, knowing them wholly
             let known = 1.0 - crate::style::LATER.iter().map(|&k| m.free[k]).sum::<f32>() / 8.0;
             e.pots(stack, pot, &traits).iter().map(|x| x * known * self.edge_share).collect()
@@ -207,14 +208,14 @@ impl Policy {
         let bb = s.bb as f64;
         let stack = s.eff_bb() as f32;
         if self.k_share > 0.0 && self.expect.contains(&None) {
-            let e = [0, 1].map(|me| self.measure(bp, v, &Real { stack, path: &[] }, me, None));
+            let e = [0, 1].map(|me| self.measure(bp, v, &Real { stack, path: &[], most: self.pre_most }, me, None));
             self.expect = e;
         }
         let bp = &self.bps[bi];
         let mut r = self.risk(s);
         r.k = r.k.max(self.shover_k());
         let m = &self.learner.as_ref()?.mix;
-        let real = Real { stack, path: &real };
+        let real = Real { stack, path: &real, most: self.pre_most };
         let g = Game::new(bp, v, &real, &Risk { s0: r.s0 / bb, total: r.total / bb, ..r }, self.beyond(m, stack));
         let plan = g.solve(Some((1 - s.me, &g.model(m), &g.free(m))), ROUNDS);
         if self.k_share > 0.0 { let e = self.measure(bp, v, &real, s.me, Some(&plan)); self.expect[s.me] = e; }

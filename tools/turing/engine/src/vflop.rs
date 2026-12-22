@@ -305,14 +305,7 @@ impl Solver {
         let ntb = o.strength * o.swing;
         let mut at = vec![0usize; g.turns.len()];
         for (i, nd) in g.nodes.iter().enumerate() { if let K::Next(j) = nd.kind { at[j] = i; } }
-        // flop leaves whose turns and rivers all fit into the largest's go side by side
-        let mut by: Vec<usize> = (0..g.turns.len()).collect();
-        by.sort_by_key(|&j| std::cmp::Reverse(g.turns[j].len() * 1000 + g.rivers[j].iter().map(|r| r.len()).sum::<usize>()));
-        let mut sets: Vec<Vec<usize>> = vec![];
-        for j in by {
-            match sets.iter_mut().find(|s| s.len() < W && behind(g, &[s[0], j]).is_some()) { Some(s) => s.push(j), None => sets.push(vec![j]) }
-        }
-        let sides = sets.into_iter().map(|s| {
+        let sides = side_by_side(g).into_iter().map(|s| {
             let turn = Group::new(&s.iter().map(|&j| Some(&g.turns[j][..])).collect::<Vec<_>>(), &g.risk, ntc, ntb);
             let rivers = behind(g, &s).unwrap().into_iter().map(|(m, trees)| (m, Group::new(&trees, &g.risk, nrc, nb))).collect();
             Side { at: s.iter().map(|&j| at[j]).collect(), tree: s, turn, rivers, reach: [vec![Z; n], vec![Z; n]], out: vec![Z; n], vary: Vary::new(n) }
@@ -604,6 +597,18 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     s.iter().sum()
 }
 
+/// flop leaves in sets of at most W whose turns and rivers all fit into the largest's, largest first
+fn side_by_side(g: &FlopGame) -> Vec<Vec<usize>> {
+    let mut by: Vec<usize> = (0..g.turns.len()).collect();
+    by.sort_by_key(|&j| std::cmp::Reverse(g.turns[j].len() * 1000 + g.rivers[j].iter().map(|r| r.len()).sum::<usize>()));
+    let mut sets: Vec<Vec<usize>> = vec![];
+    for j in by {
+        // two that both fit into a third need not fit one another where the third has no such river
+        match sets.iter_mut().find(|s| s.len() < W && behind(g, &[&s[..], &[j]].concat()).is_some()) { Some(s) => s.push(j), None => sets.push(vec![j]) }
+    }
+    sets
+}
+
 /// for flop leaves side by side: every turn leaf with chips behind in the largest turn tree, with each lane's river
 /// tree there (None: that lane has no such leaf); None if the trees do not fit into one shape
 #[allow(clippy::type_complexity)]
@@ -891,6 +896,38 @@ mod tests {
     fn corrections_only_quiet_the_noise() {
         let [a, b] = [0, 1].map(|c| gaps(&format!("s=12,w=2,t=1,b=16,r=1,e=48,l=48,k=4,c={c}")));
         assert!(b[1] < a[1] && b[2] < a[2] && b[2] < 3.0);
+    }
+
+    /// trees without huge all ins have more shapes than others: whatever the stacks and bets, those side by side all fit
+    /// into one
+    #[test]
+    fn trees_side_by_side_fit_into_one() {
+        let mut x = 7u64;
+        let mut u = || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 11) as f64 / (1u64 << 53) as f64 };
+        let mut bad = vec![];
+        for i in 0..12000 {
+            let of = |s: &str| Sizes::parse(&format!("{s}/{}", [2.0, f64::INFINITY][i % 2])).unwrap();
+            let their = Some(((u() * 2.0) as usize, 0.2 * 10f64.powf(u()), 0.2 * 10f64.powf(u())));
+            let sz = [of(["0.33,0.75,1.5/0.75/0.8/3", "0.33,0.75,1.5,3/0.75/0.8/3"][i / 2 % 2]), of("0.75/0.75/0.8/2"), of("0.75/0.75/-/2")].map(|s| Sizes { their, ..s });
+            // the pot, the stacks behind and a bet to answer (or none)
+            let (paid, bet) = (10.0 + (u() * 200.0).round(), if u() < 0.5 { 0.0 } else { 1.0 });
+            let stack = [0; 2].map(|_| paid + (2.0 * paid * 0.2 * 200f64.powf(u())).round());
+            let bet = (bet * 2.0 * paid * (0.3 + u())).round().clamp(0.0, stack[0].min(stack[1]) - paid - 1.0);
+            let spec = Spec { to_act: 1, c: [paid + bet, paid], bets: [bet, 0.0], stack, opp_acted: u() < 0.5 || bet > 0.0, min_raise: 2.0 * bet.max(10.0), last_inc: bet.max(10.0), raises: (bet > 0.0) as u32 };
+            let g = FlopGame::build(&[0, 14, 28], &spec, 10.0, &sz, &|h| h == 1000);
+            let sets = side_by_side(&g);
+            assert_eq!(sets.iter().map(|s| s.len()).sum::<usize>(), g.turns.len());
+            // the turn's solver does the same with the rivers after a turn
+            for rivers in &g.rivers {
+                let trees: Vec<&[N]> = rivers.iter().map(|r| &r[..]).collect();
+                for s in crate::vturn::side_by_side(&trees) {
+                    let large = s.iter().map(|&j| trees[j]).max_by_key(|t| t.len()).unwrap();
+                    assert!(s.iter().all(|&j| fit(trees[j], large).is_some()));
+                }
+            }
+            if !sets.iter().all(|s| behind(&g, s).is_some()) { bad.push((i % 2, stack.map(|s| s / paid / 2.0), bet / paid / 2.0)); }
+        }
+        assert!(bad.is_empty(), "{} of 12000, as in (0: with a limit on all ins; stacks and bet in pots) {:.2?}", bad.len(), &bad[..bad.len().min(5)]);
     }
 
     #[test]

@@ -21,7 +21,7 @@ pub struct Cfg {
     pub most: f32,        // at most this share of a player's play is ever taken as known
     pub crowd: f32,       // how much an unknown player is taken for one like those we know (`Prior::of`)
     pub blur: f32,
-    pub wide: f32,        // bets over this many pots are answered less and less as known (`Mix::wide`)
+    pub wide: [f32; 2],   // bets over this many pots are answered less and less as known (`Mix::wide`)
     pub sized: f32,       // how much a large bet tells of its hand (`Mix::sized`)
     pub small: f32,       // how much of the evidence on small bets counts for others, and the other way round
     pub short: f32,       // the same of first actions with a short stack and with others
@@ -31,14 +31,14 @@ pub struct Cfg {
     pub usual: f32,       // for how many bets seen the usual size counts (`Mix::typical`)
     pub top: [f32; 2],    // `Style::top` of the styles tried
 }
-impl Default for Cfg { fn default() -> Self { Cfg { keep: 24, balanced: 0.15, lapse: 0.05, kept: 0.98, most: 0.95, crowd: 0.5, blur: 0.3, wide: f32::INFINITY, sized: 0.0, small: 0.25, short: 0.15, slip: 0.15, usual: 12.0, top: crate::style::TOP } } }
+impl Default for Cfg { fn default() -> Self { Cfg { keep: 24, balanced: 0.15, lapse: 0.05, kept: 0.98, most: 0.95, crowd: 0.5, blur: 0.3, wide: [f32::INFINITY; 2], sized: 0.0, small: 0.25, short: 0.15, slip: 0.15, usual: 12.0, top: crate::style::TOP } } }
 impl Cfg {
     /// from "keep=24,balanced=0.15,lapse=0.05,kept=0.98,most=0.95,crowd=0.5,blur=0.3" (any of them; the rest as by default)
     pub fn parse(t: &str) -> Cfg {
         let mut c = Cfg::default();
         for (k, v) in t.split(',').filter_map(|kv| kv.split_once('=')) {
             let x: f32 = v.parse().unwrap();
-            match k { "keep" => c.keep = x as usize, "balanced" => c.balanced = x, "lapse" => c.lapse = x, "kept" => c.kept = x, "most" => c.most = x, "crowd" => c.crowd = x, "blur" => c.blur = x, "wide" => c.wide = x, "sized" => c.sized = x, "small" => c.small = x, "short" => c.short = x, "slip" => c.slip = x, "usual" => c.usual = x, "top_pre" => c.top[0] = x, "top" => c.top[1] = x, _ => panic!("no such option: {k}") }
+            match k { "keep" => c.keep = x as usize, "balanced" => c.balanced = x, "lapse" => c.lapse = x, "kept" => c.kept = x, "most" => c.most = x, "crowd" => c.crowd = x, "blur" => c.blur = x, "wide_pre" => c.wide[0] = x, "wide" => c.wide[1] = x, "sized" => c.sized = x, "small" => c.small = x, "short" => c.short = x, "slip" => c.slip = x, "usual" => c.usual = x, "top_pre" => c.top[0] = x, "top" => c.top[1] = x, _ => panic!("no such option: {k}") }
         }
         c
     }
@@ -276,7 +276,7 @@ impl Learner {
 pub fn made_up(u: &mut impl FnMut() -> f32, free: f32) -> Mix {
     let mut one: [usize; KINDS] = std::array::from_fn(|_| ((u() * EACH as f32) as usize).min(EACH - 1));
     for (k, like) in [(4, 3), (5, 3), (6, 3), (8, 7), (9, 2), (10, 7), (11, 8), (12, 0)] { if u() < 0.6 { one[k] = one[like]; } }
-    Mix { of: std::array::from_fn(|k| vec![(1.0, styles()[k][one[k]])]), free: [free; KINDS], jams: [[0.0; 2]; 6], wide: f32::INFINITY, big: [0.0; 3], sized: 0.0, slip: 0.0, sizes: [[0.0; 2]; 2], usual: 0.0 }
+    Mix { of: std::array::from_fn(|k| vec![(1.0, styles()[k][one[k]])]), free: [free; KINDS], jams: [[0.0; 2]; 6], wide: [f32::INFINITY; 2], big: [0.0; 3], sized: 0.0, slip: 0.0, sizes: [[0.0; 2]; 2], usual: 0.0 }
 }
 
 pub const TRAITS: usize = 16;
@@ -389,7 +389,7 @@ impl Learner {
             if let Some(p) = &mut self.past { p.fade(k, c.kept); }
             let before = self.total(k);
             let known = self.mix.of[k].clone();
-            let free = self.mix.free[k];
+            let free = self.mix.free_for(&s.ask);
             let mut foretold = [0f32; 2];
             // the range by strength now and later, so that a style costs bins, not hands; with slips, the share `slip` of it
             // is any hand it could have been dealt
@@ -432,7 +432,7 @@ impl Learner {
             }
             for to in 0..KINDS { if lent(to, k, &c) > 0.0 { self.weigh(to); } }
             if shown.is_none() {
-                let free = if s.bal.is_empty() { 0.0 } else { self.mix.free[k] };
+                let free = if s.bal.is_empty() { 0.0 } else { self.mix.free_for(&s.ask) };
                 let at: Vec<usize> = (0..NH).filter(|&h| r[h] > 0.0).collect();
                 let mut p: Vec<f32> = at.iter().map(|&h| (1.0 - free) * self.mix.act(&s.ask, s.st.now[h], s.st.later[h])[s.did] + if free > 0.0 { free * s.bal[h] } else { 0.0 }).collect();
                 crate::style::slipped(c.slip, &mut p);

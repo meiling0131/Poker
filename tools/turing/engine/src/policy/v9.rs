@@ -36,6 +36,25 @@ impl Policy {
         self.risk_k = 0.0;
         self.vs_shover = false;
         self.k_share = 0.0;
+        // the rules for matches of a few hands move in on whoever bets the pot four times in a row; here there is time to learn
+        self.opp.cfg.fast_reads = false;
+        // with a hundred big blinds or more the pot is mostly small against the stacks. How a player answers a bet of many
+        // pots nobody has seen: it does not follow from its answers to usual ones
+        self.learner = Some(crate::learner::Learner::new(crate::learner::Cfg { wide: [1.5; 2], balanced: 0.7, ..Default::default() }));
+        self.limit_all_ins(8.0, 2.0);
+        self.pre_free = 1.0;             // from the first hand: the blueprint now and then moves in for many pots
+        for s in [&mut self.flop_sizes[0], &mut self.turn_sizes.0, &mut self.river_sizes] { s.root = vec![0.33, 0.75, 1.5]; }
+        // the network that says what a flop is worth beyond the tables is fitted on players with wild habits only, and takes
+        // a sound or an unknown one for such a player too (two pots more in a limped pot): with it no hand is ever folded
+        // before the flop, and most are limped. What is learned of a player still counts, before the flop and after it
+        self.edge_share = 0.0;
+    }
+
+    /// our solves without all ins of more than so many pots, before the flop and after it; before it we then move in only
+    /// with hands that balanced play moves in with (`preflop::Real::most`)
+    pub fn limit_all_ins(&mut self, before: f32, after: f64) {
+        self.pre_most = before;
+        for s in self.flop_sizes.iter_mut().chain([&mut self.turn_sizes.0, &mut self.turn_sizes.1, &mut self.river_sizes]) { s.cap = after; }
     }
 
     /// Shared tournament preset for the arena and local benchmarks.

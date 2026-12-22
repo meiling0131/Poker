@@ -92,9 +92,9 @@ pub struct Mix {
     pub free: [f32; KINDS],
     /// its raises before the flop that were not and that were all in, by `jam_kind`
     pub jams: [[f32; 2]; 6],
-    /// the answer to a bet after the flop of more than this many pots, which few players have shown, is known the less the
-    /// larger the bet
-    pub wide: f32,
+    /// the answer to a bet of more than this many pots (before the flop, after it), which few players have shown, is known
+    /// the less the larger the bet
+    pub wide: [f32; 2],
     /// its bets and raises after the flop: all, those of 0.9 pots or more, those of 1.5 or more
     pub big: [f32; 3],
     /// how much a large bet of its tells: 0 nothing but that it bet, 1 that it holds one of the strongest hands it bets
@@ -119,7 +119,7 @@ pub fn jam_kind(raises: u32, stack: f64) -> usize { 2 * raises.min(2) as usize +
 
 impl Mix {
     /// one known style
-    pub fn one(s: Style, free: f32) -> Mix { Mix { of: std::array::from_fn(|_| vec![(1.0, s)]), free: [free; KINDS], jams: [[0.0; 2]; 6], wide: f32::INFINITY, big: [0.0; 3], sized: 0.0, slip: 0.0, sizes: [[0.0; 2]; 2], usual: 0.0 } }
+    pub fn one(s: Style, free: f32) -> Mix { Mix { of: std::array::from_fn(|_| vec![(1.0, s)]), free: [free; KINDS], jams: [[0.0; 2]; 6], wide: [f32::INFINITY; 2], big: [0.0; 3], sized: 0.0, slip: 0.0, sizes: [[0.0; 2]; 2], usual: 0.0 } }
 
     /// chances of folding, passive and aggressive play as far as it is known
     pub fn act(&self, q: &Ask, now: f32, later: f32) -> [f32; 3] {
@@ -186,9 +186,9 @@ impl Mix {
 
     /// the share of its play at a decision that is not known
     pub fn free_for(&self, q: &Ask) -> f32 {
-        let f = self.free[q.kind()];
         let pots = q.odds / (1.0 - 2.0 * q.odds).max(1e-3);              // the bet, in pots before it
-        if q.street == 0 || pots <= self.wide { f } else { 1.0 - (1.0 - f) * self.wide / pots }
+        let wide = self.wide[(q.street > 0) as usize];
+        1.0 - (1.0 - self.free[q.kind()]) * if pots <= wide { 1.0 } else { wide / pots }
     }
 }
 
@@ -306,9 +306,12 @@ mod tests {
     fn answers_to_huge_bets_are_known_less() {
         let mut m = Mix::one(Style::from(&[0.5; Style::N]), 0.2);
         let to = |pots: f32, street: usize| Ask { street, odds: pots / (1.0 + 2.0 * pots), open: false, last: true, again: false, short: false };
-        assert_eq!(m.free_for(&to(30.0, 1)), 0.2);
-        m.wide = 1.5;
+        assert!((m.free_for(&to(30.0, 1)) - 0.2).abs() < 1e-6);
+        m.wide = [f32::INFINITY, 1.5];
         for (pots, free) in [(0.0, 0.2), (0.75, 0.2), (1.5, 0.2), (3.0, 0.6), (30.0, 0.96)] { assert!((m.free_for(&to(pots, 1)) - free).abs() < 0.005, "{pots}: {}", m.free_for(&to(pots, 1))); }
-        assert_eq!(m.free_for(&to(30.0, 0)), 0.2);      // before the flop all ins are common
+        // before the flop on its own: with short stacks all ins are common there
+        assert!((m.free_for(&to(30.0, 0)) - 0.2).abs() < 1e-6);
+        m.wide = [2.0, 1.5];
+        for (pots, free) in [(1.0, 0.2), (2.0, 0.2), (4.0, 0.6), (49.5, 0.968)] { assert!((m.free_for(&to(pots, 0)) - free).abs() < 0.005, "{pots}: {}", m.free_for(&to(pots, 0))); }
     }
 }

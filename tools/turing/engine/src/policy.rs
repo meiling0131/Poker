@@ -40,6 +40,7 @@ pub struct Policy {
     pub flop_v: Option<crate::vflop::Opts>,   // flop decisions solved by `vflop` when `flop_wanted` (else the blueprint's):
     pub flop_free: f32,                       // when less than this of some kind of their play after the flop is unknown
     pub pre_free: f32,                        // the same for preflop decisions (`pre_solve`)
+    pub pre_most: f32,                        // there no all in of ours for more pots than this (`Real::most`)
     /// their bet sizes: the flop's, and the turn's and river's inside. One bet on each of these and no raise ("0.75/0.75/-/1")
     /// solves faster, yet from 0.9 s of compute on it is no nearer to a long solve's play, and against players of simple
     /// rules it won 0.7±0.7 points fewer matches
@@ -134,7 +135,7 @@ impl Policy {
         bps.sort_by(|a, b| a.stack.partial_cmp(&b.stack).unwrap());
         Policy {
             v9: 0, bps, flop: None, resolve: true, budget: std::time::Duration::from_millis(2000), opp: OppModel::default(), past: None, forget: FORGET, exploit: true,
-            flop_defense: false, turn: false, turn_budget: std::time::Duration::from_millis(2000), turn_v: None, flop_v: None, flop_free: 0.5, pre_free: 0.6,
+            flop_defense: false, turn: false, turn_budget: std::time::Duration::from_millis(2000), turn_v: None, flop_v: None, flop_free: 0.5, pre_free: 0.6, pre_most: f32::INFINITY,
             flop_sizes: ["0.33,0.75,1.25/0.75/0.8/3", "0.75/0.75/0.8/2", "0.75/0.75/-/2"].map(|x| Sizes::parse(x).unwrap()),
             river_v: false, pre_v: None, pre_x: 0.0, edge: None, edge_share: 0.7, k_share: 0.0, k_set: None, expect: [None; 2], others: vec![], learner: None, level: false, strengths: Default::default(), turn_cards: 8, turn_sizes: (Sizes::turn(), Sizes::river()), turn_sizes_open: None,
             turn_prune: 1e-3, river_fast: true, river_max_iters: 20000, river_sizes: Sizes::river_full(), shove: false, shove_turn: true, shove_runs: 400, opp_floor: 0.0, opp_wide: false,
