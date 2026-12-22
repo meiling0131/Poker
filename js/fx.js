@@ -8,7 +8,8 @@ import { store } from './util.js';
 // Made once (sounds.js) and kept, so a sound starts the moment it is asked for and can be scheduled ahead to land with
 // an animation. SOUND (设置 → 声音) turns every one of them on or off, the prompts included.
 const BUF = {}; // they play on any audio context, also one made later
-let MAKING = false;
+let MAKING = false,
+  FETCHING = false;
 export let SOUND = store.get('poker.sfx') !== 'off',
   AC = null;
 export function setSOUND(v) {
@@ -39,6 +40,21 @@ function makeAll() {
   };
   setTimeout(next, 0);
 }
+// the chips of a bet are a recording; without a connection the next tap asks for it again
+function fetchBet() {
+  if (FETCHING || BUF.bet || !AC) return;
+  FETCHING = true;
+  fetch('sounds/bet.mp3')
+    .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+    .then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no)))
+    .then(buf => {
+      BUF.bet = buf;
+    })
+    .catch(() => {})
+    .then(() => {
+      FETCHING = false;
+    });
+}
 // Browsers allow audio only once the page has been touched, and phones stop it whenever another app, a call or the lock
 // screen takes over: iOS then calls it 'interrupted' (not 'suspended') and leaves it so. Every tap therefore makes sure
 // it runs. Sometimes iOS says it runs while its clock stands still, or never starts it again; then the next tap makes a
@@ -53,6 +69,7 @@ function touch() {
   }
   if (AC.state !== 'running') resume();
   makeAll();
+  fetchBet();
   const ac = AC,
     at = ac.currentTime;
   setTimeout(() => {

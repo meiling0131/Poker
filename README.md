@@ -84,7 +84,7 @@ Everyone gets 1,000 chips a day, and the question is who ends the day with the m
 
 ## Behind it
 
-Apart from its icons, the game contains no image files and no sound files. The faces, cards and chips are drawn by code, and the sounds of dealing and betting are computed as they play. There is no framework and no bundler. The same rules run in your browser when you practice and on Cloudflare when it counts.
+Apart from its icons and one short recording of falling chips, the game contains no image files and no sound files. The faces, cards and chips are drawn by code, and every other sound is made by code too. There is no framework and no bundler. The same rules run in your browser when you practice and on Cloudflare when it counts.
 
 How Turing learned to play, and how its solver got fast, is a story of its own, told in [this blog post](https://meiling0131.github.io/projects/surprise-poker/). The code and the training results are in [tools/turing](tools/turing/README.md).
 

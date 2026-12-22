@@ -5,8 +5,8 @@
 // Chips that move between redraws (a bet that is now in the pot) fly as copies in a fixed overlay.
 import { BETTING, DEAL_STEP } from '../config.js';
 import { sfx } from '../fx.js';
-import { S } from '../state.js';
-import { potTotal } from '../table.js';
+import { S, SESSION } from '../state.js';
+import { bookKey, potTotal } from '../table.js';
 import { amountChips } from './chips-view.js';
 import { fmt } from '../util.js';
 import { COUNTING } from './morph.js';
@@ -33,6 +33,13 @@ let queue = []; // chips to fly once the new table is on screen
 export const GREW = new Set(); // seats whose bet went up in this redraw (the chips pop out of the stack)
 let rolls = []; // numbers to count up or down once the new table is on screen: [selector, from, to, delay]
 
+// Players may take their time, but then one of them acts, or the next hand is dealt. When more than that is new, nobody
+// was looking. (A player who has left folds along with the one before, so two at once are still nothing special.)
+function missedSome() {
+  const hands = S.hand - prev.hand,
+    acts = S.seats.reduce((n, p, i) => n + (p.hist || []).length - (hands ? 0 : prev.hist[i] || 0), 0);
+  return hands < 0 || hands > 1 || acts > 2;
+}
 // Called before the table is drawn: what changed since the last drawing?
 export function sync() {
   GREW.clear();
@@ -42,11 +49,9 @@ export function sync() {
     return;
   }
   const now = Date.now();
-  // nothing drawn for a while (another tab, the records page): just show the table as it is now, silently.
+  // another table, or back from a while away (another tab, another app): just show the table as it is now, silently.
   // (Reduced motion still gets the sounds: its animations are switched off in the CSS.)
-  if (!prev || document.hidden || now - prev.t > 4000) {
-    return;
-  }
+  if (!prev || prev.session !== SESSION || document.hidden || (now - prev.t > 4000 && missedSome())) return;
   S.seats.forEach((p, i) => {
     if ((p.bet || 0) > (prev.bets[i] || 0) && prev.hand === S.hand) GREW.add(i);
   });
@@ -64,6 +69,8 @@ export function sync() {
     }
     return;
   }
+  // between two hands players come and go: the same seat is somebody else now
+  if (prev.who !== S.seats.map(bookKey).join()) return;
   actionSounds();
   // bets that were on the table and are now in the pot — or, when the hand just ended with one
   // winner, straight to that player
@@ -272,6 +279,8 @@ export function after() {
   });
   prev = {
     t: Date.now(),
+    session: SESSION,
+    who: S.seats.map(bookKey).join(),
     hand: S.hand,
     street: S.street,
     hist: S.seats.map(p => (p.hist || []).length),

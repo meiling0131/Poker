@@ -42,6 +42,9 @@ globalThis.AudioContext = class {
     const made = Array.from({ length: ears }, () => new Float32Array(length));
     return { getChannelData: i => made[i] };
   }
+  decodeAudioData(bytes, ok) {
+    ok({ bytes });
+  }
   createGain() {
     return { gain: { value: 1 }, connect: x => x };
   }
@@ -49,7 +52,12 @@ globalThis.AudioContext = class {
     return { connect: x => x, playbackRate: { value: 1 }, start: () => played.push(this) };
   }
 };
-globalThis.fetch = () => assert.fail('a sound is not fetched');
+let fetched = [],
+  online = false;
+globalThis.fetch = async file => {
+  fetched.push(file);
+  return { ok: online, status: online ? 200 : 503, arrayBuffer: async () => new ArrayBuffer(8) };
+};
 const { sfx, AC, setSOUND } = await import('../js/fx.js');
 const fx = await import('../js/fx.js');
 setSOUND(true);
@@ -68,6 +76,19 @@ test('nothing sounds before the page is touched; the first tap starts it', async
   advance(100); // they are made one after another
   sfx('check');
   assert.equal(played.length, 1);
+});
+
+test('the recording of the chips is fetched on a tap, again if that failed, and then never more', async () => {
+  assert.deepEqual([...new Set(fetched)], ['sounds/bet.mp3']);
+  sfx('bet');
+  assert.equal(played.length, 0, 'not there yet');
+  online = true;
+  await tap();
+  sfx('bet');
+  assert.equal(played.length, 1);
+  fetched = [];
+  await tap();
+  assert.deepEqual(fetched, []);
 });
 
 test('back from another app the sound comes back, by itself or with the next tap', async () => {

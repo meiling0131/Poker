@@ -121,4 +121,5 @@ function placeBubbles() {
   }
   for (const f of changes) f();
 }
-if (typeof window !== 'undefined') window.addEventListener('resize', placeBubbles);
+// a turned phone moves everything: the bubbles, and where the chips fly from
+if (typeof window !== 'undefined') window.addEventListener('resize', settle);

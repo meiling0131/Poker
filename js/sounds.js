@@ -1,6 +1,6 @@
-// The table's sounds. They are made here, by code, like the pictures: there are no files. Wood, felt and paper, touched
-// softly in a small room. Nothing begins with a click, nothing is shrill, and they are all about as loud as each other
-// (tests/sounds.test.js measures them).
+// The table's sounds. They are made here, by code, like the pictures: wood, felt, paper and clay, touched softly in a
+// small room. Nothing is shrill, and they are all about as loud as each other (tests/sounds.test.js measures them).
+// Only the chips of a bet are a recording (sounds/bet.mp3, played by fx.js).
 const TAU = 2 * Math.PI;
 
 // the same dice every time, so a sound is the same on every phone
@@ -9,8 +9,8 @@ const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const near = (x, by) => x * (1 + by * (2 * dice() - 1));
 
 // ---- what a sound is made of. All of it is added to `out`, from `at` seconds on ----
-// Something struck: tones that die away, each [times hz, how loud, seconds until it is gone]. `soft`: how long the touch
-// itself takes; the longer, the rounder.
+// A note: tones that die away, each [times hz, how loud, seconds until it is gone]. `soft`: how long the touch itself
+// takes; the longer, the rounder.
 function strike(out, rate, at, hz, level, tones, soft) {
   const from = Math.round(at * rate),
     rise = Math.max(1, Math.round(soft * rate));
@@ -24,6 +24,51 @@ function strike(out, rate, at, hz, level, tones, soft) {
       out[i] += Math.sin(w * k) * gain * (k < rise ? 0.5 - 0.5 * Math.cos((Math.PI * k) / rise) : 1);
       gain *= fall;
     }
+  }
+}
+// A thing that is hit: a table, a card, a chip. It has a great many tones, so that none of them is heard as a note: from
+// `low` Hz up one about every `every` Hz, fainter above `dull` Hz, and the higher, the sooner it is gone (after
+// `ring` / hz seconds, `most` at the most).
+function hit(out, rate, at, level, { low, every, dull, ring, most, soft }) {
+  const tones = [];
+  let sum = 0;
+  for (let hz = near(low, 0.1); hz < Math.min(4 * dull, 0.45 * rate); hz += every * (0.4 + 1.2 * dice())) {
+    const loud = ((0.4 + 0.6 * dice()) * (dice() < 0.5 ? -1 : 1)) / (1 + (hz / dull) ** 2.5);
+    tones.push([hz, loud, Math.min(most, ring / hz)]);
+    sum += loud * loud;
+  }
+  strike(out, rate, at, 1, level / Math.sqrt(sum), tones, soft);
+}
+// A thing that slides: the felt brushes it thousands of times a second, and what is heard is the thing itself, its few
+// broad `tones` [hz, how loud], duller the slower it goes (nothing much above `slow` to `fast` Hz). It is fastest at
+// `peak` of its `secs`, 0 to 1.
+function slide(out, rate, at, secs, level, { tones, slow, fast, peak }) {
+  const from = Math.round(at * rate),
+    n = Math.round(secs * rate),
+    often = 3000 / rate,
+    parts = tones.map(([hz, loud]) => {
+      const g = Math.tan(Math.PI * Math.min(0.45, hz / rate));
+      return { g, loud, d: 1 / (1 + g / 2 + g * g), a: 0, b: 0 };
+    });
+  let x = 0,
+    y = 0;
+  for (let k = 0; k < n && from + k < out.length; k++) {
+    const t = k / n,
+      speed = t < peak ? Math.sin((Math.PI * t) / peak / 2) ** 2 : ((1 - t) / (1 - peak)) ** 1.55,
+      brush = 0.25 * (2 * dice() - 1) + (dice() < often ? (0.75 * (2 * dice() - 1)) / Math.sqrt(often) : 0);
+    let heard = 0;
+    // each tone: a band pass (state variable filter)
+    for (const p of parts) {
+      const high = (brush - (0.5 + p.g) * p.a - p.b) * p.d,
+        band = p.g * high + p.a;
+      p.a = p.g * high + band;
+      p.b += 2 * p.g * band;
+      heard += band * p.loud;
+    }
+    const open = 1 - Math.exp((-TAU * (slow + (fast - slow) * speed)) / rate);
+    x += (heard - x) * open;
+    y += (x - y) * open;
+    out[from + k] += y * level * speed;
   }
 }
 // Something rubbed: air between `low` and `high` Hz that swells and dies within `secs`; `peak`: where in it, 0 to 1.
@@ -80,65 +125,25 @@ function room(dry, rate, wet, secs) {
 }
 
 // ---- the things on the table ----
-// a chip coming down on another: clay, not glass
-function chip(out, rate, at, level) {
-  const hz = near(980, 0.16);
-  strike(
-    out,
-    rate,
-    at,
-    hz,
-    level,
-    [
-      [1, 1, 0.05],
-      [1.73, 0.45, 0.034],
-      [2.36, 0.2, 0.024],
-    ],
-    0.001,
-  );
-  strike(out, rate, at, near(330, 0.1), level * 0.6, [[1, 1, 0.06]], 0.002);
-  strike(out, rate, at + near(0.013, 0.3), hz * 1.04, level * 0.3, [[1, 1, 0.03]], 0.001);
-  rub(out, rate, at, 0.005, level * 1.6, 900, 3200, 0.2);
-}
-// a lot of them, pushed: most in the middle of `secs`, no two alike
-function chips(out, rate, at, secs, n, level) {
-  for (let k = 0; k < n; k++) chip(out, rate, at + (secs * (dice() + dice())) / 2, near(level, 0.5));
-}
-// something light set down on the felt
-function pat(out, rate, at, level) {
-  strike(
-    out,
-    rate,
-    at,
-    240,
-    level,
-    [
-      [1, 1, 0.07],
-      [1.9, 0.75, 0.05],
-      [3.2, 0.3, 0.03],
-    ],
-    0.0025,
-  );
-  rub(out, rate, at, 0.03, level * 2, 250, 1100, 0.15);
-}
-// a knuckle on the wood under the felt
-function knock(out, rate, at, level) {
-  const hz = near(238, 0.04);
-  strike(
-    out,
-    rate,
-    at,
-    hz,
-    level,
-    [
-      [1, 0.9, 0.1],
-      [2.07, 1, 0.075],
-      [3.4, 0.8, 0.05],
-      [5.1, 0.2, 0.025],
-    ],
-    0.0016,
-  );
-  rub(out, rate, at, 0.02, level * 1.4, 300, 1500, 0.1);
+const WOOD = { low: 130, every: 46, dull: 820, ring: 46, most: 0.13, soft: 0.0009 },
+  FELT = { low: 130, every: 40, dull: 560, ring: 22, most: 0.055, soft: 0.0022 },
+  PAPER = { low: 900, every: 200, dull: 2500, ring: 11, most: 0.018, soft: 0.0005 },
+  CLAY = { low: 1420, every: 590, dull: 3000, ring: 50, most: 0.02, soft: 0.0005 };
+const CARD = [
+    [1220, 1],
+    [2430, 0.32],
+    [4580, 0.1],
+  ],
+  STACK = [
+    [330, 1],
+    [800, 0.5],
+  ];
+// a chip on another chip, no two alike
+const chip = (out, rate, at, level) => hit(out, rate, at, level, { ...CLAY, low: near(CLAY.low, 0.14) });
+// a stack pushed over: it slides, and `n` chips knock together, most of them in the middle of `secs`
+function push(out, rate, secs, n, level) {
+  slide(out, rate, 0, secs, level, { tones: STACK, slow: 450, fast: 1500, peak: 0.45 });
+  for (let k = 0; k < n; k++) chip(out, rate, (secs * (dice() + dice())) / 2, near(level, 0.5));
 }
 // a note: a felt mallet on a bar of wood
 function note(out, rate, at, hz, level) {
@@ -165,10 +170,11 @@ const E4 = 329.63,
   E5 = 659.26,
   Fs5 = 739.99;
 
-// name → [seconds, how much of the room is in it, how long it lingers there, what happens]
+// name → [which throw of the dice, seconds, how much of the room is in it, how long it lingers there, what happens]
 const SOUNDS = {
   // your turn
   turn: [
+    20,
     1.15,
     0.16,
     0.6,
@@ -179,6 +185,7 @@ const SOUNDS = {
   ],
   // everybody is all in: once or twice?
   twice: [
+    21,
     1.4,
     0.18,
     0.7,
@@ -190,6 +197,7 @@ const SOUNDS = {
   ],
   // the chips are yours, or back in your balance
   bank: [
+    22,
     1.2,
     0.16,
     0.6,
@@ -200,84 +208,78 @@ const SOUNDS = {
       note(o, r, 0.19, E5, 0.14);
     },
   ],
+  // two knocks on the table
   check: [
+    23,
     0.5,
     0.1,
-    0.35,
+    0.3,
     (o, r) => {
-      knock(o, r, 0, 0.32);
-      knock(o, r, 0.125, 0.25);
-    },
-  ],
-  // a few chips set down
-  bet: [
-    0.5,
-    0.1,
-    0.35,
-    (o, r) => {
-      pat(o, r, 0, 0.17);
-      for (const [at, level] of [
-        [0, 0.3],
-        [0.047, 0.2],
-        [0.071, 0.25],
-        [0.132, 0.12],
-      ])
-        chip(o, r, at, level);
+      hit(o, r, 0, 0.32, WOOD);
+      hit(o, r, 0.12, 0.37, WOOD);
     },
   ],
   // the whole stack pushed over
   allin: [
-    1,
+    25,
+    0.9,
     0.12,
-    0.45,
+    0.4,
     (o, r) => {
-      rub(o, r, 0, 0.5, 0.6, 250, 900, 0.5);
-      chips(o, r, 0, 0.5, 18, 0.18);
-      pat(o, r, 0.5, 0.4);
-      chip(o, r, 0.505, 0.23);
-      chip(o, r, 0.585, 0.1);
+      push(o, r, 0.46, 20, 0.23);
+      hit(o, r, 0.46, 0.04, FELT);
+      chip(o, r, 0.465, 0.38);
+      chip(o, r, 0.545, 0.19);
     },
   ],
-  // cards sliding away
+  // two cards sliding away, one just behind the other
   fold: [
-    0.42,
+    26,
+    0.46,
     0.08,
     0.3,
     (o, r) => {
-      rub(o, r, 0, 0.17, 0.8, 500, 1500, 0.35);
-      pat(o, r, 0.13, 0.09);
+      for (const [at, level] of [
+        [0, 0.24],
+        [0.036, 0.2],
+      ])
+        slide(o, r, at, 0.265, level, { tones: CARD, slow: 1200, fast: 2600, peak: 0.43 });
+      hit(o, r, 0.29, 0.007, PAPER);
     },
   ],
   // one card dealt
   deal: [
-    0.32,
-    0.08,
+    27,
     0.3,
+    0.08,
+    0.25,
     (o, r) => {
-      rub(o, r, 0, 0.075, 0.66, 600, 1800, 0.45);
-      pat(o, r, 0.058, 0.09);
+      slide(o, r, 0, 0.1, 0.31, { tones: CARD, slow: 1000, fast: 4500, peak: 0.42 });
+      hit(o, r, 0.076, 0.046, PAPER);
     },
   ],
   // a card turned over in the middle
   card: [
-    0.42,
-    0.1,
-    0.35,
+    28,
+    0.36,
+    0.08,
+    0.25,
     (o, r) => {
-      rub(o, r, 0, 0.05, 0.7, 700, 2000, 0.4);
-      pat(o, r, 0.045, 0.28);
+      slide(o, r, 0, 0.113, 0.375, { tones: CARD, slow: 1100, fast: 5700, peak: 0.42 });
+      hit(o, r, 0.087, 0.16, PAPER);
+      hit(o, r, 0.087, 0.02, FELT);
     },
   ],
   // the pot goes to whoever won it
   pot: [
-    0.85,
+    29,
+    0.7,
     0.12,
-    0.45,
+    0.4,
     (o, r) => {
-      rub(o, r, 0, 0.34, 0.45, 250, 900, 0.4);
-      chips(o, r, 0, 0.36, 10, 0.17);
-      pat(o, r, 0.37, 0.25);
-      chip(o, r, 0.375, 0.17);
+      push(o, r, 0.32, 13, 0.2);
+      hit(o, r, 0.33, 0.016, FELT);
+      chip(o, r, 0.335, 0.26);
     },
   ],
 };
@@ -286,9 +288,9 @@ export const NAMES = Object.keys(SOUNDS);
 export const TUNED = new Set(['turn', 'twice', 'bank']);
 // one sound, as the samples for the left and the right ear
 export function makeSound(name, rate) {
-  const [secs, wet, linger, play] = SOUNDS[name],
+  const [dealt, secs, wet, linger, play] = SOUNDS[name],
     dry = new Float32Array(Math.round(secs * rate));
-  seed = 20 + NAMES.indexOf(name);
+  seed = dealt;
   play(dry, rate);
   return room(dry, rate, wet, linger);
 }

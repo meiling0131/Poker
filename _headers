@@ -10,3 +10,5 @@
   Cache-Control: public, max-age=600, stale-while-revalidate=2592000
 /icons/*
   Cache-Control: public, max-age=600, stale-while-revalidate=2592000
+/sounds/*
+  Cache-Control: public, max-age=600, stale-while-revalidate=2592000
