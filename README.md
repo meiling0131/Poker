@@ -1,25 +1,94 @@
-<p align="center">
-  <a href="https://verve.vpoker.workers.dev"><img src="docs/faces.svg" width="640" alt="Six poker faces over the edge of a table, and one free place between them"></a>
-</p>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/name-dark.svg">
+    <img src="docs/name.svg" width="420" alt="Surpr!se Poker">
+  </picture>
+</h1>
 
-<h1 align="center">Surpr!se Poker</h1>
+<p align="center">No-limit hold'em against six bots, your friends, or Turing, one on one.</p>
+
+<p align="center"><a href="https://verve.vpoker.workers.dev"><img src="docs/play-en.svg" height="44" alt="Take a seat"></a></p>
 
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
-No-limit Texas Hold'em in the browser, on a phone or a computer. There is nothing to install and no account to make: choose a name and sit down.
+<p align="center"><a href="https://verve.vpoker.workers.dev"><img src="docs/cover.svg" width="100%" alt="Six poker faces round a table. You hold the ace and king of spades, four cards are on the board, and the last one is still face down."></a></p>
 
-**[Play](https://verve.vpoker.workers.dev)**
+You're holding A♠︎ K♠︎. The four cards on the table have already made your straight, and if the last one is the J♠︎, it's a royal flush. Six faces look back at you and give away nothing.
 
-## The game
+Surpr!se Poker is a card table in your browser, on a phone or a computer. There is nothing to install and no account to make: pick a name and sit down.
 
-Everyone gets 1,000 chips a day, reset at midnight US Eastern. The leaderboard ranks players by their chips: today, this week, this month and of all time.
+<p align="center"><img src="docs/table-en.png" width="100%" alt="The table on a computer: six bots in a ring, your cards and chips at the bottom"><br><sub>The table on a computer. You have a full house, and five others are still in.</sub></p>
 
-- **Regular tables:** you and six bots, at blinds of 1/2, 2/5 or 5/10.
-- **Friends:** a private room for up to ten. Send them the link.
-- **Heads-up:** you against Turing, a bot trained for two-player hands. No stakes.
-- **Practice:** you and the bots. No stakes.
+## The regulars
 
-## Run it locally
+In most games the bots come in easy, medium and hard. The six at this table come with personalities.
+
+Joe thinks every pot is too small, and once he raises he keeps raising. sc can't fold without telling you it was the winning hand. ST limps in looking weak, and is waiting for you to bet. Kmetsch plays it safe and claims never to bluff; make of that what you will. dwan will play anything, and is certain that you're the one bluffing. Turing doesn't mind losing. It's only variance.
+
+<p align="center"><img src="docs/regulars-en.png" width="100%" alt="The six bots and what they like to say. Joe: Cards cost money. sc: I had that one. ST: This pot is mine. Kmetsch: I never bluff. dwan: You're bluffing. Turing: Just variance."></p>
+
+They don't just talk differently, they play differently. Give it a few dozen hands and you'll start to see how someone thinks. What you do about it is up to you.
+
+## Turing, one on one
+
+<p align="center"><img src="docs/turing.svg" width="100%" alt="Turing, half man and half machine, with a cog for an eye, holding two cards"></p>
+
+Turing is half man, half machine, and has only ever learned one thing: heads-up hold'em.
+
+It has never seen a hand played by people. It learned by playing itself, and when to bluff, and how often, it worked out from winning and losing. Training runs on CUDA kernels written specially for it, on one GPU or several. The newest version is still being tested. It sorts the hands into 256 groups in every round, and training it takes more than 60 H100 GPU hours.
+
+Sitting across from you, it's still working. On the turn and the river it solves the rest of the hand again from where you both stand, about a second each time, right in your browser. It is also watching how you play. Fold too much and it bluffs more. Call everything and it stops bluffing and bets its good hands harder. It remembers the hands you've shown, until you leave the table.
+
+It plays in public, too. [Chipzen](https://chipzen.ai) is an arena where bots play each other, and in [Season 19](https://chipzen.ai/season/19) Turing finished fifth of the sixteen in the Gold league and made the playoffs.
+
+It can't see your cards. That seems fair.
+
+## Friends
+
+Open a room and send the link to your friends; opening it is all they have to do. Two of you is enough to start, and there's room for ten. Everyone sees their own two cards and nobody else's, and that includes whoever opened the room.
+
+<p align="center"><img src="docs/friends-en.png" width="100%" alt="One hand on three phones, each showing only its owner's cards"><br><sub>One flop, three phones. Maya needs one more heart for the best flush, and Leo and Yuki have each made three of a kind. Sam has folded, and is enjoying it.</sub></p>
+
+When the money is all in and the cards are up, you can agree to run it twice. If your phone rings or the screen locks, your seat and your chips are kept for you.
+
+## Pick a face
+
+Fourteen looks in eight colors make 112 faces. Pick one, and the whole table sees it.
+
+<p align="center"><img src="docs/faces.svg" width="100%" alt="112 poker faces: fourteen looks, each in eight colors"></p>
+
+Once the cards are out, nobody shows a thing. Players who fold close their eyes, and only the winner smiles.
+
+If you can't hold it in, send it. The laugh, the smirk and the eye roll are all done with your own face. You can also send someone a fish. Poker players will know what you mean.
+
+<p align="center"><img src="docs/reactions.svg" width="100%" alt="Twelve reactions to send: laughing, smirking, thinking, rolling eyes, angry, clown, crying, thumbs up, please, fire, a chip flying away and a fish"></p>
+
+## Four ways to play
+
+| | Against | With |
+| :-- | :-- | :-- |
+| **Regular table** | Six bots, at blinds of 1/2, 2/5 or 5/10 | Today's chips |
+| **Friends** | Two to ten of you, in a private room | Today's chips |
+| **Heads-up** | Turing, one on one | Practice chips; nothing counts |
+| **Practice** | Six bots | Practice chips; nothing counts |
+
+Everyone gets 1,000 chips a day, and the question is who ends the day with the most. The leaderboard has one name each for today, this week, this month and all time, and sometimes it's a bot's. If you lose everything, you'll have another 1,000 tomorrow.
+
+## If you know the game
+
+- Slide a chip to size your bet, or tap min, ½, ⅔, pot or all in.
+- Tap anyone's face to see how often they enter pots, raise before the flop, steal blinds and go to showdown.
+- The last few hands are written down move by move, so you can go back and see who raised where.
+- On a computer, the keyboard is enough: `F` folds, `C` calls, `R` raises, and digits set the amount.
+- There's a day table and a night table, in English and Chinese.
+
+## Behind it
+
+Apart from its icons, the game contains no image files and no sound files. The faces, cards and chips are drawn by code, and the sounds of dealing and betting are computed as they play. There is no framework and no bundler. The same rules run in your browser when you practice and on Cloudflare when it counts.
+
+How Turing learned to play, and how its solver got fast, is a story of its own, told in [this blog post](https://meiling0131.github.io/projects/surprise-poker/). The code and the training results are in [tools/turing](tools/turing/README.md).
+
+## Run it yourself
 
 You need Node.js 22:
 
@@ -29,10 +98,8 @@ npx wrangler d1 migrations apply verve --local
 npm run dev
 ```
 
-Then open http://127.0.0.1:8787. Run `npm run stamp` after changing js or css, and `npm run check` before committing.
-
-[DEPLOY.md](DEPLOY.md) covers deploying, [DATABASE.md](DATABASE.md) the database, and [tools/turing](tools/turing/README.md) how Turing was trained.
+Then open http://127.0.0.1:8787. Run `npm run stamp` after changing js or css, and `npm run check` before committing. [DEPLOY.md](DEPLOY.md) covers deploying and [DATABASE.md](DATABASE.md) the database.
 
 ## Credits
 
-Sicheng Li built the balances on the server and the leaderboard ([sudo-sc/merlin-poker](https://github.com/sudo-sc/merlin-poker)). The figures are set in a subset of STIX Two Text, under the [SIL Open Font License](fonts/LICENSE.txt).
+Sicheng Li built the balances on the server and the leaderboard ([sudo-sc/merlin-poker](https://github.com/sudo-sc/merlin-poker)). The figures and the title are set in a subset of STIX Two Text, under the [SIL Open Font License](fonts/LICENSE.txt).
