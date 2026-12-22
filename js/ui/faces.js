@@ -429,6 +429,25 @@ const THINGS = {
     dot(26.5, 47, 4.1) +
     line('M10 60q7 1 11 6M45 38q9 14 0 29M57 43q6 10 0 19', 4),
 };
+// the squid of the squid game: nobody can read its face either
+const PINK = '#ec8f78';
+export const squidDef = () =>
+  `<g id="squid">${
+    line(
+      'M36 64C35 76 28 78 24 92M45 68C45 80 40 84 38 97M55 68C55 80 60 84 62 97M64 64C65 76 72 78 76 92',
+      8.5,
+      PINK,
+    ) +
+    fill(
+      'M49 3C60 8 78 22 84 38C78 43 72 43 67 41L69 60C69 69 61 73 50 73S31 69 31 60L33 41C28 43 22 43 16 38C22 21 38 8 49 3Z',
+      PINK,
+    ) +
+    both(x => dot(50 + (x - 50) * 0.57, 56, 4.4, 5.6)) +
+    line('M46 65h8', 3.6)
+  }</g>`;
+// n of them side by side
+export const squids = (n = 1) =>
+  '<svg class="squid" viewBox="0 0 100 100" aria-hidden="true"><use href="#squid"/></svg>'.repeat(n);
 // what goes over the wire → what it looks like, and what it is called (talk.js has the list)
 export const REACTS = {
   '😂': { mood: 'laugh', name: N_('大笑') },

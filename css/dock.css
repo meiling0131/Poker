@@ -8,12 +8,20 @@
 .me.win .hc .card.hot{translate:0 -.05rem}
 .hc .card.cold::before{background:color-mix(in srgb,var(--page) 66%,transparent)}
 .holdings{position:absolute;left:1.9rem;right:.16rem;top:.13rem;bottom:0;display:flex;flex-direction:column}
-.purse{display:flex;align-items:center;gap:.08rem;height:.36rem}
+.purse{position:relative;display:flex;align-items:center;gap:.08rem;height:.36rem}
 .purse .stk{display:inline-flex;align-items:center;gap:.06rem;height:max(40px,.44rem);margin:-.04rem 0}
 .purse .stk>.num{font-size:.33rem;line-height:1;color:var(--ink)}
 .purse .stk .plus{width:.18rem;height:.18rem;padding:.02rem;border-radius:50%;background:var(--well);color:var(--ink-2);stroke-width:2.2}
 .purse .mug{--m:.5rem;margin:-.08rem -.02rem -.06rem auto;transition:scale .12s}
 .purse .mug:active{scale:.92}
+/* by your face, not beside it: a long stack needs the row */
+.purse .dealer{position:absolute;right:.37rem;top:.21rem;z-index:1}
+.purse .catch{position:absolute;right:0;top:.395rem}
+.purse .catch .squid{width:.22rem;height:.22rem}
+.purse .catch .num{font-size:.18rem}
+.purse:has(.catch>*)+.what{margin-right:.5rem}
+.catch .none .squid{opacity:.4}
+.catch .none .num{color:var(--ink-3)}
 .me.out .mug{--awake:none;--shut:inline}
 .me.win .mug{--awake:none;--glad:inline}
 .what{height:.2rem;margin-top:.02rem;font-size:max(11.5px,.13rem);line-height:.2rem;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -76,7 +84,11 @@
   .purse .stk{grid-area:stk;height:.44rem;margin:0;justify-self:start;align-self:end}
   .purse .stk>.num{font-size:.42rem}
   .purse .stk .plus{width:.22rem;height:.22rem}
-  .purse .dealer{grid-area:mug;align-self:end;justify-self:start;z-index:2;width:.23rem;height:.23rem;font-size:.14rem;line-height:.23rem;margin-left:-.06rem}
+  .purse:has(.catch>*)+.what{margin-right:0}
+  .purse .catch{position:static;grid-area:mug;align-self:start;justify-self:start;z-index:2;margin:-.1rem 0 0 -.2rem}
+  .purse .catch .squid{width:.3rem;height:.3rem}
+  .purse .catch .num{font-size:.22rem}
+  .purse .dealer{position:static;grid-area:mug;align-self:end;justify-self:start;z-index:2;width:.23rem;height:.23rem;font-size:.14rem;line-height:.23rem;margin-left:-.06rem}
   /* two lines of room, for the longer names of hands in English */
   .what{grid-area:what;margin:0;font-size:.15rem;height:.36rem;line-height:.18rem;white-space:normal;text-wrap:balance;align-self:start}
   .towers{grid-area:chips;margin:0;gap:.08rem}
@@ -95,7 +107,10 @@
   .towers{gap:.02rem}
   .tower{--d:.34rem}.tower b{font-size:.135rem}
   .purse{gap:.04rem}.purse .stk>.num{font-size:.29rem}.purse .mug{--m:.44rem}
+  .purse .dealer{right:-.05rem}
+  .purse .catch{top:auto;bottom:calc(100% + .02rem)}
+  .purse:has(.catch>*)+.what{margin-right:0}
   .spot.own{left:2.38rem;top:-.32rem;--ink:var(--p-ink);--ink-2:var(--p-ink-2)}
-  .spot.own:has(.pushed){left:auto;right:0;transform:translateY(-50%)}
+  .spot.own:has(.pushed){left:auto;right:0;transform:translateY(-60%)}
   .toast{left:0;right:0}
 }

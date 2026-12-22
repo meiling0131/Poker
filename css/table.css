@@ -23,11 +23,17 @@
 .won b{display:block;font-size:.17rem;font-weight:600}
 .won small{display:block;margin-top:.02rem;font-size:max(11px,.125rem);color:var(--ink-2)}
 @keyframes said{from{opacity:0;transform:translateY(4px)}}
+/* the squid game: what the pot gives besides chips, and where the round stands (tap it for the rules) */
+.gives{gap:.02rem;margin-left:.02rem}
+.gives .squid{width:.25rem;height:.25rem}
+.pot .gives .num{font-size:.19rem}
+.round{position:relative;color:inherit}
+.round::after{content:"";position:absolute;inset:-.14rem -.2rem}
 /* run twice: the two boards one over the other */
 .twice{--cw:min(13.4vw,5.9*var(--vh),.68rem)}
 .many .twice{--cw:min(10.8vw,5.9*var(--vh),.62rem)}
 /* between the two players at the sides */
-.won.two{max-width:1.95rem;margin:0 auto;text-wrap:balance}
+.won.two,.won.paid{max-width:1.95rem;margin:0 auto;text-wrap:balance}
 .won.two small+small{margin-top:.06rem}
 .many .won b{font-size:.155rem}
 .twice .board.two{margin-top:.08rem}
@@ -44,6 +50,13 @@
 .seat.turn .nm{color:var(--ink)}
 .seat .dealer{position:absolute;left:.08rem;top:.35rem;z-index:2}
 .seat.right .dealer{left:auto;right:.08rem}
+/* on the other side of the face than the cards */
+.seat .catch{position:absolute;left:0;top:-.02rem;z-index:2}
+.seat.right .catch{left:auto;right:0}
+.seat.open .catch,.seat.open.right .catch{top:-.22rem;left:.08rem;right:auto}
+.seat.open.right .catch{left:auto;right:.08rem}
+/* they are theirs whether they play this hand or not */
+.seat.out .catch{opacity:1}
 /* the one to act sits in front of a pale disc, and it is their clock */
 .sits{position:absolute;left:50%;top:.235rem;width:0;height:0}
 .pie{position:absolute;width:.72rem;height:.72rem;margin:-.36rem;transform:rotate(-90deg);animation:sit .2s ease-out both}
@@ -72,6 +85,7 @@
 .spot:not(.top)>span,.many .spot>span{display:block;max-width:.7rem;white-space:normal;text-align:center;text-wrap:balance;line-height:1.2}
 .bet{display:flex;align-items:center;gap:.05rem}
 .bet .num{font-size:.15rem;color:var(--ink);line-height:1}
+.fine{font-size:.19rem;line-height:1;color:var(--ink);animation:said .3s ease-out both}
 .many .chips{--d:.18rem;--s:.03rem}
 .many .seat{width:.76rem;margin:-.24rem 0 0 -.38rem}
 .many .mug{--m:.48rem}
@@ -80,6 +94,13 @@
 .many .seat.open .dealer{top:.3rem}
 /* watching: the one at the foot sits right under the line that says who won, so the face goes beside the cards */
 .seat.foot.open .mug{translate:-.6rem 0}
+.many .catch .squid{width:.17rem;height:.17rem}
+.many .catch .num{font-size:.135rem}
+.many .seat .catch{left:.03rem}
+.many .seat.right .catch{left:auto;right:.03rem}
+.many .seat.open .catch{top:-.15rem}
+/* no room for the names there: everyone's share lies in front of them */
+.many .paid small{display:none}
 .many .dealer{left:.04rem;top:.31rem}
 .many .right .dealer{right:.04rem}
 .many .sits{top:.205rem}
@@ -142,7 +163,7 @@
   .note{top:calc(100% + .18rem);font-size:.15rem}
   .mark{font-size:.3rem}
   .won b,.many .won b{font-size:.21rem}.won small,.won.two small+small{font-size:.15rem;margin-top:.03rem}
-  .won.two{max-width:none}
+  .won.two,.won.paid{max-width:none}
   .spot:not(.top)>span,.many .spot>span{max-width:.9rem}
   .spot.left>span{margin-left:.54rem}.spot.right>span{margin-right:.54rem}
   .twice,.many .twice{--cw:.78rem;top:52.5%}
@@ -165,8 +186,21 @@
   .sits{top:.44rem}
   .pie{width:1.2rem;height:1.2rem;margin:-.6rem}
   .bet{gap:.07rem}.bet .num{font-size:.21rem}
+  .fine{font-size:.26rem}
+  .many .paid small{display:block}
   .chips,.many .chips{--d:.28rem;--s:.048rem}
+  .seat .catch{left:.04rem;top:-.05rem}
+  .seat.right .catch{left:auto;right:.04rem}
+  .seat .catch .squid{width:.3rem;height:.3rem}
+  .seat .catch .num{font-size:.21rem}
+  .seat.open .catch,.seat.open.right .catch{top:-.25rem;left:.09rem}
+  .seat.open.right .catch{left:auto;right:.09rem}
+  .gives .squid{width:.34rem;height:.34rem}
+  .pot .gives .num{font-size:.26rem}
   .many .seat{width:1.2rem;margin:-.39rem 0 0 -.6rem}
+  .many .catch .squid{width:.26rem;height:.26rem}
+  .many .catch .num{font-size:.19rem}
+  .many .seat.open .catch{top:-.2rem}
   .many .mug{--m:.78rem}
   .many .seat.open .mug{translate:calc(var(--side)*.3rem) -.52rem}
   .many .seat.open .mc .card,.many .seat.open.right .mc .card{--w:.47rem}
@@ -194,7 +228,7 @@
   .pot .num{font-size:.25rem}
   .note{top:calc(100% + .05rem)}
   .won b,.many .won b{font-size:.15rem;line-height:1.25}.won small,.won.two small+small{margin:0;line-height:1.25}
-  .won.two{max-width:none}
+  .won.two,.won.paid{max-width:none}
   .mark{font-size:.17rem}
   .twice,.many .twice{--cw:.385rem;top:1.17rem}
   .twice .board.two{margin-top:.04rem}
@@ -216,6 +250,9 @@
   /* no room above the cards: on the corner of the second one */
   .seat.open .mug,.seat.foot.open .mug,.many .seat.open .mug{z-index:3;scale:.6;translate:.33rem -.16rem}
   .many .seat.open .mug{scale:.54;translate:.3rem -.15rem}
+  .seat.right .catch,.many .seat.right .catch{left:0;right:auto}
+  .seat.open .catch,.seat.open.right .catch,.many .seat.open .catch,.many .seat.open.right .catch{left:.75rem;right:auto;top:.21rem}
+  .many .seat.open .catch,.many .seat.open.right .catch{left:.71rem}
   .seat .dealer,.many .dealer{left:.04rem;right:auto;top:.29rem}
   .seat.open .dealer,.seat.open.right .dealer,.many .seat.open .dealer{left:.05rem;top:.27rem}
   .sits,.many .sits{top:.22rem}

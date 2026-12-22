@@ -56,7 +56,7 @@ The day closes over ten minutes. The Worker's scheduled job (`server/day.js`, ev
 | --- | --- | --- | --- |
 | 23:55 | No new hands, regular or online. A table between hands cashes everyone out and sends them to the lobby. A table mid-hand plays it out and does the same when the hand ends. Buy-ins and cash-outs still work until then. | Every row is marked `is_previous_day = 1`, except bots' `players` rows. Names and new tables are refused. | The headline is 今日已结束, with an MM:SS countdown to the new day. The name, 入座 and 好友 are disabled. |
 | 00:00 | A hand still running from 23:55 is overtime. Everyone at that table is told once: 这手牌最晚打到 00:05 (今日已结束。到时还没打完，这手牌作废，下注全额退回。), with 确定. | The new day opens: names and new tables are allowed, and new rows are `0`. | A browser whose row is marked starts a new id and asks for a name. |
-| 00:00–00:05 | An overtime hand that ends counts for the closed day. Its players are cashed out and sent to the lobby. A friends room then starts over: same code, stakes and password, nobody in it, and whoever comes in first owns it. | — | — |
+| 00:00–00:05 | An overtime hand that ends counts for the closed day. Its players are cashed out and sent to the lobby. A friends room then starts over: same code, stakes, squid game, straddle and password, nobody in it, and whoever comes in first owns it. | — | — |
 | 00:05 | An overtime hand still running is called off: every chip anyone put in goes back to them, and it writes no `games` or `stats` rows. Everyone is cashed out and sent to the lobby. | — | — |
 | 00:06 | — | `/audit`, then the leaderboard from the final balances and `staging` (昨日最佳, then week, month, all time), then every row marked `1` is deleted, `staging` is cleared, and `day_state.finished_day` is set. | — |
 
@@ -79,7 +79,7 @@ One row per person for the open day, plus the six permanent bot rows. A person's
 | `name` | Display name. A bot is stored as 🤖 plus its table name. |
 | `is_bot` | `1` for a bot, otherwise `0`. |
 | `balance` | Cash that is not on a table. Starts at 1,000. Used by regular and online play. Kept in step with `transactions`, which is the source of truth. Unused for a bot. |
-| `table_chips` | The stack in front of a person at their table, for the live 今日最佳 and for the way back the lobby offers. A buy-in or cash-out changes it in the same write as `balance`, a hand's result is written with the hand's rows, and leaving sets it to 0. During a hand it may still be the stack from before that hand; what they have put in the pot counts as theirs until they fold or lose. |
+| `table_chips` | The stack in front of a person at their table, for the live 今日最佳 and for the way back the lobby offers. A buy-in or cash-out changes it in the same write as `balance`, a hand's result is written with the hand's rows, and leaving sets it to 0. During a hand it may still be the stack from before that hand; what they have put in the pot counts as theirs until they fold or lose. In the squid game it is less what getting up would cost them (see The squid game), but at least 1 while they have chips there: the lobby offers no way back to nothing. |
 | `table_at` | Which table those chips are on: a friends room's code, or a regular table's blinds (`1/2`). The lobby offers the way back to it. A table changes `table_chips` only to say what is there, or to take back what it wrote itself: someone who has lost everything in a room may be at a regular table by now. |
 | `is_previous_day` | `1` once the day has closed (23:55); the row is deleted at 00:06. Always `0` for a bot. |
 
@@ -116,12 +116,19 @@ A hand, a game, and a round are the same thing: preflop through the river, or un
 | New player | `ubank` to player, cash 1,000, `remarks` "Money for the day.". Written completed, in the same batch as the `players` row. |
 | Buy-in | Player to `ubank`, cash. `ubank` to player, chips. Same `ref`. |
 | Cash-out | Player to `ubank`, chips. `ubank` to player, cash. Same `ref`. |
-| Blind, call, raise, or all-in | Player to `game_id`, chips. `remarks` "Small blind.", "Big blind.", "Call.", "Raise." or "All-in.". |
+| Blind, straddle, call, raise, or all-in | Player to `game_id`, chips. `remarks` "Small blind.", "Big blind.", "Straddle.", "Call.", "Raise." or "All-in.". |
 | Pot paid, or an uncalled bet returned | `game_id` to player, chips. `remarks` "Pot won." or "Uncalled bet returned.". A chop or run-it-twice pays each share as its own row. |
+| Squid game | Who has no squid to `game_id`, chips, `remarks` "Squid game fine.". `game_id` to everyone who has some, chips, `remarks` "Squid game prize.". |
 | A bot copy's buy-in | `ubank` to `<bot id>@<table>`, chips, `remarks` "Bot buy-in.". One row; no cash moves. |
 | Transfer between players | Giver to taker, chips or cash. Online only. Runs once neither side is still playing the hand. Not built yet. |
 
 The Worker keeps the live hand in memory, and in the room's storage so a restart mid-hand keeps it. When the hand ends, every row for that hand is written completed in one batch, all with the hand's `game_id` as `ref`. A `game_id` is `g` plus 15 letters or digits. After the payout the `game_id`'s chips total zero. A player's chips on a table are their chip rows received minus sent: buy-ins and pots in, bets and cash-outs out.
+
+### The squid game
+
+The squid game (鱿鱼游戏, `js/squid.js`) is played for chips on the table. The hand that ends a round carries the round's fines and prizes: they are rows of that hand's `game_id`, whose chips still total zero. They are not part of what the hand itself won, so `won_amount` and `won_pot` leave them out, and so do the `stats`.
+
+Who gets up in the middle of a round without a squid pays the fine first, at most the chips they have, and then takes the rest home. During a hand that fine is a row of the hand, and the others get it when the hand ends. Between two hands it is paid out at once under a `game_id` of its own, which has no `games` rows. A cash-out of the whole stack is refused (`chips`) while getting up would cost something. Nobody pays for being removed by the owner, or when the day closes.
 
 ### The books check
 
@@ -168,7 +175,7 @@ The Worker writes a hand's rows when the hand ends, in the same batch as that ha
 
 | Column | `1` means |
 | --- | --- |
-| `vpip` | They put in money before the flop, beyond the blinds. |
+| `vpip` | They put in money before the flop, beyond the blinds and the straddle. |
 | `pfr` | They raised before the flop. |
 | `ats` | They raised a steal: cutoff, button, or small blind, and it was folded to them. |
 | `ats_opp` | That steal spot was offered: in one of those seats, with nobody before them having called or raised. The cutoff is the seat before the button, unless it is a blind. Heads-up the button is the small blind. |

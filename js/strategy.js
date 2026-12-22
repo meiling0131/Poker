@@ -202,22 +202,32 @@ const PLACE = new Float64Array(169);
   }
 }
 export const startPlace = hole => PLACE[startKind(hole)];
+// the starting hand that stands nearest to a place
+export function handAt(place) {
+  let k = 0;
+  for (let j = 1; j < 169; j++) if (Math.abs(PLACE[j] - place) < Math.abs(PLACE[k] - place)) k = j;
+  const row = (k / 13) | 0,
+    col = k % 13;
+  return row > col ? [row, col] : [col, 13 + row]; // of one suit, or not
+}
 
 // ---- what a seat sees ----
 const inHand = p => p.inHand && !p.folded;
 const order = i => (i - S.dealer - 1 + S.seats.length) % S.seats.length; // who acts first after the flop: 0
-// where a seat is before the flop: 0 the button, 1–4 seats before it, 5 and 6 the blinds, 7 the small blind heads up
+// where a seat is before the flop: 0 the button, 1–4 seats before it, 5 and 6 the blinds, 7 the small blind heads up.
+// With a straddle (抓位) whoever put it in acts last, as the big blind does otherwise, and both blinds are small ones.
 function seatKind(i) {
-  if (i === S.bbPos) return 6;
-  if (i === S.sbPos) return S.seats.filter(p => p.inHand).length === 2 ? 7 : 5;
+  if (i === (S.strPos >= 0 ? S.strPos : S.bbPos)) return 6;
+  if (i === S.sbPos || i === S.bbPos) return S.seats.filter(p => p.inHand).length === 2 ? 7 : 5;
   let d = 0;
   for (let k = i; k !== S.dealer; k = (k + 1) % S.seats.length) if (S.seats[k].inHand) d++;
   return Math.min(4, d);
 }
 const GROUP = [2, 1, 1, 0, 0, 3, 4, 3]; // a raiser's seat, more roughly: early, middle, button, small blind, big blind
 // Everything the training looks at. kindOf(p): how a player plays, as the table has seen it (0 like anyone, 1 calls too
-// much, 2 tight and timid, 3 bets everything, 4 loose and aggressive).
-export function look(i, hole, kindOf) {
+// much, 2 tight and timid, 3 bets everything, 4 loose and aggressive). prize: what winning the pot is worth to this seat
+// beside the chips in it.
+export function look(i, hole, kindOf, prize = 0) {
   const p = S.seats[i],
     street = S.board.length ? S.board.length - 2 : 0, // 0 before the flop, then 1, 2, 3
     acts = s => S.seats.flatMap(q => (q.hist || []).filter(a => a.s === s)),
@@ -233,6 +243,7 @@ export function look(i, hole, kindOf) {
     p,
     hole,
     street,
+    seat: seatKind(i),
     led: led ? leader : -1,
     kind: led
       ? leader === i
@@ -250,6 +261,7 @@ export function look(i, hole, kindOf) {
     bet: p.bet / BB,
     stack: p.stack / BB,
     pot: potTotal() / BB,
+    prize: prize / BB,
     others: others.length,
     cover: Math.max(0, ...others.map(q => (q.bet + q.stack) / BB)),
     price: Math.max(1, ...before.filter(a => a.t === 'raise').map(a => a.to / BB)), // what the flop cost
@@ -281,9 +293,12 @@ function after(c) {
   c.place = !last ? 2 : !first ? 0 : 1; // the last to act, the first, in between
   c.role = a < 0 || !inHand(S.seats[a]) ? 0 : a === i ? 1 : order(a) > me ? 2 : 3; // who led the street before: nobody, me, someone still to act, someone who has acted
   c.pot0 = c.price <= 1.05 ? 0 : c.price <= 6.5 ? 1 : c.price <= 16 ? 2 : 3;
-  c.odds = c.pay > EPS ? c.pay / (S.seats.reduce((s, q) => s + Math.min(q.total / BB, mine), 0) + c.pay) : 0;
-  c.size = c.pay > EPS ? c.pay / Math.max(0.01, c.pot - c.pay) : 0; // the bet faced, as a share of the pot before it
-  c.spr = behind / Math.max(0.01, c.pot + c.pay); // the stacks still to play for, in pots
+  // a prize counts like chips in the pot
+  const pot = c.pot + c.prize,
+    share = S.seats.reduce((s, q) => s + Math.min(q.total / BB, mine), c.prize);
+  c.odds = c.pay > EPS ? c.pay / (share + c.pay) : 0;
+  c.size = c.pay > EPS ? c.pay / Math.max(0.01, pot - c.pay) : 0; // the bet faced, as a share of the pot before it
+  c.spr = behind / Math.max(0.01, pot + c.pay); // the stacks still to play for, in pots
   c.final = c.pay > EPS && behind <= EPS; // calling ends the betting
   c.past =
     c.street === 1
@@ -308,7 +323,7 @@ export function choices(c, style) {
     to = [facing ? c.bet : c.cur, null, null, null, null];
   if (facing) to[1] = Math.min(c.cur, c.bet + c.stack);
   if (!c.canRaise) return to;
-  if (!c.street && c.raises <= 1 && c.i !== S.sbPos && facing && !style.limps) to[1] = null;
+  if (!c.street && c.raises <= 1 && c.seat < 5 && facing && !style.limps) to[1] = null;
   let all = false;
   const add = (k, x, room) => {
     if (x < room) to[k] = Math.max(x, c.least);
@@ -319,8 +334,8 @@ export function choices(c, style) {
       extra = c.callers * c.cur,
       last = c.led >= 0 && order(c.i) > order(c.led);
     if (c.raises <= 1) {
-      const small = c.i === S.sbPos && S.seats.filter(p => p.inHand).length > 2 ? 0.5 : 0;
-      add(2, c.i === S.bbPos ? Math.max(4, style.open + c.limpers) : style.open + small + c.limpers, room);
+      const first = (style.open + c.limpers) * (S.strPos >= 0 ? 1.5 : 1); // over a straddle, half as much again
+      add(2, c.seat === 6 ? Math.max(4, first) : c.seat === 5 ? first + 0.5 : first, room);
       if (style.big && style.big + 1.5 * c.limpers < room) add(3, style.big + 1.5 * c.limpers, room);
       all ||= c.most <= 20;
     } else if (c.raises === 2) {
@@ -440,14 +455,7 @@ export function classesOf(c, style) {
     else k = 201 + (c.raised ? 3 : 0) + step(cur, 25, 50);
     const depth = Math.min(c.bet + c.stack, c.cover);
     // once there has been a second raise every style plays the same
-    return [
-      raises > 2 ? 0 : style.n,
-      c.kind,
-      seatKind(c.i),
-      k,
-      step(depth, 12, 25, 60, 150),
-      startKind(c.hole),
-    ];
+    return [raises > 2 ? 0 : style.n, c.kind, c.seat, k, step(depth, 12, 25, 60, 150), startKind(c.hole)];
   }
   let facing;
   if (c.final) facing = 8 + step(c.odds, 0.18, 0.27, 0.36);

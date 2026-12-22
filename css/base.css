@@ -29,6 +29,8 @@ kbd{display:none}
 .info>.num{font-size:.155rem;color:var(--ink)}
 .info .num{font-size:.15rem}
 .info .soon{color:var(--ink)}
+.info button{align-self:center;position:relative;display:grid}
+.info button::after{content:"";position:absolute;inset:-.12rem}
 .info .lost{color:var(--ink);font-weight:600}
 
 body[data-view="lobby"] #game,body[data-view="table"] #menu{display:none}

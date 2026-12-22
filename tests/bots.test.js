@@ -7,7 +7,8 @@ import { runNextTimer } from '../tools/headless.js';
 import { cards } from './helpers.js';
 const state = await import('../js/state.js');
 const { enterBots } = await import('../js/modes.js');
-const { botDecide, kindOf } = await import('../js/bots.js');
+const { botDecide, kindOf, prizeOf } = await import('../js/bots.js');
+const { choices, handAt, look, startPlace } = await import('../js/strategy.js');
 const { castVote, doAction, proceed, setBrain, startHand } = await import('../js/engine.js');
 const { handFields, maxRaiseTo, minRaiseTo, canRaise } = await import('../js/table.js');
 const { tidyTarget } = await import('../js/chips.js');
@@ -229,11 +230,13 @@ test("All in from the bigger stack is the other player's whole stack", () => {
   assert.equal(canRaise(me), false);
 });
 
-test('six bots at one table: legal actions only, two tight and four loose, each like itself', async () => {
+// The six at one table while you fold everything: what each of them did, and that all of it was legal
+async function watch(rules, hands) {
   state.setSPEED(0);
   enterBots('practice');
   const S = state.S,
     n = {};
+  S.rules = rules;
   for (const p of S.seats)
     n[p.id || 'you'] = { hands: 0, plays: 0, raises: 0, limps: 0, opens: 0, openTo: 0, acts: 0, bets: 0 };
   setBrain((p, i) => {
@@ -262,14 +265,20 @@ test('six bots at one table: legal actions only, two tight and four loose, each 
     return d;
   });
   try {
-    for (let h = 0; h < 1000; h++) {
+    for (let h = 0; h < hands; h++) {
       for (const p of S.seats) Object.assign(p, { stack: 200, chips: tidyTarget(200) });
+      const { hand } = S;
       await startHand();
+      while (S.hand === hand) {
+        assert.ok(runNextTimer(), 'the hand after new seats comes by itself');
+        await null; // startHand is async
+      }
+      const you = S.seats.findIndex(p => p.kind === 'human'),
+        p = S.seats[you];
       for (let k = 0; S.street !== 'done'; k++) {
         assert.ok(k < 2000, 'the hand ends');
-        const p = S.seats[0];
-        if (S.runout && S.runout.stage === 'vote') castVote(0, 1);
-        if (S.actor === 0 && BETTING.includes(S.street) && !p.folded && !p.allIn) {
+        if (S.runout && S.runout.stage === 'vote') castVote(you, 1);
+        if (S.actor === you && BETTING.includes(S.street) && !p.folded && !p.allIn) {
           doAction(p, p.bet < S.currentBet ? 'fold' : 'check');
           proceed();
         } else if (!runNextTimer()) break;
@@ -284,6 +293,10 @@ test('six bots at one table: legal actions only, two tight and four loose, each 
   } finally {
     setBrain(botDecide);
   }
+  return n;
+}
+test('six bots at one table: legal actions only, two tight and four loose, each like itself', async () => {
+  const n = await watch({}, 1000);
   const plays = id => n[id].plays / n[id].hands,
     raises = id => n[id].raises / n[id].hands,
     open = id => n[id].openTo / n[id].opens,
@@ -299,6 +312,79 @@ test('six bots at one table: legal actions only, two tight and four loose, each 
   for (const id of [JOE, DWAN]) assert.ok(bets(id) > 1.3 * bets(SC), `Joe and dwan bet, sc doesn't: ${says}`);
   for (const id of [JOE, TURING, KMETSCH, DWAN])
     assert.ok(n[id].limps < 0.03 * n[id].hands, `${id} doesn't limp: ${says}`);
+});
+
+test('the squid game: with squids to win the bots play many more hands, each still like itself', async () => {
+  const off = await watch({}, 400),
+    on = await watch({ squid: true, straddle: true }, 400),
+    plays = (n, ...ids) => ids.reduce((sum, id) => sum + n[id].plays / n[id].hands, 0) / ids.length,
+    all = Object.values(BOT),
+    says = JSON.stringify([off, on]);
+  const { JOE, SC, ST, TURING, KMETSCH, DWAN } = BOT;
+  assert.ok(plays(on, ...all) > 1.2 * plays(off, ...all), says);
+  assert.ok(plays(on, JOE, DWAN) > plays(on, ST, TURING), `Joe and dwan play the most: ${says}`);
+  assert.ok(plays(on, ST, TURING) > plays(on, SC, KMETSCH), `sc and Kmetsch the least: ${says}`);
+  const others = all.filter(id => id !== SC).reduce((sum, id) => sum + on[id].raises, 0) / 5;
+  assert.ok(on[SC].raises < 0.65 * others, `sc is timid: ${says}`);
+});
+
+test('what a pot is worth beside its chips: the difference its squids make at the end of the round', () => {
+  enterBots('practice');
+  const S = state.S,
+    [you, joe, sc] = S.seats;
+  assert.equal(prizeOf(0), 0, 'nothing without the squid game');
+  for (const p of S.seats) Object.assign(p, handFields(), { inHand: true });
+  // the last two squids: whoever wins this pot ends the round. You and Joe have none, the others are worth 6, 2, 2, 1, 1
+  const got = { local: 0, [joe.id]: 0, [sc.id]: 3 };
+  S.seats.slice(3).forEach((p, k) => (got[p.id] = [2, 2, 1, 1][k]));
+  S.squid = { round: 1, total: 11, left: 2, more: 0, got, over: false };
+  const rivals = (...who) => S.seats.forEach(p => (p.folded = !who.includes(p)));
+  const about = (i, squids, what) =>
+    assert.ok(Math.abs(prizeOf(i) - 2 * squids) < 1e-6, `${what}: ${prizeOf(i)}`);
+  rivals(you, joe);
+  about(0, 2 + 14, 'against Joe you get his 2, or pay everyone 14');
+  about(1, 2 + 14, 'and he you');
+  rivals(you, sc);
+  about(0, 2 + 26, 'sc would have five, worth 20: 26 to pay');
+  about(2, 2 * 20 - 6, 'who gets 20 from two players, or 6 from the one who is left');
+  // at the start of a round it is about the same for everyone
+  S.squid = { round: 1, total: 11, left: 11, more: 0, got: Object.fromEntries(Object.keys(got).map(k => [k, 0])), over: false }; // prettier-ignore
+  rivals(...S.seats);
+  const all = S.seats.map((p, i) => prizeOf(i) / 2);
+  assert.ok(Math.min(...all) > 5 && Math.max(...all) < 2 * Math.min(...all), all.join());
+  S.squid.over = true;
+  assert.equal(prizeOf(0), 0, 'nothing once it is settled');
+});
+
+test('a hand counts as one so much better: the starting hand nearest to a place', () => {
+  for (const hole of ['Ah Ad', 'Kh Qh', 'Kh Qd', '8c 7c', '7h 2d']) {
+    const place = startPlace(cards(hole)),
+      near = handAt(place);
+    assert.notEqual(near[0], near[1]);
+    assert.ok(Math.abs(startPlace(near) - place) < 1e-9, hole);
+    assert.ok(Math.abs(startPlace(handAt(place / 2)) - place / 2) < 0.01, hole);
+  }
+});
+
+test('抓位: the bots take the straddle for the big blind, and raise over it by more', async () => {
+  state.setSPEED(0);
+  enterBots('practice');
+  const S = state.S;
+  S.rules = { straddle: true };
+  for (const p of S.seats) Object.assign(p, { stack: 200, chips: tidyTarget(200) });
+  await startHand();
+  const seen = i => look(i, state.H[i], kindOf),
+    style = { n: 5, open: 3, big: 0 };
+  assert.equal(S.currentBet, 4);
+  assert.deepEqual(
+    [S.strPos, S.bbPos, S.sbPos, S.dealer].map(i => seen(i).seat),
+    [6, 5, 5, 0],
+  );
+  const dealer = seen(S.dealer),
+    blind = seen(S.bbPos);
+  assert.equal(choices(dealer, style)[1], null, 'who never just calls the blind does not call the straddle');
+  assert.equal(choices(blind, style)[1], 2, 'a blind may');
+  assert.equal(choices(dealer, style)[2], 4.5, 'three big blinds and a half more');
 });
 
 test('reads: how a player has played so far decides what kind of player the bots see', () => {

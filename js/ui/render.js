@@ -23,7 +23,7 @@ import { drawAll } from './notes.js';
 import { closeSheet, openSheet, renderSheet, sheetNow } from './sheet.js';
 import { renderTable } from './table-view.js';
 
-const AT_TABLE = ['bank', 'player', 'records', 'exit', 'overtime']; // sheets that go when the table does
+const AT_TABLE = ['bank', 'player', 'records', 'squid', 'exit', 'overtime']; // sheets that go when the table does
 let OVERTIME_SEEN = '';
 
 export function render() {

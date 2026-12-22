@@ -28,6 +28,8 @@ export class Lobby {
           pw: !!r.pw,
           sb: r.sb | 0,
           bb: r.bb | 0,
+          squid: !!r.squid,
+          straddle: !!r.straddle,
           host: String(r.host || '').slice(0, 16),
           t: now,
         };
@@ -38,7 +40,7 @@ export class Lobby {
     const list = Object.values(rooms)
       .sort((a, b) => b.online - a.online || b.t - a.t)
       .slice(0, 30)
-      .map(({ code, n, online, pw, sb, bb, host }) => ({ code, n, online, pw, sb, bb, host }));
+      .map(({ t, ...room }) => room);
     return new Response(JSON.stringify(list), { headers: { 'content-type': 'application/json' } });
   }
 }

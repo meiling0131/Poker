@@ -29,6 +29,7 @@ const KEEP = [
   ['.card.face', 5],
   ['.stk', 4],
   ['.pot', 3],
+  ['.catch>*', 3],
   ['.won', 4],
   ['.bet', 3],
   ['.nm', 2],

@@ -1,14 +1,16 @@
 // Table animations: hole cards dealt from the middle, board cards flipping in, bets sliding into the
-// pot, the pot sliding to the winner, and the sounds that go with them (sfx in fx.js).
+// pot, the pot sliding to the winner, everyone going to a new seat, and the sounds that go with them (sfx in fx.js).
 // The table is redrawn on every change, so an animation is a start time, not a DOM node: a card that is
 // still mid-flight when it is redrawn gets a negative animation-delay and carries on where it was.
 // Chips that move between redraws (a bet that is now in the pot) fly as copies in a fixed overlay.
 import { BETTING, DEAL_STEP } from '../config.js';
 import { sfx } from '../fx.js';
-import { S, SESSION } from '../state.js';
+import { S, SESSION, view } from '../state.js';
+import { squidsOf } from '../squid.js';
 import { bookKey, potTotal } from '../table.js';
 import { amountChips } from './chips-view.js';
 import { fmt } from '../util.js';
+import { squids } from './faces.js';
 import { COUNTING } from './morph.js';
 
 const DEAL_DUR = 380,
@@ -17,7 +19,12 @@ const DEAL_DUR = 380,
   FLIP_STEP = 150,
   COLLECT = 380,
   TO_WINNER = 520,
-  MUCK = 420;
+  MUCK = 420,
+  FINES = 1300, // from the pot's arrival until the fines of a squid round are paid
+  GATHER = 560,
+  SHUFFLE = 320,
+  TO_SEAT = 440,
+  SEAT_STEP = 120;
 const reduced = () => {
   try {
     return matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden;
@@ -32,6 +39,26 @@ let flips = { hand: -1, t: {} };
 let queue = []; // chips to fly once the new table is on screen
 export const GREW = new Set(); // seats whose bet went up in this redraw (the chips pop out of the stack)
 let rolls = []; // numbers to count up or down once the new table is on screen: [selector, from, to, delay]
+let moving = null; // new seats have been drawn: where everyone sat, by bookKey
+
+// ---- the squid game (js/squid.js) ----
+// The squids of a pot belong to its winner once they have flown there, and fines are paid a moment later. Until then the
+// table shows what was before. hand: the one this is about; k, n: who gets how many; at, paid: when.
+let prize = { hand: -1 };
+const notYet = when => prize.hand === S.hand && Date.now() < prize[when];
+export const squidsNow = p => (squidsOf(p) || 0) - (prize.k === bookKey(p) && notYet('at') ? prize.n : 0);
+// this player's have just landed
+export const landed = p => prize.hand === S.hand && prize.k === bookKey(p) && !notYet('at');
+export const finesPaid = () => S.street === 'done' && !!S.squid?.msg.length && !notYet('paid');
+export const fineOf = p => (finesPaid() ? p.fine : 0);
+export const stackNow = p => p.stack - (notYet('paid') && !p.leaving ? p.fine : 0);
+// the table once more, `ms` from now, unless it has moved on
+function again(ms) {
+  const { hand } = S;
+  setTimeout(() => {
+    if (S && S.hand === hand && S.street === 'done') view.render();
+  }, ms);
+}
 
 // Players may take their time, but then one of them acts, or the next hand is dealt. When more than that is new, nobody
 // was looking. (A player who has left folds along with the one before, so two at once are still nothing special.)
@@ -52,6 +79,10 @@ export function sync() {
   // another table, or back from a while away (another tab, another app): just show the table as it is now, silently.
   // (Reduced motion still gets the sounds: its animations are switched off in the CSS.)
   if (!prev || prev.session !== SESSION || document.hidden || (now - prev.t > 4000 && missedSome())) return;
+  if (S.drawn && S.drawn !== prev.drawn) {
+    moving = prev.seatAt;
+    return;
+  }
   S.seats.forEach((p, i) => {
     if ((p.bet || 0) > (prev.bets[i] || 0) && prev.hand === S.hand) GREW.add(i);
   });
@@ -117,12 +148,34 @@ export function sync() {
       });
     if (winners.length) sfx('pot', lone != null && inPot <= 0 ? 0 : delay); // as the chips leave for the winner
     winAt = delay + TO_WINNER * 0.6;
+    if (S.squid) {
+      const { last, msg } = S.squid,
+        at = delay + TO_WINNER;
+      prize = { hand: S.hand, ...last, at: now + at, paid: msg.length ? now + at + FINES : 0 };
+      if (last?.n) {
+        queue.push({ kind: 'squids', to: S.seats.findIndex(p => bookKey(p) === last.k), delay, n: last.n });
+        again(at);
+      }
+      if (msg.length) again(at + FINES);
+    }
+  }
+  // the fines of a squid round go to the middle, and from there to everyone who has squids
+  const fines = S.seats.map((p, i) => fineOf(p) - prev.fines[i]),
+    paidIn = fines.some(n => n < 0) ? COLLECT + 60 : 0;
+  fines.forEach((n, i) => {
+    if (n < 0) queue.push({ kind: 'fine', from: i, amount: -n });
+    if (n > 0) queue.push({ kind: 'pot', to: i, delay: paidIn, amount: n });
+  });
+  if (fines.some(n => n > 0)) {
+    sfx('pot', paidIn);
+    winAt = paidIn + TO_WINNER * 0.6;
   }
   // stacks and the pot count to their new values (a winner's stack waits for the chips to arrive)
   S.seats.forEach((p, i) => {
-    const was = prev.stacks[i];
-    if (was != null && was !== p.stack)
-      rolls.push([`[data-i="${i}"] .stk .num`, was, p.stack, p.win ? winAt : 0]);
+    const was = prev.stacks[i],
+      is = stackNow(p);
+    if (was != null && was !== is)
+      rolls.push([`[data-i="${i}"] .stk .num`, was, is, fines[i] > 0 || (p.win && !fines[i]) ? winAt : 0]);
   });
   const pot = potTotal();
   if (prev.pot !== pot && pot > 0)
@@ -227,6 +280,11 @@ export function after() {
         .map(el => [el, mid(el.getBoundingClientRect())])
     : [];
   const pot = document.querySelector('#table .pot'),
+    seats = [...document.querySelectorAll('.seat[data-i]')].map(el => [
+      el,
+      bookKey(S.seats[el.dataset.i]),
+      mid(el.getBoundingClientRect()),
+    ]),
     flights = [];
   if (queue.length && pot && !reduced()) {
     const to = mid(pot.getBoundingClientRect());
@@ -245,19 +303,25 @@ export function after() {
         ]);
       else if (q.kind === 'muck') flights.push([q.html, q.from, to, 0, MUCK, true]);
       else {
-        const at = homeOf(q.to);
-        if (at)
+        const at = homeOf(q.to ?? q.from),
+          chips = () =>
+            `<div class="bet">${amountChips(q.amount)}<span class="num">${fmt(q.amount)}</span></div>`;
+        if (!at) continue;
+        if (q.kind === 'fine') flights.push([chips(), at, to, 0, COLLECT]);
+        else if (q.kind === 'squids')
           flights.push([
-            `<div class="bet">${amountChips(q.amount)}<span class="num">${fmt(q.amount)}</span></div>`,
-            to,
+            `<div class="gives">${squids(q.n)}</div>`,
+            prev.givesAt || to,
             at,
             q.delay,
             TO_WINNER,
           ]);
+        else flights.push([chips(), to, at, q.delay, TO_WINNER]);
       }
     }
   }
   queue = [];
+  const gives = document.querySelector('#table .gives');
   // the table as drawn now
   const betAt = {},
     betHTML = {},
@@ -288,7 +352,11 @@ export function after() {
     board2: S.board2 ? S.board2.length : null,
     pot: potTotal(),
     bets: S.seats.map(p => p.bet || 0),
-    stacks: S.seats.map(p => p.stack),
+    stacks: S.seats.map(stackNow),
+    fines: S.seats.map(fineOf),
+    drawn: S.drawn,
+    seatAt: Object.fromEntries(seats.map(([, k, at]) => [k, at])),
+    givesAt: gives && mid(gives.getBoundingClientRect()),
     folded: S.seats.map(p => !!p.folded),
     betAt,
     betHTML,
@@ -302,6 +370,46 @@ export function after() {
   }
   for (const f of flights) fly(...f);
   for (const r of rolls.splice(0)) roll(...r);
+  if (moving && d && !reduced()) newSeats(seats, moving, d);
+  moving = null;
+}
+// Everyone goes to the middle, the order there changes, and one after the other they sit down where they were drawn.
+function newSeats(seats, was, middle) {
+  const all = GATHER + SHUFFLE + SEAT_STEP * (seats.length - 1) + TO_SEAT;
+  seats.forEach(([el, k, at], j) => {
+    const from = was[k];
+    if (!from) return;
+    const to = (x, y, more = '') => `translate(${Math.round(x - at.x)}px,${Math.round(y - at.y)}px)${more}`,
+      side = j % 2 ? 1 : -1,
+      heap = s => to(middle.x + 22 * s, middle.y, ` rotate(${9 * s}deg) scale(.86)`),
+      leaves = GATHER + SHUFFLE + SEAT_STEP * j,
+      easing = 'cubic-bezier(.5,0,.2,1)';
+    sfx('deal', leaves);
+    el.animate(
+      [
+        { transform: to(from.x, from.y), easing },
+        { transform: heap(side), offset: GATHER / all, easing },
+        { transform: heap(-side), offset: (GATHER + SHUFFLE / 2) / all, easing },
+        { transform: heap(side), offset: (GATHER + SHUFFLE) / all },
+        { transform: heap(side), offset: leaves / all, easing },
+        { transform: 'none', offset: (leaves + TO_SEAT) / all },
+        { transform: 'none' },
+      ],
+      { duration: all },
+    );
+    // names and chips would lie on top of each other there
+    for (const text of el.querySelectorAll('.nm,.stk'))
+      text.animate(
+        [
+          { opacity: 1 },
+          { opacity: 0, offset: GATHER / 2 / all },
+          { opacity: 0, offset: (leaves + TO_SEAT / 2) / all },
+          { opacity: 1, offset: (leaves + TO_SEAT) / all },
+          { opacity: 1 },
+        ],
+        { duration: all },
+      );
+  });
 }
 let layer = null;
 function fly(html, from, to, delay, dur, fade) {

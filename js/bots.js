@@ -5,13 +5,16 @@
 // raising as many and betting as often as its style asks for — two tight ones, Kmetsch aggressive and sc timid, and
 // four loose ones, of whom Joe and dwan bet at every chance (tools/bots/policy.h). What is left for here are their
 // favourite plays, and only where they cost next to nothing. The bots see what everyone sees: their own cards, the
-// board, this hand's actions and the table's statistics. Heads up at the 单挑 practice table Turing plays the strategy
-// it was trained to there (turing.js) and comes here only if that fails.
+// board, this hand's actions and the table's statistics. The networks know neither the squid game nor a straddle: here
+// a pot counts for what its squids are worth as well, and in strategy.js whoever straddles is the big blind. Heads up
+// at the 单挑 practice table Turing plays the strategy it was trained to there (turing.js) and comes here only if that
+// fails.
 import { BOT_STYLE } from './config.js';
 import { setBrain } from './engine.js';
 import { BB } from './settings.js';
+import { nextPot, worth } from './squid.js';
 import { H, S } from './state.js';
-import { choices, judge, look } from './strategy.js';
+import { choices, handAt, judge, look, startPlace } from './strategy.js';
 import { bookKey, maxRaiseTo, minRaiseTo } from './table.js';
 import { botSay } from './talk.js';
 
@@ -125,15 +128,64 @@ function bluffCycle(p, d, c) {
   if ((p.real || 0) >= REAL_HANDS) Object.assign(p, { bluffing: true, bh: S.hand });
 }
 
+// ---- squids ----
+// In the squid game (squid.js) a pot is worth more than its chips: whoever wins it ends the round so much better off than
+// if someone else had. To see by how much, the bots play the rest of the round in their heads, again and again, with
+// every pot to come going to just anyone.
+const TRIES = 200,
+  ENDS = new WeakMap(); // S.squid → {hand, keys, ends}: how the round ends for each player, by who wins this hand
+function endsOf(q) {
+  const was = ENDS.get(q),
+    keys = Object.keys(q.got),
+    n = keys.length;
+  if (was?.hand === S.hand && was.keys.length === n) return was;
+  const now = keys.map(k => q.got[k]),
+    ends = keys.map(() => new Float64Array(n));
+  for (let r = 0; r < TRIES; r++) {
+    const luck = Array.from({ length: q.left }, () => Math.floor(Math.random() * n));
+    for (let first = 0; first < n; first++) {
+      const got = [...now];
+      let { left, more } = q,
+        without = got.filter(x => !x).length;
+      for (let k = first, t = 0; left && (without > 1 || !t); k = luck[t++], more = 0) {
+        const gives = nextPot({ total: q.total, left, more });
+        if (!got[k]) without--;
+        got[k] += gives;
+        left -= gives;
+      }
+      const fine = got.reduce((sum, x) => sum + worth(x), 0);
+      got.forEach((x, k) => (ends[first][k] += (x ? without * worth(x) : -fine) / TRIES));
+    }
+  }
+  const all = { hand: S.hand, keys, ends };
+  ENDS.set(q, all);
+  return all;
+}
+// what winning this pot is worth to seat i, beside the chips
+export function prizeOf(i) {
+  const q = S.squid;
+  if (!q || q.over) return 0;
+  const { keys, ends } = endsOf(q),
+    at = p => keys.indexOf(bookKey(p)),
+    me = at(S.seats[i]),
+    rivals = S.seats.filter((p, k) => k !== i && p.inHand && !p.folded).map(at).filter(k => k >= 0); // prettier-ignore
+  if (me < 0 || !rivals.length) return 0;
+  const lost = rivals.reduce((sum, k) => sum + ends[k][me], 0) / rivals.length;
+  return Math.max(0, ends[me][me] - lost) * S.stakes.bb;
+}
+
 // ---- a decision ----
 const RARE = 0.04, // what the strategy would do less often than this is noise
   FREE = 0.05, // what gives up more than this part of a pot is done less often, the more it gives up the less
-  CARE = 15;
+  CARE = 15,
+  KEEN = 20; // a prize of so many big blinds, and they play twice as many hands
 export function botDecide(p, i) {
   const style = BOT_STYLE[p.id] || BOT_STYLE.ubot00000nailong,
-    c = look(i, H[i], kindOf),
-    to = choices(c, style),
-    m = { ...judge(c, style, to), to, size: 1, sharp: 1 };
+    c = look(i, H[i], kindOf, prizeOf(i)),
+    to = choices(c, style);
+  // with squids to win everyone plays more hands, each in its own way: a hand counts as one that much better
+  if (!c.street && c.prize) c.hole = handAt(startPlace(c.hole) / (1 + c.prize / KEEN));
+  const m = { ...judge(c, style, to), to, size: 1, sharp: 1 };
   m.w = m.often;
   // a person seen for only a few hands is still mostly like anyone
   const you =

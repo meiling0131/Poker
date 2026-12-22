@@ -10,8 +10,8 @@ const { Room } = await import('../server/room.js');
 const { Lobby } = await import('../server/lobby.js');
 const { BETTING } = await import('../js/config.js');
 
-async function connect(room, code, uid, create, pw = '') {
-  const q = `uid=${uid}&token=${uid}-secret-token-xyz${create ? '&create=1&sb=1&bb=2' : ''}${pw ? `&pw=${pw}` : ''}`;
+async function connect(room, code, uid, create, pw = '', more = '') {
+  const q = `uid=${uid}&token=${uid}-secret-token-xyz${create ? '&create=1&sb=1&bb=2' : ''}${pw ? `&pw=${pw}` : ''}${more}`;
   const res = await room.fetch({ url: `https://verve.test/room/${code}?${q}` });
   assert.equal(res.status, 101);
   const ws = room.ctx.getWebSockets().at(-1);
@@ -159,7 +159,7 @@ test('rooms: a code frees up after the room has sat empty for long enough', asyn
   assert.deepEqual(Object.keys(r.tokens), ['newbie4']);
 });
 
-test('rooms are listed while somebody is connected, with seats, stakes and the lock', async () => {
+test('rooms are listed while somebody is connected, with seats, stakes, games and the lock', async () => {
   const lobby = new Lobby(fakeCtx());
   const env = {
     LOBBY: {
@@ -170,7 +170,7 @@ test('rooms are listed while somebody is connected, with seats, stakes and the l
   const list = async () => (await lobby.fetch(new Request('https://lobby/list'))).json();
   const ctx = fakeCtx(),
     r = new Room(ctx, env);
-  const a = await connect(r, 'LISTED', 'owner05', true, 'pw-hash');
+  const a = await connect(r, 'LISTED', 'owner05', true, 'pw-hash', '&squid=1&straddle=0');
   for (let i = 0; i < 20 && !r.c.S.seats.length; i++) runNextTimer();
   await new Promise(res => setImmediate(res)); // timers are faked; let the report reach the lobby
   const [room] = await list();
@@ -180,6 +180,7 @@ test('rooms are listed while somebody is connected, with seats, stakes and the l
   assert.equal(room.online, 1);
   assert.equal(room.sb, 1);
   assert.equal(room.bb, 2);
+  assert.deepEqual([room.squid, room.straddle], [true, false]);
   assert.equal(room.host, 'owner05');
   ctx.getWebSockets().length = 0;
   r.webSocketClose(a.ws);

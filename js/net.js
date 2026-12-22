@@ -4,7 +4,7 @@
 //   rooms/R/seats/<uid>     my seat doc: my writes go to the server, which runs the game
 // Owner commands (approve a buy-in, remove a player, reset) go through serverCmd().
 import { SERVER_URL } from './config.js';
-import { BB, SB } from './settings.js';
+import { BB, RULES, SB } from './settings.js';
 import { M } from './state.js';
 import { store } from './util.js';
 
@@ -46,7 +46,7 @@ export async function hashPw(room, pw) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`verve:${room}:${pw}`));
   return Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
 }
-// rooms people are in right now, for the 好友 sheet: [{code,n,online,pw,sb,bb,host}]
+// rooms people are in right now, for the 好友 sheet: [{code,n,online,pw,sb,bb,squid,straddle,host}]
 export async function fetchRooms() {
   const r = await fetch(serverUrl() + '/rooms', { cache: 'no-store' });
   if (!r.ok) throw new Error('rooms ' + r.status);
@@ -62,12 +62,15 @@ const PING_EVERY = 20000,
   ANSWER_IN = 5000,
   CONNECT_IN = 10000;
 // The room R ('solo': this player's own table against the bots at these blinds), as this player
-function address(base, id, R, { sb, bb, create, pw }) {
+function address(base, id, R, { sb, bb, rules, create, pw }) {
   const solo = R === 'solo',
     u = new URL(base.replace(/^http/, 'ws') + (solo ? '/solo' : '/room/' + R)),
     ask = { sync: 1, uid: id.uid, token: id.token };
   if (create) ask.create = 1;
-  if (solo || create) Object.assign(ask, { sb, bb });
+  if (solo || create) {
+    Object.assign(ask, { sb, bb });
+    for (const k in rules) ask[k] = Number(rules[k]);
+  }
   if (solo) ask.bots = 1;
   if (pw) ask.pw = pw;
   for (const k in ask) u.searchParams.set(k, ask[k]);
@@ -140,7 +143,7 @@ export function serverDb(base, id) {
     mySeat = null;
     gotTable = gotSeat = false;
     refused = false;
-    const how = { sb: SB, bb: BB, create: M.creating, pw: M.roomPw },
+    const how = { sb: SB, bb: BB, rules: RULES, create: M.creating, pw: M.roomPw },
       s = (sock = new WebSocket(address(base, id, R, how)));
     let revision = 0,
       syncing = false;

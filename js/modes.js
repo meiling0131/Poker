@@ -16,7 +16,7 @@ import {
 } from './net.js';
 import { dayIsOver, fetchPlayer, forgetIdentity } from './player.js';
 import { commit, leaveTable, normRoom, startOnline } from './online.js';
-import { PLAY_MODE, PRESET, PRESETS, applyPreset, loadStake, setPLAY_MODE } from './settings.js';
+import { PLAY_MODE, PRESET, PRESETS, RULES, applyPreset, loadStake, setPLAY_MODE } from './settings.js';
 import {
   GEN,
   LOBBY,
@@ -183,6 +183,7 @@ export function enterBots(mode = PLAY_MODE, buy = true) {
   M.online = false;
   M.ready = true;
   newBotsTable();
+  S.rules = { ...RULES };
   commit();
   maybeStart();
 }

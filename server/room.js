@@ -23,6 +23,7 @@ import {
 import { approveBuy, commit, kick, reapplySeatDocs, unkick } from '../js/online.js';
 import { PRESETS, adoptStake, buyOf, stakeOf, useStake, validStake } from '../js/settings.js';
 import { setSPEED } from '../js/state.js';
+import { leaveFine } from '../js/squid.js';
 import { cashOutStack, ledger, setOnCashOut, setOnChips, upgradeBots } from '../js/table.js';
 import { addBought, payChips } from '../js/chips.js';
 import { BETTING, BOT_NAMES } from '../js/config.js';
@@ -72,18 +73,24 @@ const MESSAGE_MAX = 4096;
 const REMARK = {
   sb: 'Small blind.',
   bb: 'Big blind.',
+  straddle: 'Straddle.',
   call: 'Call.',
   raise: 'Raise.',
   allin: 'All-in.',
   won: 'Pot won.',
   back: 'Uncalled bet returned.',
   void: 'Hand cancelled.',
+  fine: 'Squid game fine.',
+  prize: 'Squid game prize.',
 };
-const FROM_POT = new Set(['won', 'back', 'void']);
+const FROM_POT = new Set(['won', 'back', 'void', 'prize']);
 const CANCELLED = '超时没打完，这手牌作废，下注已全额退回';
 // a table can only be opened at one of the lobby's stakes
 const stakesIn = url =>
   stakeOf(Number(url.searchParams.get('sb')), Number(url.searchParams.get('bb'))) || PRESETS[0];
+// what else is played there (js/settings.js, RULES)
+const rulesIn = url =>
+  Object.fromEntries(['squid', 'straddle'].map(k => [k, url.searchParams.get(k) === '1']));
 // A player has one regular table per stake, named by their id and the blinds: u3k9x0q2m7c1v8z5:2/5
 export function soloCode(uid, url) {
   const p = stakesIn(url);
@@ -421,6 +428,12 @@ export class Room {
       p = this.seatOf(uid);
     return !!(S && p && p.inHand && !p.folded && (BETTING.includes(S.street) || S.street === 'dealing'));
   }
+  // Chips off the table: down to a buy-in, or all of them. Not all by someone who then could get up without paying what
+  // that costs (js/squid.js).
+  canTake(p, amt) {
+    const left = p ? p.stack - amt : -1;
+    return left >= this.buy || (left === 0 && !leaveFine(p, this.c.S));
+  }
   markMove(uid, delta) {
     this.run(() => {
       const p = st.S && st.S.seats.find(q => q.uid === uid);
@@ -450,10 +463,9 @@ export class Room {
       }
       if (balance == null) return this.tell(uid, { ok: false, code: 'identity' });
       const p = this.seatOf(uid),
-        stack = p ? p.stack : 0,
-        left = stack + delta;
+        stack = p ? p.stack : 0;
       if (delta > 0 && balance < delta) return this.tell(uid, { ok: false, code: 'funds', balance, stack });
-      if (delta < 0 && (!p || left < 0 || (left > 0 && left < this.buy)))
+      if (delta < 0 && !this.canTake(p, -delta))
         return this.tell(uid, { ok: false, code: 'chips', balance, stack });
       const old = this.moves[uid];
       if (old?.reserved || old?.applying || old?.opening)
@@ -557,9 +569,8 @@ export class Room {
     let took = move.reserved;
     if (!took)
       this.run(() => {
-        const p = st.S.seats.find(q => q.uid === uid),
-          left = p ? p.stack - amt : -1;
-        if (!p || left < 0 || (left > 0 && left < this.buy)) return;
+        const p = st.S.seats.find(q => q.uid === uid);
+        if (!this.canTake(p, amt)) return;
         payChips(p, amt);
         p.stack -= amt;
         ledger(p, 'cash', amt);
@@ -628,6 +639,8 @@ export class Room {
   }
   // a stack taken home on leaving; any pending buy or cash-out is cancelled
   takeHome(uid, amt) {
+    const S = this.c.S;
+    if (S?.squid && !S.closing) this.syncChips(); // their squids are gone, and getting up costs the others less
     if (!amt) return this.syncChips([uid]);
     this.owed.push({ uid, amt, ref: txId() });
     delete this.scores[uid];
@@ -667,7 +680,7 @@ export class Room {
   onChips(kind, p, amt) {
     const at = Date.now();
     if (kind === 'done') return this.closeHand(handRows(st.S));
-    if (kind === 'cancelled') return this.closeHand();
+    if (kind === 'cancelled' || kind === 'settled') return this.closeHand();
     if (kind === 'rebuy') {
       const id = txId();
       this.chipQ.push([
@@ -745,13 +758,16 @@ export class Room {
   }
   // What someone has at this table, for the live board and the lobby: the stack, a buy-in held back for the next hand, or
   // what they paid while waiting for a seat. What they have put in the pot is theirs until they fold or lose, but not once
-  // they got up: a pot they still win goes straight home.
+  // they got up: a pot they still win goes straight home. Less what getting up would cost them (js/squid.js): the lobby
+  // offers just what would come home.
   chipsOf(uid) {
     const S = this.c.S,
       p = S?.seats.find(q => q.uid === uid);
     if (!p) return this.held[uid] || 0;
     const plays = this.liveHand() && p.inHand && !p.folded && (!p.leaving || S.kicked?.[uid]);
-    return p.stack + p.qBuy * this.buy + (plays ? p.total : 0);
+    const has = p.stack + p.qBuy * this.buy,
+      home = has + (plays ? p.total : 0) - leaveFine(p, S, has);
+    return home || Math.min(1, has); // with nothing here the lobby would not offer the way back
   }
   // to be written: everyone's, or that of one
   syncChips(uids = (this.c.S?.seats || []).filter(p => p.kind === 'human' && p.uid).map(p => p.uid)) {
@@ -899,17 +915,17 @@ export class Room {
       }
     }
   }
-  // the new day: a friends room keeps its code, its stakes and its password, and starts over with nobody in it, since
-  // yesterday's ids never come back. Whoever comes in first owns it (fetch). A regular table stays closed until its
-  // owner comes back (fetch then starts them at a fresh one)
+  // the new day: a friends room keeps its code, its stakes, what is played and its password, and starts over with nobody
+  // in it, since yesterday's ids never come back. Whoever comes in first owns it (fetch). A regular table stays closed
+  // until its owner comes back (fetch then starts them at a fresh one)
   reopen() {
     const S = this.c.S;
     if (!S || S.mode === 'bots' || !S.closing) return;
     this.tokens = {};
     this.run(() => {
-      const { room, stakes } = st.S;
+      const { room, stakes, rules } = st.S;
       newOnlineTable();
-      Object.assign(st.S, { ownerUid: null, room, stakes });
+      Object.assign(st.S, { ownerUid: null, room, stakes, rules });
       setSEATDOCS({});
       setH([]);
       commit();
@@ -1079,12 +1095,12 @@ export class Room {
           const human = st.S.seats.find(p => p.kind === 'human');
           if (human) human.uid = uid;
         } else newOnlineTable();
-        Object.assign(st.S, { ownerUid: uid, room: code, stakes });
+        Object.assign(st.S, { ownerUid: uid, room: code, stakes, rules: rulesIn(url) });
         adoptStake();
         commit();
         maybeStart();
       });
-    }
+    } else if (solo && url.searchParams.has('squid')) this.c.S.rules = rulesIn(url); // from the next hand, or squid round, on
     // read again: a table starting over (above) may just have paid its stacks home
     let balance = null;
     if (this.real) {
@@ -1127,6 +1143,8 @@ export class Room {
             pw: !!this.pw,
             sb: S.stakes && S.stakes.sb,
             bb: S.stakes && S.stakes.bb,
+            squid: !!S.rules?.squid,
+            straddle: !!S.rules?.straddle,
             host: (this.c.SEATDOCS[S.ownerUid] || {}).name || '',
           }
         : { code: this.code, gone: true };

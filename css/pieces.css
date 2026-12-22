@@ -21,6 +21,10 @@
 .seat.turn .cog,.shows .cog{animation:cog .62s cubic-bezier(.6,0,.3,1) infinite}
 @keyframes cog{to{transform:rotate(45deg)}}
 .dealer{width:.18rem;height:.18rem;border-radius:50%;background:var(--paper);color:var(--text);font:700 .11rem/.18rem var(--fig);text-align:center;box-shadow:var(--edge)}
+/* a squid, and how many of them someone has */
+.squid{flex:none;width:.2rem;height:.2rem;overflow:visible}
+.catch>span,.gives{display:flex;align-items:center}
+.catch .num,.gives .num{font-size:.15rem;line-height:1;color:var(--ink)}
 
 /* chips: discs of the same paper as the faces, seen from above like the cards, each lying over the one before it.
    --d is how wide they are, --s how much of each shows under the next, --k which one it is, --foot the room below */

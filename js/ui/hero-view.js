@@ -37,13 +37,14 @@ import { canAct, canRaise, isKicked, isOwner, mySeat, myTurn } from '../table.js
 import { EMOJIS, EMO_OPEN } from '../talk.js';
 import { tr } from '../i18n.js';
 import { $, cdSpan, esc, fmt } from '../util.js';
-import { dealCard } from './anim.js';
+import { dealCard, stackNow } from './anim.js';
 import { pushedHTML, towerHTML } from './chips-view.js';
 import { handText, handTexts } from './hand-text.js';
 import { REACTS, mugHTML } from './faces.js';
 import { draw } from './morph.js';
 import { settle } from './notes.js';
 import { cardHTML, icon } from './parts.js';
+import { catchHTML, fineHTML } from './squid-view.js';
 import { betHTML, dealerHTML, faceHTML, heat, myHoleCards, seatName } from './table-view.js';
 import { onTrack, trackHTML } from './track.js';
 
@@ -87,7 +88,7 @@ function handHTML(p, m) {
   const hole = myHoleCards(),
     out = p.folded,
     pushed = sizerIsOpen() ? csum(PUSH) : 0,
-    left = p.stack - pushed;
+    left = stackNow(p) - pushed;
   const cards = [0, 1].map(k =>
     hole
       ? cardHTML(hole[k], p.win || (p.shown && !out) ? heat(hole[k]) : '', dealCard(m, k, true))
@@ -99,7 +100,7 @@ function handHTML(p, m) {
   const what = out ? tr('已弃牌') : b && b.change > 0 && b.type ? tr('找零 {n}', { n: fmt(b.change) }) : said;
   // what lies in front of you: your bet, and the chips you are adding to it
   const front =
-    p.bet > 0 || pushed ? `${p.bet > 0 ? betHTML(p, m) : ''}${pushed ? pushedHTML(PUSH) : ''}` : '';
+    p.bet > 0 || pushed ? `${p.bet > 0 ? betHTML(p, m) : ''}${pushed ? pushedHTML(PUSH) : ''}` : fineHTML(p);
   return `<div class="me${out ? ' out' : ''}${canPlay() ? ' turn' : ''}${p.win ? ' win' : ''}" data-i="${m}">
     <div class="spot own">${front}</div>
     <div class="hc">${cards.join('')}</div>
@@ -107,6 +108,7 @@ function handHTML(p, m) {
       <div class="purse">
         ${hasBank() ? `<button type="button" class="stk" data-bank="1" data-home="${m}" aria-label="${tr('筹码 {n}，买入或取出', { n: fmt(left) })}"><span class="num" data-n="${left}">${fmt(left)}</span>${icon('plus')}</button>` : `<span class="stk" data-home="${m}"><span class="num" data-n="${left}">${fmt(left)}</span></span>`}
         ${p.inHand ? dealerHTML(m) : ''}
+        ${catchHTML(p, true)}
         ${faceHTML(p, 'local', ` data-emo-open="1" aria-label="${tr('表情')}" aria-expanded="${EMO_OPEN}"`)}
       </div>
       <div class="what">${what}</div>
@@ -220,7 +222,7 @@ function waitRow(p, m) {
       return { key: 'next', cls: 'one', html: button('main', 'data-a="next"', tr('下一手') + kbd('N')) };
     return words(S.nextAt ? tr('{s} 秒后发牌', { s: cdSpan(S.nextAt) }) : '');
   }
-  if (S.street === 'idle') return S.mode === 'online' ? inviteRow() : words('');
+  if (S.street === 'idle') return S.mode === 'online' && !S.drawn ? inviteRow() : words('');
   if (!p.inHand) return words(tr('下一手加入'));
   if (p.folded) return words('');
   if (R && R.stage === 'vote' && R.voters.includes(m)) {

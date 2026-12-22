@@ -4,11 +4,11 @@ import { fetchRooms } from '../net.js';
 import { tr } from '../i18n.js';
 import { enterOnline, tableLeft } from '../modes.js';
 import { newRoomCode, normRoom } from '../online.js';
-import { PRESET, PRESETS } from '../settings.js';
+import { PRESET, PRESETS, RULES } from '../settings.js';
 import { FLASH, LOBBY, M, setFLASH, view } from '../state.js';
 import { $, esc, fmt } from '../util.js';
-import { canBuy, leftNote } from './lobby-view.js';
-import { icon } from './parts.js';
+import { GAMES, canBuy, leftNote } from './lobby-view.js';
+import { icon, onOff } from './parts.js';
 import {
   closeSheet,
   closeSheets,
@@ -31,12 +31,14 @@ function roomHTML(r) {
   const open = LOBBY.open === r.code,
     facts = [
       r.sb ? `${r.sb}/${r.bb}` : '',
+      r.squid ? tr('鱿鱼游戏') : '',
+      r.straddle ? tr('抓位') : '',
       r.n ? tr('{n} 人在座', { n: r.n }) : '',
       r.online > r.n ? tr('{n} 人旁观', { n: r.online - r.n }) : '',
       r.host ? tr('房主 {name}', { name: esc(r.host) }) : '',
     ].filter(Boolean);
   // a room with a password asks for it in its own row
-  return `<div class="room"><button type="button" class="row" data-open-room="${esc(r.code)}"${r.pw ? ` aria-expanded="${open}"` : ''}><b class="num">${esc(r.code)}</b><span>${facts.join('&emsp;')}</span>${icon(r.pw ? 'lock' : 'next')}</button>
+  return `<div class="room"><button type="button" class="row" data-open-room="${esc(r.code)}"${r.pw ? ` aria-expanded="${open}"` : ''}><b class="num">${esc(r.code)}</b><span>${facts.map(f => `<i>${f}</i>`).join(' ')}</span>${icon(r.pw ? 'lock' : 'next')}</button>
     ${open ? `<form class="line-form" data-form="room-pw"><input id="rjPw" type="password" maxlength="32" placeholder="${tr('房间密码')}" aria-label="${tr('房间密码')}" autocomplete="off" data-focus="1"><button class="btn main">${tr('进入')}</button></form>` : ''}</div>`;
 }
 defineSheets({
@@ -60,7 +62,8 @@ defineSheets({
       title: tr('新建房间'),
       body: `<form data-form="new-room"><label class="field"><span>${tr('房间号')}</span><input id="cpCode" maxlength="8" value="${esc(code)}" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"></label>
         <label class="field"><span>${tr('密码')}</span><input id="cpPw" maxlength="32" placeholder="${tr('选填')}" autocomplete="off"></label>
-        <p class="hint">${tr('盲注 {sb}/{bb}，带入 {buy}。满两人开始，最多十人。', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) })}</p>${why()}<button hidden></button></form>`,
+        <p class="hint">${tr('盲注 {sb}/{bb}，带入 {buy}。满两人开始，最多十人。', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) })}</p><button hidden></button></form>
+        <div class="rows">${GAMES.map(([k, name, about]) => onOff(`data-rule="${k}"`, RULES[k], tr(name), tr(about))).join('')}</div>${why()}`,
       foot: `<button type="button" class="btn main" data-create-room="1">${tr('创建')}</button>`,
     };
   },

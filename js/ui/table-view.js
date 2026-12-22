@@ -5,13 +5,14 @@ import { MYHOLE, H, M, S, SUBMITTED } from '../state.js';
 import { N, bookKey, isAway, mySeat, nameOfUid, names, potTotal } from '../table.js';
 import { $, cdSpan, esc, fmt } from '../util.js';
 import { tr, tx } from '../i18n.js';
-import { GREW, dealCard, flipCard, sync } from './anim.js';
+import { GREW, dealCard, finesPaid, flipCard, stackNow, sync } from './anim.js';
 import { chipsHTML } from './chips-view.js';
 import { handText } from './hand-text.js';
 import { draw } from './morph.js';
 import { settle } from './notes.js';
 import { REACTS, handsHTML, mugHTML } from './faces.js';
 import { cardHTML, plain } from './parts.js';
+import { catchHTML, fineHTML, givesHTML, squidNote } from './squid-view.js';
 
 export const seatName = p => plain(p.kind === 'bot' ? p.name : nameOfUid(p.uid));
 export function myHoleCards() {
@@ -271,17 +272,18 @@ function seatHTML(i, at) {
   return `<div class="${cls.join(' ')}" data-i="${i}" style="${at.seat}">
     <div class="sits" aria-hidden="true">${S.actor === i ? pieHTML() : ''}</div>
     <div class="mc">${cards}</div>
+    ${catchHTML(p)}
     ${faceHTML(p, bookKey(p), ` data-seat="${i}" data-home="${i}" aria-label="${tr('{name} 的数据', { name: esc(name) })}"`, whole ? 'turing-body' : '')}${whole ? handsHTML(cards && !open) : ''}${live ? dealerHTML(i) : ''}
     <div class="nm">${esc(name)}</div>
-    <div class="stk"><span class="num" data-n="${p.stack}">${fmt(p.stack)}</span></div>
+    <div class="stk"><span class="num" data-n="${stackNow(p)}">${fmt(stackNow(p))}</span></div>
   </div>`;
 }
-// In front of a player: their bet, or in a word where they stand.
+// In front of a player: their bet, what a squid round brought or cost them, or in a word where they stand.
 export const betHTML = (p, i) =>
   `<div class="bet${GREW.has(i) ? ' pop' : ''}" data-bet-seat="${i}">${chipsHTML(p.betChips)}<span class="num">${fmt(p.bet)}</span></div>`;
 function spotHTML(i, at) {
   const p = S.seats[i];
-  return `<div class="spot ${at.side}" style="${at.spot}">${p.bet > 0 ? betHTML(p, i) : `<span>${esc(standing(p, i))}</span>`}</div>`;
+  return `<div class="spot ${at.side}" style="${at.spot}">${p.bet > 0 ? betHTML(p, i) : fineHTML(p) || `<span>${esc(standing(p, i))}</span>`}</div>`;
 }
 function standing(p, i) {
   const R = S.runout;
@@ -341,34 +343,46 @@ function centerHTML(m) {
       cardHTML(cards[j], heat(cards[j], k), cards[j] != null ? flipCard(key, j) : ''),
     ).join('')}</div>`;
   return `<div class="center${twice ? ' twice' : ''}">
-    <div class="pot">${pot ? `<span>${tr('底池')}</span><span class="num" data-n="${pot}">${fmt(pot)}</span>` : ''}</div>
+    <div class="pot">${pot ? `<span>${tr('底池')}</span><span class="num" data-n="${pot}">${fmt(pot)}</span>` : ''}${givesHTML()}</div>
     ${row(S.board, 'a', 0)}${twice ? row(S.board2 || R.base, 'b', 1) : ''}
     <div class="note" role="status">${noteHTML(m)}</div>
   </div>`;
 }
-// Under the board: what the table is waiting for, how the hand ended, or just the name printed on the felt.
+// Under the board: what the table is waiting for, how the hand ended, how the squid game stands, or just the name
+// printed on the felt.
 function noteHTML(m) {
   const R = S.runout;
   if (!M.ready) return tr('正在连接');
+  if (finesPaid()) return linesHTML('won paid', ...spoken(S.squid.msg));
   if (S.street === 'done' && S.msg.length) return resultHTML();
   if (R && R.stage === 'vote')
     return m >= 0 && R.voters.includes(m) && !R.votes[m]
       ? tr('剩下的牌发几次？{s} 秒', { s: cdSpan(R.deadline) })
       : tr('等待其他玩家选择');
+  if (S.drawn && !S.closing) return tr('重新抽座位');
   if (S.street === 'idle' && S.mode === 'online') return tr('满两人后开始');
   if (S.street === 'idle' && S.closing) return tr('今日已结束');
   // your own action shows before the server has answered; when that takes long, say so
   if (!M.host && SUBMITTED === S.turn && M.offline) return tr('恢复连接后会提交你的选择');
-  return '<span class="mark" aria-hidden="true">Surpr!se</span>';
+  return squidNote() || '<span class="mark" aria-hidden="true">Surpr!se</span>';
 }
-// How the hand ended: who won what, and with which cards. The dealer's lines are Chinese and name you by your id.
-function resultHTML() {
-  const lines = S.msg.slice(0, 6).map(t =>
+// The dealer's lines are Chinese and name you by your id.
+const spoken = lines =>
+  lines.slice(0, 6).map(t =>
     names(tx(t.replaceAll(`@@${M.me}@@`, tr('你'))))
       .replace(/\u{1F916}\uFE0F?\s*/gu, '')
-      .replace(/(^| · )You (win|take)s /, '$1You $2 ')
+      .replace(/(^| · )You (win|take|pay)s /, '$1You $2 ')
       .replace(/(^| · |、)你 /, m => m.slice(0, -1)),
   );
+const linesHTML = (cls, head, ...more) =>
+  `<div class="${cls}"><b>${head}</b>${more
+    .filter(Boolean)
+    .map(t => `<small>${t}</small>`)
+    .join('')}</div>`;
+// How the hand ended: who won what, and with which cards.
+function resultHTML() {
+  const lines = spoken(S.msg),
+    q = S.squid;
   if (S.board2) return `<div class="won two">${lines.map(t => `<small>${t}</small>`).join('')}</div>`;
   const [head, ...how] = lines[0].split(/ · |，|; /),
     w = S.seats.find(p => p.shown && p.pots.includes(0));
@@ -376,10 +390,9 @@ function resultHTML() {
   const hand = w && S.board.length === 5 ? handText(w.shown.concat(S.board)) : how.join(' · ');
   // the amount at the end of it in the figures of the table
   const said = head.replace(/[\d,]+$/, n => `<span class="num">${n}</span>`);
-  return `<div class="won"><b>${said}</b>${[hand, ...lines.slice(1)]
-    .filter(Boolean)
-    .map(t => `<small>${t}</small>`)
-    .join('')}</div>`;
+  // what they have lies in front of them; a pot nobody won alone says what becomes of its squid instead
+  const stays = q && !q.over && !q.last?.k && tr('鱿鱼留给下一个底池');
+  return linesHTML('won', said, stays || hand, ...lines.slice(1));
 }
 
 // What a player says, or a thing they send, by their seat. It pops in when first drawn and stays until it runs out

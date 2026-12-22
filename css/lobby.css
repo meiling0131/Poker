@@ -34,6 +34,12 @@
 .lay small{margin-top:.06rem;font-size:max(11px,.12rem)}
 .lay [aria-checked="true"]{background:var(--felt);color:var(--f-ink)}
 .lay [aria-checked="true"] b{color:inherit}
+/* what else is played: on or off, in one line each (English needs two) */
+.games{margin-top:.08rem;grid-template-columns:1fr 1fr;white-space:nowrap}
+.games button{height:.5rem;flex-direction:row;gap:.07rem}
+[lang="en"] .games button{flex-direction:column;gap:.045rem}
+.games b{font-size:max(13px,.15rem);font-weight:600}
+.games small{margin:0;font-size:max(10.5px,.115rem)}
 
 .sit{margin-top:.08rem;display:grid;gap:.02rem}
 .sit .ink{width:100%;height:.58rem;font-size:max(15px,.17rem)}
@@ -64,7 +70,7 @@
   .lay button:hover:not([aria-checked="true"]){background:color-mix(in srgb,var(--well),var(--ink) 7%)}
 }
 @media (min-width:900px) and (min-height:501px){
-  .lobby{height:100%;min-height:7rem;padding:4.56rem 0 0;--at:3.78rem;display:grid;grid-template-columns:4.8rem 4rem;justify-content:center;align-items:start;gap:0 1.3rem}
+  .lobby{height:100%;min-height:7rem;padding:4.12rem 0 0;--at:3.36rem;display:grid;grid-template-columns:4.8rem 4rem;justify-content:center;align-items:start;gap:0 1.3rem}
   .lobby-main,.lobby-side{max-width:none;margin:0;padding:0}
   .lobby-head{left:.44rem;right:.32rem;height:.92rem}
   .word{font-size:.28rem}
@@ -77,9 +83,13 @@
   .who{font-size:.18rem}
   .when{font-size:.145rem;margin-top:.03rem}
   .amt{font-size:.56rem}
-  .lay{margin-top:.24rem;gap:.1rem}
-  .lay button{height:.92rem}
+  .lay{margin-top:.2rem;gap:.1rem}
+  .lay button{height:.84rem}
   .lay b{font-size:.29rem}.lay small{font-size:.135rem}
+  .games{margin-top:.1rem}
+  .games button{height:.52rem}
+  [lang="en"] .games button{height:.58rem}
+  .games b{font-size:.17rem}.games small{font-size:.13rem}
   .sit{margin-top:.1rem}
   .sit .ink{height:.64rem;font-size:.18rem}
   .lobby-side{margin-top:.02rem;gap:.36rem}
@@ -101,9 +111,13 @@
   .call,[lang="en"] .call{font-size:.27rem}
   .purse-row{margin-top:.04rem}
   .amt{font-size:.34rem}
-  .lay{margin-top:.08rem}
+  /* all of them in one row */
+  .choices{display:grid;grid-template-columns:4fr 3fr;gap:.08rem;margin-top:.08rem}
+  .lay{margin:0}
+  [lang="en"] .games{grid-template-columns:4fr 3fr}
   .lay button{height:.56rem}
   .lay b{font-size:.2rem}.lay small{margin-top:.03rem}
+  .games b{font-size:max(13px,.145rem)}.games small{display:none}
   .sit .ink{height:.48rem}
   .ways button{min-height:.44rem}
 }

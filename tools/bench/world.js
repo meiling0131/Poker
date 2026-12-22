@@ -36,7 +36,7 @@ function stream() {
     },
   };
 }
-const DECIDE = stream(),
+export const DECIDE = stream(),
   CARDS = stream();
 Math.random = () => DECIDE.next();
 crypto.getRandomValues = a => {

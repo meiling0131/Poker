@@ -1,7 +1,7 @@
 // What the views are built from: the artwork drawn by code (suits, icons, and from faces.js the players' faces and what
 // they send) and the cards.
 import { cardTxt, rankOf, rankStr, suitOf } from '../cards.js';
-import { faceDefs, thingDefs, turingDefs } from './faces.js';
+import { faceDefs, squidDef, thingDefs, turingDefs } from './faces.js';
 
 // ---- artwork ----
 const PIP = {
@@ -19,7 +19,7 @@ export function installArt() {
   );
   document.body.insertAdjacentHTML(
     'afterbegin',
-    `<svg id="art" width="0" height="0" aria-hidden="true"><defs>${pips.join('')}${faceDefs()}${turingDefs()}${thingDefs()}</defs></svg>`,
+    `<svg id="art" width="0" height="0" aria-hidden="true"><defs>${pips.join('')}${faceDefs()}${turingDefs()}${thingDefs()}${squidDef()}</defs></svg>`,
   );
 }
 const ICON = {
@@ -34,6 +34,10 @@ const ICON = {
 };
 export const icon = (k, cls = '') =>
   `<svg class="ic ${k} ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+
+// ---- a switch in a list of rows ----
+export const onOff = (attrs, on, name, about = '') =>
+  `<button type="button" class="row" role="switch" aria-checked="${on}" ${attrs}><b>${name}</b><span>${about}</span><i class="switch"></i></button>`;
 
 // ---- cards ----
 // c: a card number, null for its back, undefined for an empty place

@@ -28,6 +28,7 @@ import {
 import { commit, syncDoc } from './online.js';
 import { BB, SB } from './settings.js';
 import { DECK, GEN, H, M, S, SEATDOCS, SPEED, TT, setDECK, setGEN, setH, setS, setTT } from './state.js';
+import { ROUNDS, payFines, squidDeal, squidHandOver } from './squid.js';
 import { loadMyStats, recordStats } from './stats.js';
 import {
   N,
@@ -49,7 +50,6 @@ import {
   isKicked,
   isRemote,
   later,
-  ledger,
   live,
   log,
   maxRaiseTo,
@@ -58,15 +58,20 @@ import {
   nextSeat,
   potTotal,
   put,
+  rebuy,
   who,
 } from './table.js';
 import { botSay } from './talk.js';
 import { buildPots } from './pots.js';
 import { fmt } from './util.js';
 
+// how long everyone is on the way to a new seat, and how much longer than a pot a squid round takes to pay out
+const DRAW_MS = 2600,
+  SETTLE_MS = 4000;
 export function maybeStart() {
   if (!S || !M.host || S.street !== 'idle' || STARTING) return;
-  if (heroReady() && eligibleCount() >= needToStart()) later(startHand, 1200);
+  if (heroReady() && eligibleCount() >= needToStart())
+    later(startHand, S.drawn ? Math.max(0, S.drawn + DRAW_MS - Date.now()) : 1200);
 }
 
 function baseTable(mode) {
@@ -74,6 +79,9 @@ function baseTable(mode) {
     v: 6,
     mode,
     stakes: { sb: SB, bb: BB },
+    rules: {}, // squid: the squid game (squid.js); straddle: someone always straddles (startHandInner)
+    squid: null,
+    drawn: 0, // when new seats were drawn (drawSeats), while everyone is on the way to theirs
     raises: 0,
     potChips: Z(),
     board2: null,
@@ -85,6 +93,7 @@ function baseTable(mode) {
     dealerKey: null,
     sbPos: -1,
     bbPos: -1,
+    strPos: -1,
     board: [],
     currentBet: 0,
     minRaise: BB,
@@ -171,10 +180,12 @@ export function applySeatChanges() {
     const di = S.dealerKey ? S.seats.findIndex(p => bookKey(p) === S.dealerKey) : -1;
     // the dealer left: the button passes to whoever sat next, now at this index (startHandInner)
     S.dealer = di < 0 && S.dealer >= 0 ? before.slice(0, S.dealer).filter(p => keep.includes(p)).length : di;
-    S.sbPos = -1;
-    S.bbPos = -1;
+    S.sbPos = S.bbPos = S.strPos = -1;
     S.actor = -1;
-    if (S.seats.length < 2) S.started = false;
+    if (S.seats.length < 2) {
+      S.started = false;
+      S.squid = null;
+    }
   }
   return changed;
 }
@@ -223,6 +234,7 @@ async function startHandInner() {
   S.actor = -1;
   S.deadline = 0;
   S.nextAt = 0;
+  S.drawn = 0;
   if (S.resetBots) resetBots();
   applySeatChanges();
   const P = S.seats,
@@ -230,12 +242,7 @@ async function startHandInner() {
   P.forEach(p => {
     Object.assign(p, handFields());
     applyMoney(p);
-    if (p.kind === 'bot' && p.stack === 0) {
-      // bots rebuy at once
-      addBought(p, BUY);
-      ledger(p, 'buy', BUY);
-      chipMove('rebuy', p, BUY);
-    }
+    if (p.kind === 'bot' && p.stack === 0) rebuy(p); // at once
   });
   const plays = p => p.stack > 0 && !(S.mode === 'bots' && p.leaving) && !isAway(p);
   const elig = P.map((p, i) => i).filter(i => plays(P[i]));
@@ -253,10 +260,11 @@ async function startHandInner() {
     if (!p.stack && p.kind === 'human') p.last = '未买入';
   });
   if (!heroReady() || elig.length < needToStart()) {
-    S.sbPos = S.bbPos = -1;
+    S.sbPos = S.bbPos = S.strPos = -1;
     commit();
     return;
   }
+  if (S.squid?.over && S.squid.round === ROUNDS && elig.length > 2) return drawSeats();
   S.started = true;
   S.hand++;
   let di = S.dealerKey ? P.findIndex(p => bookKey(p) === S.dealerKey) : -1;
@@ -285,20 +293,48 @@ async function startHandInner() {
   sbp.last = `小盲 ${fmt(sbp.bet)}`;
   chipMove('bb', bbp, put(bbp, BB));
   bbp.last = `大盲 ${fmt(bbp.bet)}`;
+  // 抓位, the straddle: where it is on, the seat after the big blind puts in twice that before seeing a card, and acts
+  // last before the flop. Everyone else has to match it.
+  let open = BB;
+  const next = nextSeat(S.bbPos, p => p.inHand);
+  S.strPos = S.rules?.straddle && elig.length > 2 && P[next].stack >= 2 * BB ? next : -1;
+  if (S.strPos >= 0) {
+    const p = P[next];
+    open = 2 * BB;
+    chipMove('straddle', p, put(p, open));
+    p.last = `抓位 ${fmt(open)}`;
+  }
   if (S.hu) {
     S.acts = [];
     S.hstart = P.map(p => p.stack + p.total);
   } // Turing's view of the hand (turing.js)
-  S.currentBet = BB;
-  S.minRaise = BB;
+  S.currentBet = S.minRaise = open;
   S.fullRaiseId = 0;
   S.raises = 1;
   S.street = 'dealing';
-  S.actor = S.bbPos;
+  S.actor = S.strPos >= 0 ? S.strPos : S.bbPos;
   log(`第 ${S.hand} 手 · ${elig.length} 人 · 庄位 ${who(P[S.dealer])}`, 'h');
+  squidDeal();
   S.street = 'preflop';
   S.animUntil = Date.now() + dealTime(elig.length);
   proceed();
+}
+// After two rounds of the squid game everyone draws a new seat, and the button is drawn too. The hand follows when they
+// have sat down.
+function drawSeats() {
+  const P = S.seats;
+  for (let i = P.length - 1; i > 0; i--) {
+    const j = randInt(i + 1);
+    [P[i], P[j]] = [P[j], P[i]];
+  }
+  for (const p of P) p.say = null; // it would be at the new seat before them
+  setH([]);
+  S.dealer = S.sbPos = S.bbPos = S.strPos = -1;
+  S.dealerKey = S.squid = null;
+  S.drawn = Date.now();
+  log('重新抽座位', 'h');
+  later(startHand, DRAW_MS);
+  commit();
 }
 function roundComplete() {
   const ca = S.seats.filter(canAct);
@@ -634,6 +670,7 @@ export function cancelHand(msg) {
   if (S.runout) S.runout.stage = 'over';
   S.msg = [msg];
   log(msg, 'h');
+  payFines();
   chipMove('cancelled', null, 0);
   commit();
 }
@@ -878,6 +915,7 @@ export function finish() {
   clearTimeout(RT);
   if (S.runout) S.runout.stage = 'over';
   if (S.hu) turingHandOver();
+  const settled = squidHandOver();
   chipMove('done', null, 0);
   recordStats();
   S.seats.forEach(p => {
@@ -886,11 +924,9 @@ export function finish() {
   });
   if (S.mode === 'online') {
     applySeatChanges();
-  }
-  const auto = S.mode === 'online';
-  if (auto) {
-    S.nextAt = Date.now() + NEXT_MS;
-    later(startHand, NEXT_MS);
+    const wait = NEXT_MS + (settled ? SETTLE_MS : 0);
+    S.nextAt = Date.now() + wait;
+    later(startHand, wait);
   } else S.nextAt = 0;
   commit();
 }

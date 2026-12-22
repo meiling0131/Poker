@@ -64,6 +64,12 @@ export const EN = {
   '清除后，{name} 的余额和今日数据无法找回。': "{name}'s balance and today's numbers can't be recovered.",
   清除: 'Clear',
 
+  // ---- what else is played
+  鱿鱼游戏: 'Squid game',
+  没抢到的付钱: 'No squid, you pay',
+  抓位: 'Straddle',
+  大盲下家下两倍: 'Twice the big blind',
+
   // ---- a face
   头像: 'Avatar',
   更换头像: 'Change avatar',
@@ -128,6 +134,8 @@ export const EN = {
   '使用练习筹码，不计入余额和排行榜。': 'Practice chips. Nothing counts for the balance or the leaderboard.',
   '私人房间，用房间号或链接进入，可以设密码。满两人开始，最多十人。':
     'A private room, entered by its code or its link, with a password if you like. Starts with two players, seats ten.',
+  '大盲的下一家在看牌前先下两倍大盲，其他人至少要跟到这个数。翻牌前最后轮到抓位行动。至少三人。':
+    'The seat after the big blind puts in twice as much before seeing a card. The others have to match it at least, and the straddle acts last before the flop. It takes three players.',
   离开和断线: 'Stepping away',
   '锁屏、切换应用或断网时，座位和筹码都会保留。轮到你时，超时会自动过牌或弃牌；你回来之前，不再给你发牌。好友房间保留 5 分钟，常规桌保留到当天结束。可以随时返回，也可以把筹码取回余额。':
     'Lock the screen, switch apps or lose the connection, and your seat and chips are held. On your turn you check or fold when time runs out, and you are dealt out until you return. A friends room holds the seat for 5 minutes, a regular table until the day closes. Return at any time, or bring the chips back to your balance.',
@@ -216,6 +224,29 @@ export const EN = {
   翻牌: 'Flop',
   转牌: 'Turn',
   河牌: 'River',
+
+  // ---- the squid game
+  '{n} 条鱿鱼': 'Squids: {n}',
+  '鱿鱼第 {r} 轮，还剩 {n} 条': 'Squid round {r}, {n} left',
+  '第 {r} 轮，还剩 {n} 条': 'Round {r}, {n} left',
+  满三人后开始抢鱿鱼: 'The squid game starts with three players',
+  重新抽座位: 'New seats are drawn',
+  鱿鱼留给下一个底池: 'The squid stays for the next pot',
+  '你有 {n} 条，没抢到的每人付你 {m}': 'You have {n}. Everyone without one pays you {m}',
+  '你还没抢到，现在结束要付 {n}': 'You have none yet. If it ended now you would pay {n}',
+  '每轮的鱿鱼比人数多 4 条。赢下底池的人拿 1 条，每轮的第一个和最后一个底池给 2 条。':
+    'A round has four squids more than players. Whoever wins the pot takes one, or two from the first pot of the round and from the last.',
+  '有边池时只看主池。平分时没有人拿，下一个底池多给 1 条。':
+    'With side pots only the main pot counts. A split pot gives none, and the next one gives one more.',
+  '鱿鱼发完，或者只剩一个人没有，这轮就结束。没抢到的人要付钱给每个有鱿鱼的人。':
+    'The round is over when the squids are all out, or when only one player has none. Everyone without a squid pays everyone who has some.',
+  '1 条值 1 个大盲。拿到 3 条，每条值 2 个；5 条时 4 个，7 条时 8 个，9 条时 16 个。':
+    'A squid is worth one big blind. With 3 or more each is worth 2, from 5 on 4, from 7 on 8 and from 9 on 16.',
+  '没抢到就离开，也要先付钱。满三人才开始，两轮后重新抽座位。':
+    'Leaving without a squid costs the same. It takes three players, and after two rounds new seats are drawn.',
+  这轮鱿鱼还没抢完: 'The squid round is still on',
+  '你还没抢到鱿鱼，离开要先付 {n}。': 'You have no squid yet, so leaving costs {n}.',
+  '付 {n} 并离开': 'Pay {n} and leave',
 
   // ---- your side of it
   轮到你行动: 'Your turn',
@@ -501,6 +532,7 @@ export const EN_ACTS = [
   [/^加注到 ([\d,]+)$/, 'Raise to $1', 'raises to $1'],
   [/^小盲 ([\d,]+)$/, 'SB $1', 'posts the small blind, $1'],
   [/^大盲 ([\d,]+)$/, 'BB $1', 'posts the big blind, $1'],
+  [/^抓位 ([\d,]+)$/, 'Straddle $1', 'straddles, $1'],
   [/^未买入$/, 'No chips', null],
 ];
 
@@ -521,6 +553,17 @@ export const EN_RULES = [
       `${run(m[1])}${m[2].split('、').join(', ')} ${m[3] === '平分' ? 'split' : 'wins'} ${pot(m[4])}, ${m[5]} · ${hands(m[6], tx)}`,
   ],
   [/^(.+) 收回未跟注的 ([\d,]+)$/, m => `${m[1]} takes back the uncalled ${m[2]}`],
+  [/^鱿鱼第 (\d) 轮，共 (\d+) 条$/, m => `Squid round ${m[1]}: ${m[2]} squids`],
+  [/^(.+) 抢到 (\d+) 条鱿鱼$/, m => `${m[1]} takes ${m[2] === '1' ? 'a squid' : `${m[2]} squids`}`],
+  [
+    /^鱿鱼第 (\d) 轮结束(，人人都有)?$/,
+    m => `Squid round ${m[1]} is over${m[2] ? ', and everyone has one' : ''}`,
+  ],
+  [
+    /^(.+) 没抢到鱿鱼，(各?)付 ([\d,]+)$/,
+    m => `${m[1].split('、').join(', ')} ${m[2] ? `pay ${m[3]} each` : `pays ${m[3]}`}, no squid`,
+  ],
+  [/^(.+) 没抢到鱿鱼就离开，付 ([\d,]+)$/, m => `${m[1]} leaves without a squid and pays ${m[2]}`],
   [/^第 (\d+) 手 · (\d+) 人 · 庄位 (.+)$/, m => `Hand ${m[1]} · ${m[2]} players · dealer ${m[3]}`],
   [/^(第一次 )?(翻牌|转牌|河牌)：(.+)$/, (m, tx) => `${m[1] ? 'Run 1 · ' : ''}${tx(m[2])}: ${m[3]}`],
   [/^第二次：(.+)$/, m => `Run 2: ${m[1]}`],

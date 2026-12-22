@@ -59,3 +59,7 @@ shares and the values, so that a character can lean toward its favourite play wh
 It needs about 12 GB of memory. Only `distil.py` uses a GPU, a laptop's own is enough, and it works without one. The
 networks in the game took about two hours on a laptop. `../bench` then shows how each bot does against its older self on
 the same deals.
+
+The training knows neither the squid game nor a straddle. For those `js/bots.js` counts a hand as so much better, the
+more the squids of a pot are worth, and `js/strategy.js` treats whoever straddles as the big blind.
+`../bench/squid.js` measures whole rounds with them.

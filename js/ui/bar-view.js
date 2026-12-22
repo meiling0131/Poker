@@ -3,6 +3,7 @@ import { tr } from '../i18n.js';
 import { BB, PLAY_MODE, SB } from '../settings.js';
 import { M, S } from '../state.js';
 import { $, dayPhase, esc } from '../util.js';
+import { squids } from './faces.js';
 import { closingLabel } from './lobby-view.js';
 import { draw } from './morph.js';
 import { icon } from './parts.js';
@@ -27,5 +28,7 @@ function infoHTML() {
       dayPhase() === 'closing'
         ? `<span class="soon">${tr('{t} 后结束', { t: `<span class="num" id="dayCountdown">${closingLabel()}</span>` })}</span>`
         : '';
-  return `${room || kind ? `<span>${room || kind}</span>` : ''}<span class="num">${SB}/${BB}</span>${close}`;
+  // what else is played here: the straddle is a third blind, and the squid opens its rules
+  const { squid, straddle } = (S && S.rules) || {};
+  return `${room || kind ? `<span>${room || kind}</span>` : ''}<span class="num">${SB}/${BB}${straddle ? `/${2 * BB}` : ''}</span>${squid ? `<button type="button" data-squid="1" aria-label="${tr('鱿鱼游戏')}">${squids()}</button>` : ''}${close}`;
 }

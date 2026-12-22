@@ -1,4 +1,4 @@
-// Player settings: the blinds, regular or practice, day or night.
+// Player settings: the blinds and what else is played, regular or practice, day or night.
 import { setBUY } from './config.js';
 import { S } from './state.js';
 import { store } from './util.js';
@@ -56,6 +56,18 @@ export function adoptStake() {
 }
 export function setPLAY_MODE(v) {
   PLAY_MODE = v;
+}
+// What is played at a table besides the blinds: the squid game (squid.js), a straddle in every hand (engine.js). A table
+// keeps its own in S.rules; these are what the lobby has chosen for the next one.
+export const RULES = { squid: false, straddle: false };
+try {
+  const v = JSON.parse(store.get('poker.rules')) || {};
+  for (const k in RULES) RULES[k] = v[k] === true;
+} catch (e) {}
+export function switchRule(k) {
+  if (!(k in RULES)) return;
+  RULES[k] = !RULES[k];
+  store.set('poker.rules', JSON.stringify(RULES));
 }
 
 // 设置 → 外观: by day and at night, and the colour of the felt then (css/tokens.css), which the phone's status bar

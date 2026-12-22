@@ -6,11 +6,11 @@ import { serverCmd } from '../net.js';
 import { cleanPlayerName, displayName, forgetIdentity, restrictNameInput, savePlayer } from '../player.js';
 import { SKIN, SKINS, setSkin } from '../settings.js';
 import { M, S, SPEED, setSPEED, view } from '../state.js';
-import { mySeat } from '../table.js';
-import { $, esc, store } from '../util.js';
+import { lockedIn, mySeat } from '../table.js';
+import { $, esc, fmt, store } from '../util.js';
 import { myName } from './lobby-view.js';
 import { mugHTML } from './faces.js';
-import { icon } from './parts.js';
+import { icon, onOff } from './parts.js';
 import {
   closeSheet,
   closeSheets,
@@ -20,6 +20,7 @@ import {
   sheetData,
   swapSheet,
 } from './sheet.js';
+import { SQUID_RULES, exitFine } from './squid-view.js';
 
 // ---- settings ----
 export const SPEEDS = [
@@ -27,8 +28,6 @@ export const SPEEDS = [
   [650, N_('中')],
   [250, N_('快')],
 ];
-const onOff = (k, on, name, about = '') =>
-  `<button type="button" class="row" role="switch" aria-checked="${on}" data-set="${k}"><b>${name}</b><span>${about}</span><i class="switch"></i></button>`;
 const choose = (k, now, name, list) =>
   `<div class="row"><b>${name}</b><div class="seg" role="radiogroup" aria-label="${name}">${list.map(([v, label, more = '']) => `<button type="button" role="radio" aria-checked="${v === now}" data-set="${k}" data-v="${v}">${more}${label}</button>`).join('')}</div></div>`;
 const go = (attrs, name, about = '') =>
@@ -41,7 +40,7 @@ function settingsHTML() {
     table ? go('data-records="1"', tr('记录'), tr('牌局、账本、统计')) : '',
     room ? go('data-invite="1"', tr('邀请'), tr('房间 {code}', { code: esc(M.room) })) : '',
     go('data-faces="1"', tr('头像'), mugHTML(M.uid || 'local')),
-    onOff('sound', SOUND, tr('声音')),
+    onOff('data-set="sound"', SOUND, tr('声音')),
     choose(
       'skin',
       SKIN,
@@ -85,6 +84,11 @@ const ABOUT = [
   ],
   [N_('练习'), N_('使用练习筹码，不计入余额和排行榜。')],
   [N_('好友'), N_('私人房间，用房间号或链接进入，可以设密码。满两人开始，最多十人。')],
+  [N_('鱿鱼游戏'), ...SQUID_RULES],
+  [
+    N_('抓位'),
+    N_('大盲的下一家在看牌前先下两倍大盲，其他人至少要跟到这个数。翻牌前最后轮到抓位行动。至少三人。'),
+  ],
   [
     N_('离开和断线'),
     N_(
@@ -186,7 +190,7 @@ defineSheets({
   }),
   about: () => ({
     title: tr('关于'),
-    body: `<dl class="about">${ABOUT.map(([k, v]) => `<div><dt>${tr(k)}</dt><dd>${tr(v)}</dd></div>`).join('')}</dl>`,
+    body: `<dl class="about">${ABOUT.map(([k, ...more]) => `<div><dt>${tr(k)}</dt>${more.map(v => `<dd>${tr(v)}</dd>`).join('')}</div>`).join('')}</dl>`,
   }),
   name({ then }) {
     const old = myName(),
@@ -216,11 +220,17 @@ defineSheets({
     lock: true,
     body: `<div class="rows">${LANGS.map(([k, label]) => `<button type="button" class="row big" data-lang="${k}" lang="${k === 'en' ? 'en' : 'zh-CN'}"><b>${label}</b>${icon('next')}</button>`).join('')}</div>`,
   }),
-  exit: () => ({
-    title: tr('这手牌还没打完'),
-    body: `<p>${tr('现在离开会弃牌，已下的注留在底池。')}</p>`,
-    foot: `<button type="button" class="btn quiet" data-close="1">${tr('继续打牌')}</button><button type="button" class="btn danger" data-exit="1">${tr('弃牌并离开')}</button>`,
-  }),
+  // watch: only from the seat, to stay in the room
+  exit({ watch }) {
+    const p = S && S.seats[mySeat()],
+      live = !!p && lockedIn(p),
+      fine = exitFine();
+    return {
+      title: live ? tr('这手牌还没打完') : fine ? tr('这轮鱿鱼还没抢完') : tr('离开牌桌'),
+      body: `${live ? `<p>${tr('现在离开会弃牌，已下的注留在底池。')}</p>` : ''}${fine ? `<p>${tr('你还没抢到鱿鱼，离开要先付 {n}。', { n: fmt(fine) })}</p>` : ''}`,
+      foot: `<button type="button" class="btn quiet" data-close="1">${tr('继续打牌')}</button><button type="button" class="btn danger" data-exit="${watch ? 'watch' : 'table'}">${live ? tr('弃牌并离开') : fine ? tr('付 {n} 并离开', { n: fmt(fine) }) : tr('离开牌桌')}</button>`,
+    };
+  },
   overtime: () => ({
     title: tr('这手牌最晚打到 00:05'),
     lock: true,

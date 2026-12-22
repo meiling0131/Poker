@@ -95,7 +95,9 @@ test('every text put through tr() or N_() has its English, and no English is lef
     'no English for these',
   );
   // what the dealer and the bots say is translated where it is shown (tx)
-  const dealer = ['js/engine.js', 'js/cards.js', 'js/talk.js', 'server/room.js'].map(read).join('');
+  const dealer = ['js/engine.js', 'js/squid.js', 'js/cards.js', 'js/talk.js', 'server/room.js']
+    .map(read)
+    .join('');
   assert.deepEqual(
     Object.keys(EN).filter(k => !keys.has(k) && !dealer.includes(`'${k}'`)),
     [],
@@ -106,7 +108,7 @@ test('every text put through tr() or N_() has its English, and no English is lef
 test('no Chinese a player sees is left outside tr() or N_()', () => {
   // the dealer's text in the table's state, which tx() translates where it is shown (checked below);
   // the bots' old table names; the language picker's own name for Chinese
-  const STATE = new Set(['js/engine.js', 'js/talk.js', 'js/cards.js']);
+  const STATE = new Set(['js/engine.js', 'js/squid.js', 'js/talk.js', 'js/cards.js']);
   const ALLOWED = {
     'js/online.js': [
       ' 申请买入，等待房主同意',
@@ -185,6 +187,7 @@ test("the dealer's text comes out in English", () => {
     ['加注到 300', 'Raise to 300'],
     ['小盲 1', 'SB 1'],
     ['大盲 2', 'BB 2'],
+    ['抓位 4', 'Straddle 4'],
     ['未买入', 'no chips'],
     ['弃牌（超时）', 'Fold (timed out)'],
     ['🤖 Joe 跟注 20', '🤖 Joe calls 20'],
@@ -209,6 +212,16 @@ test("the dealer's text comes out in English", () => {
     ['全下亮牌，选择发一次或两次', 'All in, cards up: run it once or twice'],
     ['全员同意，发两次', 'Agreed by all: run it twice'],
     ['发一次', 'Run it once'],
+    ['鱿鱼第 1 轮，共 11 条', 'Squid round 1: 11 squids'],
+    ['🤖 Joe 抢到 1 条鱿鱼', '🤖 Joe takes a squid'],
+    ['@@u1@@ 抢到 2 条鱿鱼', '@@u1@@ takes 2 squids'],
+    ['鱿鱼留给下一个底池', 'The squid stays for the next pot'],
+    ['鱿鱼第 2 轮结束', 'Squid round 2 is over'],
+    ['鱿鱼第 1 轮结束，人人都有', 'Squid round 1 is over, and everyone has one'],
+    ['🤖 sc 没抢到鱿鱼，付 58', '🤖 sc pays 58, no squid'],
+    ['@@u1@@、🤖 dwan 没抢到鱿鱼，各付 1,158', '@@u1@@, 🤖 dwan pay 1,158 each, no squid'],
+    ['@@u1@@ 没抢到鱿鱼就离开，付 58', '@@u1@@ leaves without a squid and pays 58'],
+    ['重新抽座位', 'New seats are drawn'],
     ['@@u1@@ 离座', '@@u1@@ leaves the seat'],
     ['@@u1@@ 入座', '@@u1@@ sits down'],
     ['@@u1@@ 买入 500', '@@u1@@ buys in 500'],
@@ -242,6 +255,7 @@ test("a run of hands in English: no Chinese left on the table but the bots' name
   const { BETTING, BOT_NAMES } = await import('../js/config.js');
   state.setSPEED(0);
   enterBots('practice');
+  state.S.rules = { squid: true, straddle: true };
   state.S.seats[0].qBuy = 1;
   await startHand();
   const seen = new Set();
@@ -286,6 +300,11 @@ test("a run of hands in English: no Chinese left on the table but the bots' name
     .map(t => [t, names.reduce((s, n) => s.split(n).join(''), tx(t))])
     .filter(([, t]) => CJK.test(t));
   assert.ok(seen.size > 100, "saw plenty of the table's text");
+  for (const part of ['抓位 ', ' 条鱿鱼', '没抢到鱿鱼', '重新抽座位'])
+    assert.ok(
+      [...seen].some(t => String(t).includes(part)),
+      `saw ${part}`,
+    );
   assert.deepEqual(
     left.map(([t]) => t),
     [],

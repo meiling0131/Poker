@@ -54,11 +54,13 @@ input::placeholder{color:var(--text-3)}
 #roomIn::placeholder{font:400 max(16px,.15rem) var(--sans);letter-spacing:0}
 .field{display:flex;align-items:center;gap:.12rem;margin-bottom:.1rem}
 .field span{flex:none;width:.6rem;color:var(--text-2)}
+[lang="en"] .field span{width:.78rem}
 .name-field{display:flex;align-items:center;gap:.14rem;margin:.06rem 0 .1rem}
 .name-field .mug{--m:.7rem}
 .name-field input{font-size:max(18px,.2rem);height:max(50px,.56rem)}
 .room .row b{font-size:.19rem;width:.9rem}
 .room .row span{text-align:left}
+.room .row i{display:inline-block;max-width:100%;margin-right:.1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-style:normal}
 .room .line-form{padding:0 0 .12rem}
 
 /* the bank */
@@ -110,6 +112,12 @@ input::placeholder{color:var(--text-3)}
 .about>div:first-child{border:0;padding-top:0}
 .about dt{font-weight:600}
 .about dd{color:var(--text-2);text-wrap:pretty}
+/* the squid game: where the round stands, and the rules */
+.squid-now{display:flex;align-items:center;gap:.12rem;padding-bottom:.14rem}
+.squid-now .squid{width:.44rem;height:.44rem}
+.squid-now b{display:block;font-size:max(15px,.17rem);line-height:1.35}
+.squid-now span{text-wrap:balance;color:var(--text-2)}
+.how li{padding:.09rem 0;border-top:1px solid var(--paper-3);color:var(--text-2);text-wrap:pretty}
 
 /* the records */
 [data-kind="records"]{height:calc(100*var(--vh) - var(--top) - .9rem)}

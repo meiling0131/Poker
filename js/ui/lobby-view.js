@@ -3,7 +3,7 @@
 import { fetchBoard } from '../player.js';
 import { tr, N_ } from '../i18n.js';
 import { tableLeft } from '../modes.js';
-import { PRESET, PRESETS } from '../settings.js';
+import { PRESET, PRESETS, RULES } from '../settings.js';
 import { FLASH, M } from '../state.js';
 import { displayName } from '../player.js';
 import { $, dayPhase, esc, fmt, msUntilEasternMidnight, resetInLabel } from '../util.js';
@@ -63,6 +63,13 @@ function stakesHTML() {
     return `<button type="button" role="radio" aria-checked="${on}" data-stake="${i}" aria-label="${tr('盲注 {sb}/{bb}，带入 {buy}', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) })}"><b class="num">${p.sb}/${p.bb}</b><small>${tr('带入 {n}', { n: fmt(p.buy) })}</small></button>`;
   }).join('')}</div>`;
 }
+// What else is played (settings.js RULES), at the tables you sit down at and in the rooms you open.
+export const GAMES = [
+  ['squid', N_('鱿鱼游戏'), N_('没抢到的付钱')],
+  ['straddle', N_('抓位'), N_('大盲下家下两倍')],
+];
+const gamesHTML = () =>
+  `<div class="lay games">${GAMES.map(([k, name, about]) => `<button type="button" role="switch" aria-checked="${RULES[k]}" data-rule="${k}"><b>${tr(name)}</b><small>${tr(about)}</small></button>`).join('')}</div>`;
 // where the chips of the table left open go when you sit down at another
 export const leftNote = left =>
   left.room
@@ -136,7 +143,7 @@ export function renderLobby() {
       <div class="lobby-main">
         <h1 class="${call ? 'call' : 'name'}">${call || 'Surpr!se'}</h1>
         ${purseHTML(named)}
-        ${stakesHTML()}
+        <div class="choices">${stakesHTML()}${gamesHTML()}</div>
         <div class="sit">${sitHTML(named)}</div>
         <p class="why" role="alert">${sheetNow() ? '' : esc(FLASH)}</p>
       </div>

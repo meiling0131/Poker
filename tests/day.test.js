@@ -399,7 +399,7 @@ test("after midnight yesterday's player comes back only to finish their hand", a
   assert.equal(lastSocket().last('error').code, 'closing', 'no new table for them');
 });
 
-test('a friends room on a new day: empty, with its stakes and password, and it belongs to the first one in', async () => {
+test('a friends room on a new day: empty, with its stakes, games and password, and it belongs to the first one in', async () => {
   NOW = ET('2026-10-26T22:00:00');
   const db = fakeD1(),
     ctx = fakeCtx(),
@@ -407,7 +407,7 @@ test('a friends room on a new day: empty, with its stakes and password, and it b
     pw = '&pw=' + 'f'.repeat(64);
   await dayTick(db);
   const ids = d => ['a', 'b', 'c'].map(x => `ufriend00000${d}00${x}`),
-    here = await friends(db, r, 'NIGHT', ids(1), pw);
+    here = await friends(db, r, 'NIGHT', ids(1), pw + '&squid=1');
   hangUp(r, here);
   // the last one is gone, and their time away is up: the seats are given up, and the night still comes
   NOW = ET('2026-10-26T22:06:00');
@@ -423,6 +423,7 @@ test('a friends room on a new day: empty, with its stakes and password, and it b
   assert.equal(S.ownerUid, null);
   assert.deepEqual([S.closing, S.hand, S.ledger, S.book, r.tokens], [undefined, 0, [], {}, {}]);
   assert.deepEqual(S.stakes, { sb: 1, bb: 2 });
+  assert.deepEqual(S.rules, { squid: true, straddle: false });
   ctx.store.alarm = null;
   NOW = ET('2026-10-27T00:05:00');
   await r.alarm();

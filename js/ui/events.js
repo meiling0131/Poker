@@ -21,7 +21,7 @@ import { setLang } from '../i18n.js';
 import { backToTable, enterBots, enterHU, exitTable, refreshBalance, takeBack } from '../modes.js';
 import { serverCmd } from '../net.js';
 import { joinTable, leaveTable } from '../online.js';
-import { applyPreset } from '../settings.js';
+import { applyPreset, switchRule } from '../settings.js';
 import { M, S, setFLASH, view } from '../state.js';
 import { lockedIn, mySeat } from '../table.js';
 import { EMO_OPEN, sendEmoji, setEMO_OPEN } from '../talk.js';
@@ -33,11 +33,16 @@ import { justChanged, renderHero } from './hero-view.js';
 import { invite, openRecords, turnTo } from './records-view.js';
 import { askName, clearAccount, confirmRename, openClear, setSetting, submitName } from './settings-view.js';
 import { closeSheet, closeSheets, openSheet, renderSheet } from './sheet.js';
+import { exitFine } from './squid-view.js';
 import { openPlayer, openStats, toggleWhy } from './stats-view.js';
 
 const leave = () => {
   closeSheets();
   exitTable();
+};
+const standUp = () => {
+  closeSheets();
+  leaveTable();
 };
 const clearFlash = () => {
   setFLASH('');
@@ -61,10 +66,7 @@ export const ACT = {
     else if (M.host) startHand();
   },
   join: joinTable,
-  leave() {
-    closeSheets();
-    leaveTable();
-  },
+  leave: () => (exitFine() ? openSheet('exit', { watch: true }) : standUp()),
 };
 const WAY = {
   hu: enterHU,
@@ -78,6 +80,11 @@ const CLICK = {
   retry: refreshBalance,
   stake(i) {
     applyPreset(Number(i));
+    clearFlash();
+  },
+  rule(k) {
+    switchRule(k);
+    renderSheet();
     clearFlash();
   },
   sit: () => (M.player ? enterBots('normal') : askName('sit')),
@@ -113,13 +120,14 @@ const CLICK = {
   why: toggleWhy,
   records: () => openRecords(),
   page: turnTo,
+  squid: () => openSheet('squid'),
   // getting up
   exitOpen() {
     const p = S && S.seats[mySeat()];
-    if (p && lockedIn(p)) openSheet('exit');
+    if (p && (lockedIn(p) || exitFine())) openSheet('exit');
     else leave();
   },
-  exit: leave,
+  exit: way => (way === 'watch' ? standUp() : leave()),
   lobby: leave,
   // the table
   seat: i => openPlayer(Number(i)),

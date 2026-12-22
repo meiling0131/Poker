@@ -2,6 +2,7 @@
 import { Z, addBought, cadd, payChips } from './chips.js';
 import { BETTING, BOT_NAMES, BOT_PLAYERS, BUY, ONLINE_MIN, botIdOfTable, isBotId } from './config.js';
 import { endStreet } from './engine.js';
+import { squidLeaves } from './squid.js';
 import { GEN, M, S, view } from './state.js';
 import { esc, fmt } from './util.js';
 import { tr } from './i18n.js';
@@ -78,9 +79,11 @@ export function handFields() {
     chop: false,
     wh: '',
     wb: [0, 0],
+    fine: 0,
     gone: false,
   };
-} // so/st steal spot and steal, tb 3-bet, sd showdown, pots/gw/chop/wh what this seat won (games table), gone: engine.js
+} // so/st steal spot and steal, tb 3-bet, sd showdown, pots/gw/chop/wh what this seat won (games table), fine: what
+// the squid game paid them (squid.js), or took, gone: engine.js
 export function freshBot(i) {
   const id = BOT_PLAYERS[i - 1].id;
   return Object.assign(
@@ -178,6 +181,7 @@ export function setOnCashOut(f) {
 // before this hand.
 export function cashOutStack(p, evenNothing = false) {
   applyMoney(p); // a buy-in held back while the hand runs goes home too
+  squidLeaves(p);
   if (!(p.stack > 0)) {
     if (evenNothing && ON_CASHOUT && p.uid) ON_CASHOUT(p.uid, 0);
     return 0;
@@ -190,14 +194,21 @@ export function cashOutStack(p, evenNothing = false) {
   return amt;
 }
 // Every chip that moves in a hand, for the server to write to D1: bets into the pot, pots paid out,
-// uncalled bets returned, a bot's rebuy, and 'done' when the hand is over; an overtime hand called off at
-// 00:05 sends 'void' (each bet going back) and then 'cancelled'. Unset in the browser.
+// uncalled bets returned, the squid game's fines and who gets them, a bot's rebuy, and 'done' when the hand is over; an
+// overtime hand called off at 00:05 sends 'void' (each bet going back) and then 'cancelled'. A fine paid between two
+// hands ends with 'settled'. Unset in the browser.
 let ON_CHIPS = null;
 export function setOnChips(f) {
   ON_CHIPS = f;
 }
 export function chipMove(kind, p, amt) {
-  if (ON_CHIPS && (amt > 0 || kind === 'done' || kind === 'cancelled')) ON_CHIPS(kind, p, amt);
+  if (ON_CHIPS && (amt > 0 || !p)) ON_CHIPS(kind, p, amt);
+}
+// a bot always has another buy-in
+export function rebuy(p) {
+  addBought(p, BUY);
+  ledger(p, 'buy', BUY);
+  chipMove('rebuy', p, BUY);
 }
 // Add or remove an exact amount. An empty stack buys in as the usual mix, a top-up in 25s (chips.js addBought).
 export function settleAdjust(p, delta) {
