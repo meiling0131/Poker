@@ -1,12 +1,12 @@
 // Turing at the 单挑 (heads-up) practice table, run headless with its real WebAssembly engine and blueprints
 // (js/turing/): you and Turing alone, Turing plays every one of its actions from the engine (never what the other bots play by),
-// the actions are legal, chips are conserved, and each finished hand reaches Turing's opponent model.
+// the actions are legal, chips are conserved, and its engine takes each finished hand to learn from.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { runNextTimer } from '../tools/headless.js';
 const state = await import('../js/state.js');
-const { isTuring, loadTuringFrom } = await import('../js/turing.js');
+const { isTuring, loadTuringFrom, turingHandOver } = await import('../js/turing.js');
 const { enterHU } = await import('../js/modes.js');
 const { botDecide } = await import('../js/bots.js');
 const { castVote, doAction, proceed, setBrain, startHand } = await import('../js/engine.js');
@@ -64,7 +64,10 @@ test('单挑: you and Turing alone; Turing plays from its engine, legally, and c
       continue;
     }
     if (S.street === 'done' || S.street === 'idle') {
-      if (S.street === 'done') count();
+      if (S.street === 'done') {
+        count();
+        assert.equal(turingHandOver(), 0, 'its engine takes the finished hand');
+      }
       if (me.stack === 0) me.qBuy = 1;
       await startHand();
       continue;

@@ -1,16 +1,14 @@
 //! What the opponent does, counted over the match, and bounded shifts of our strategy against it.
 //!
-//! Every rate starts from what balanced play shows (measured on the blueprint playing itself), worth
-//! `cfg.prior` hands, so a handful of hands moves nothing; and rates near the balanced ones move nothing at all (a dead
-//! zone), so a balanced opponent is met with the blueprint as it is and only a clear leak is attacked. The shifts move probability between folding, passive play (check / call)
-//! and aggression, by how strong our hand is; at most a fixed share of any probability moves, so the strategy
-//! never leaves equilibrium play entirely.
+//! Start with balanced rates. With fast reads, strong evidence for a particular
+//! style can shift the prior. Observed frequencies dominate in long matches.
 use crate::equity::strength;
 use crate::game::{AKind, HAct};
 
 /// knobs for experiments; the defaults are what the bot plays with
 #[derive(Clone, Copy, Debug)]
 pub struct OppCfg {
+    pub fast_reads: bool,
     pub prior: f64,          // hands' worth of balanced behaviour every rate starts from
     pub bluff_raise: bool,   // raise as a bluff against a player who folds too much
     pub aggr_prior: f64,     // the same for how often they bet when checked to (matches are short: a faster read)
@@ -19,11 +17,13 @@ pub struct OppCfg {
     pub induce: bool,        // first to act against a frequent bettor: check medium hands and let them bet
     pub size_bluff: f64,     // how much of a weak hand's checks move into the bet size they fold to most
     pub risk_dev: bool,      // match-win scoring only against one whose folding is clearly unbalanced (`unbalanced`)
+    pub gain: f64,           // how strongly the shifts follow a deviation from balanced rates (1: as in v8)
+    pub dead: f64,           // and the share of v8's dead zones around those rates that is kept
 }
 impl Default for OppCfg {
     fn default() -> Self {
-        OppCfg { prior: 10.0, bluff_raise: true, aggr_prior: 10.0, wide_call: false, risk_aggr: false, induce: false, size_bluff: 0.5,
-                 risk_dev: false }
+        OppCfg { fast_reads: false, prior: 10.0, bluff_raise: true, aggr_prior: 10.0, wide_call: false, risk_aggr: false, induce: false, size_bluff: 0.5,
+                 risk_dev: false, gain: 1.0, dead: 1.0 }
     }
 }
 // balanced rates, from the blueprint playing itself at 7 to 35 big blinds
@@ -49,6 +49,16 @@ fn size_up(p: &mut [f32], kinds: &[Option<Kind>], share: f64, keep_out: Option<u
 pub struct OppModel {
     pub cfg: OppCfg,
     pub hands: u32,
+    pub buttons: u32,
+    pub limps: u32,
+    pub limp_faced_iso: u32,
+    pub limp_fold: u32,
+    pub min_open: u32,
+    pub min_bets: u32,
+    pub street_free: [u32; 3],
+    pub street_bets: [u32; 3],
+    pub pot_streak: u32,
+    pub pot_post: bool,
     pub faced_bets: u32,     // after the flop, facing our bet or raise
     pub folded_to_bet: u32,
     pub raised_vs_bet: u32,
@@ -110,6 +120,14 @@ fn smooth(k: u32, n: u32, rate: f64, prior: f64) -> f64 { (k as f64 + rate * pri
 const SHOVE_PRE: f64 = 0.03;
 
 impl OppModel {
+    fn dv(&self, x: f64, center: f64, dead: f64, scale: f64) -> f64 { dev(x, center, dead * self.cfg.dead, scale / self.cfg.gain) }
+
+    // Heads up, a pot raise adds twice the other player's total contribution
+    // after matching it. Calls, checks, folds and other sizes break the streak.
+    pub fn pot_raise(a: &HAct, other: f64) -> bool {
+        a.kind == AKind::Raise && (a.total - 3.0 * other).abs() < 1e-6
+    }
+
     /// one finished hand: every action (players 0 big blind, 1 small blind), which one we are, and the
     /// opponent's cards and the board when they were shown down
     pub fn observe(&mut self, hist: &[HAct], me: usize, shown: Option<(u8, u8)>, board: &[u8]) {
@@ -118,6 +136,7 @@ impl OppModel {
         let mut street_start = [0.0f64, 0.0f64];
         let mut street = 0usize;
         let mut last_aggr: Option<usize> = None;
+        let mut limped = false;
         let mut raises = 0u32;      // this street
         let mut raised_on: Vec<usize> = vec![];   // flop and turn streets where they raised our bet
         let mut river_size: Option<f64> = None;   // their last river bet or raise, as a fraction of the pot after a call
@@ -132,7 +151,23 @@ impl OppModel {
             let to_call = bets[1 - a.player] - bets[a.player];
             let aggro = matches!(a.kind, AKind::Raise | AKind::AllIn);
             if a.player == opp {
+                if Self::pot_raise(a, cur[me]) {
+                    self.pot_streak += 1;
+                    self.pot_post |= street > 0;
+                } else {
+                    self.pot_streak = 0;
+                    self.pot_post = false;
+                }
                 if street == 0 {
+                    if opp == 1 && raises == 0 {
+                        self.buttons += 1;
+                        limped = a.kind == AKind::Call;
+                        self.limps += limped as u32;
+                        self.min_open += (aggro && (a.total - 2.0).abs() < 0.01) as u32;
+                    } else if limped && raises == 1 && last_aggr == Some(me) {
+                        self.limp_faced_iso += 1;
+                        self.limp_fold += (a.kind == AKind::Fold) as u32;
+                    }
                     self.pre_acts += 1;
                     self.pre_raises += aggro as u32;
                     let shove = (a.kind == AKind::AllIn) as u32;
@@ -160,6 +195,9 @@ impl OppModel {
                         self.folded_raise_post += (a.kind == AKind::Fold) as u32;
                     }
                 } else {
+                    self.street_free[street-1] += 1;
+                    self.street_bets[street-1] += aggro as u32;
+                    self.min_bets += (aggro && (a.total-cur[me]-1.0).abs() < 0.01) as u32;
                     self.bet_opps += 1;
                     self.bets += aggro as u32;
                 }
@@ -188,14 +226,66 @@ impl OppModel {
         self.hands += 1;
     }
 
+    /// Tempered likelihood over action frequencies. The rows are hand-set
+    /// hypotheses, not labels for specific bots. Columns: prior, preflop
+    /// raise rate, shove given raise, bet, fold vs bet, raise vs bet.
+    const STYLES: [[f64; 6]; 6] = [
+        [0.60, 0.30, 0.10, 0.40, 0.45, 0.08], // balanced
+        [0.10, 0.10, 0.06, 0.18, 0.73, 0.07], // tight
+        [0.08, 0.04, 0.05, 0.05, 0.10, 0.02], // passive
+        [0.10, 0.51, 0.05, 0.83, 0.46, 0.14], // loose aggressive
+        [0.06, 0.91, 0.12, 0.95, 0.03, 0.91], // repeated raises
+        [0.06, 0.54, 0.95, 0.40, 0.45, 0.08], // preflop shoves
+    ];
+
+    pub fn styles(&self) -> [f64; 6] {
+        let shoves = self.pre_free_shoves + self.pre_vs_raise_shoves;
+        let log = Self::STYLES.map(|[prior, r, s, b, f, a]| {
+            let term = |n: u32, p: f64| n as f64 * p.ln();
+            let evidence = term(self.pre_raises, r) + term(self.pre_acts - self.pre_raises, 1.0-r)
+                + term(shoves, s) + term(self.pre_raises - shoves, 1.0-s)
+                + term(self.bets, b) + term(self.bet_opps - self.bets, 1.0-b)
+                + term(self.folded_to_bet, f) + term(self.raised_vs_bet, a)
+                + term(self.faced_bets - self.folded_to_bet - self.raised_vs_bet, 1.0-f-a);
+            prior.ln() + 0.65 * evidence
+        });
+        let peak = log.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let weights = log.map(|l| (l - peak).exp());
+        let sum: f64 = weights.iter().sum();
+        weights.map(|x| x / sum)
+    }
+
+    // Replace part of the neutral prior only with evidence of a distinct style.
+    // Direct observations eventually dominate, even if every prototype is wrong.
+    fn style_prior(&self, column: usize, base: f64) -> f64 {
+        if !self.cfg.fast_reads || self.hands < 2 { return base; }
+        let w = self.styles();
+        let conf = ((w[1..].iter().copied().fold(0.0, f64::max) - 0.40) / 0.50).clamp(0.0, 1.0);
+        let delta: f64 = (1..6).map(|i| w[i] * (Self::STYLES[i][column] - base)).sum();
+        base + conf * 0.75 * delta
+    }
+
+    /// how much better remembered play (`past`) predicts what they have done here (`self`) than balanced play does, as a
+    /// log-likelihood ratio: clearly below zero, they no longer play as remembered
+    pub fn fits(&self, past: &OppModel) -> f64 {
+        let (m, b) = (past.profile(), OppModel { cfg: past.cfg, ..Default::default() }.profile());
+        let term = |k: u32, n: u32, m: f64, b: f64| k as f64 * (m / b).ln() + (n - k) as f64 * ((1.0 - m) / (1.0 - b)).ln();
+        term(self.pre_raises, self.pre_acts, m.pre_raise, b.pre_raise)
+            + term(self.folded_to_raise_pre, self.faced_raise_pre, m.fold_vs_raise_pre, b.fold_vs_raise_pre)
+            + term(self.pre_free_shoves, self.pre_free, past.shove_share(false), SHOVE_PRE)
+            + term(self.bets, self.bet_opps, m.aggr, b.aggr)
+            + term(self.folded_to_bet, self.faced_bets, m.fold_vs_bet, b.fold_vs_bet)
+            + term(self.raised_vs_bet, self.faced_bets, m.raise_vs_bet, b.raise_vs_bet)
+    }
+
     pub fn profile(&self) -> Profile {
         Profile {
-            fold_vs_bet: smooth(self.folded_to_bet, self.faced_bets, 0.45, self.cfg.prior),
-            raise_vs_bet: smooth(self.raised_vs_bet, self.faced_bets, 0.08, self.cfg.prior),
-            aggr: smooth(self.bets, self.bet_opps, AGGR, self.cfg.aggr_prior),
+            fold_vs_bet: smooth(self.folded_to_bet, self.faced_bets, self.style_prior(4, 0.45), self.cfg.prior),
+            raise_vs_bet: smooth(self.raised_vs_bet, self.faced_bets, self.style_prior(5, 0.08), self.cfg.prior),
+            aggr: smooth(self.bets, self.bet_opps, self.style_prior(3, AGGR), self.cfg.aggr_prior),
             fold_vs_raise_pre: smooth(self.folded_to_raise_pre, self.faced_raise_pre, FOLD_PRE, self.cfg.prior),
             fold_vs_open: smooth(self.folded_to_open, self.faced_open, FOLD_OPEN, self.cfg.prior),
-            pre_raise: smooth(self.pre_raises, self.pre_acts, PRE_RAISE, self.cfg.prior),
+            pre_raise: smooth(self.pre_raises, self.pre_acts, self.style_prior(1, PRE_RAISE), self.cfg.prior),
             call_hs: (self.sd_call_hs + CALL_HS * 6.0) / (self.sd_calls as f64 + 6.0),
         }
     }
@@ -220,12 +310,12 @@ impl OppModel {
                   odds: f64, first: bool) {
         let pr = self.profile();
         // > 0: they fold too much (bluff more); < 0: they call too much (bluff less, value bet thinner)
-        let mut bluff = dev(pr.fold_vs_bet, 0.45, 0.06, 0.20);
+        let mut bluff = self.dv(pr.fold_vs_bet, 0.45, 0.06, 0.20);
         if pr.call_hs < 0.60 { bluff = (bluff - (0.60 - pr.call_hs) * 5.0).max(-1.0); }
         // > 0: they bet a lot (their bets are weaker, call wider); < 0: they rarely bet (their bets are strong);
         // facing a raise: wider only if they raise far more often than balanced play (0.08 of bets faced), stronger
         // if they hardly ever raise or rarely even bet
-        let bets = dev(pr.aggr, AGGR, 0.07, 0.25);
+        let bets = self.dv(pr.aggr, AGGR, 0.07, 0.25);
         let wide = if raised {
             let r = pr.raise_vs_bet;
             let rw = if r > 0.20 { ((r - 0.20) / 0.30).min(1.0) } else if r < 0.04 { -((0.04 - r) / 0.04).min(1.0) } else { 0.0 };
@@ -256,7 +346,7 @@ impl OppModel {
             // less than balanced play does (no bluffing a calling station all in); bluffs at the size they fold to most
             // when that is more than balanced (one who folds to big bets); value at the biggest size they call too often
             let ag: Vec<usize> = (0..kinds.len()).filter(|&i| kinds[i] == Some(Kind::Aggro)).collect();
-            let d = |i: usize| { let b = size_bucket(sizes[i]); dev(self.fold_rate_sz(b), FOLD_SZ[b], 0.08, 0.20) };
+            let d = |i: usize| { let b = size_bucket(sizes[i]); self.dv(self.fold_rate_sz(b), FOLD_SZ[b], 0.08, 0.20) };
             let Some(pi) = idx(Kind::Passive).next() else { return };
             if strength < 0.45 {
                 for &i in &ag {
@@ -290,7 +380,7 @@ impl OppModel {
             if !raised && bluff > 0.0 && wide > 0.0 && strength < 0.30 && self.cfg.bluff_raise { mv(p, Kind::Fold, Kind::Aggro, bluff.min(wide) * 0.3); }
             // and by how they answer raises: one who bets most hands when checked to and folds to raises more than
             // balanced play gets weak hands raised (into our smallest raise), as a bluff, instead of folded
-            let fr = dev(self.fold_vs_raise_post(), FOLD_RAISE_POST, 0.08, 0.20);
+            let fr = self.dv(self.fold_vs_raise_post(), FOLD_RAISE_POST, 0.08, 0.20);
             if !raised && fr > 0.0 && wide > 0.0 && strength < 0.35 && self.cfg.bluff_raise {
                 let share = (fr.min(wide) * 0.6).min(0.8) as f32;
                 if let Some(&small) = (0..kinds.len()).filter(|&i| kinds[i] == Some(Kind::Aggro) && Some(i) != keep_out)
@@ -331,7 +421,7 @@ impl OppModel {
     /// time at 100 big blinds, more when shallower: a dead zone of 0.12 around 0.45) or to our bets after the flop
     /// (about 0.51: 0.10 around 0.50), the larger. The match-win scoring pays against such players (one who folds to
     /// most raises, a calling station: elimination sims against the sparring pool) and costs against a balanced one,
-    /// who wins 62% of matches against it (sim/runs aggrA: 38% for us with it, 52% without)
+    /// who wins 62% of matches against it (38% for us with it, 52% without)
     pub fn unbalanced(&self) -> f64 {
         let p = self.profile();
         let d = |x: f64, center: f64, dead: f64| (((x - center).abs() - dead) / 0.15).clamp(0.0, 1.0);
@@ -373,7 +463,7 @@ impl OppModel {
         let pr = self.profile();
         let (fold, limp, raise) = (0usize, 1usize, 2usize);
         if facing_raise {
-            let wide = dev(pr.pre_raise, PRE_RAISE, 0.10, 0.25) as f32;
+            let wide = self.dv(pr.pre_raise, PRE_RAISE, 0.10, 0.25) as f32;
             if wide > 0.0 && eq >= 0.40 {
                 let m = p[fold] * wide * 0.6;
                 p[fold] -= m;
@@ -385,7 +475,7 @@ impl OppModel {
             }
             return;
         }
-        let dev = dev(pr.fold_vs_raise_pre, FOLD_PRE, 0.10, 0.20) as f32;
+        let dev = self.dv(pr.fold_vs_raise_pre, FOLD_PRE, 0.10, 0.20) as f32;
         if dev > 0.0 {
             let m = (p[fold] + p[limp] * 0.5) * dev * 0.6;
             p[fold] *= 1.0 - dev * 0.6;
@@ -469,5 +559,54 @@ mod tests_dev {
         assert!(station.risk_scale() > 0.9, "{}", station.risk_scale());
         let fresh = OppModel { cfg, ..Default::default() };
         assert!(fresh.risk_scale() < 0.1, "{}", fresh.risk_scale());
+    }
+}
+
+#[cfg(test)]
+mod style_tests {
+    use super::*;
+
+    #[test]
+    fn early_reads_require_evidence() {
+        let mut m = OppModel::default();
+        m.cfg.fast_reads = true;
+        assert_eq!(m.profile().aggr, AGGR);
+        m.pre_acts = 4;
+        m.pre_raises = 4;
+        m.bet_opps = 2;
+        m.bets = 2;
+        m.faced_bets = 2;
+        m.raised_vs_bet = 2;
+        assert_eq!(m.profile().aggr, smooth(2, 2, AGGR, m.cfg.aggr_prior));
+        m.hands = 2;
+        assert!(m.styles()[4] > 0.92);
+        assert!(m.profile().aggr > smooth(2, 2, AGGR, m.cfg.aggr_prior));
+    }
+
+    #[test]
+    fn recognize_shoves_and_keep_long_histories_finite() {
+        let m = OppModel { hands: 5000, pre_acts: 5000, pre_raises: 2500,
+            pre_free_shoves: 2500, ..Default::default() };
+        assert!(m.styles()[5] > 0.99);
+        assert!((m.styles().iter().sum::<f64>() - 1.0).abs() < 1e-8);
+    }
+}
+
+#[cfg(test)]
+mod sizing_tests {
+    use super::*;
+
+    #[test]
+    fn track_pot_raises_in_hand_totals_and_stop_on_a_check() {
+        let mut m = OppModel::default();
+        let raise = |street, total| HAct { player: 1, kind: AKind::Raise, street, total };
+        let call = |street, total| HAct { player: 0, kind: AKind::Call, street, total };
+        let hist = [raise(0, 3.0), call(0, 3.0), raise(1, 9.0), call(1, 9.0), raise(2, 27.0)];
+        m.observe(&hist, 0, None, &[]);
+        assert_eq!(m.pot_streak, 3);
+        assert!(m.pot_post);
+        m.observe(&[HAct { player: 1, kind: AKind::Check, street: 1, total: 2.0 }], 0, None, &[]);
+        assert_eq!(m.pot_streak, 0);
+        assert!(!m.pot_post);
     }
 }

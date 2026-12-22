@@ -34,16 +34,20 @@ pub struct N {
 /// bet sizes for a betting round, as fractions of the pot: the first player's first bet (at the root), every other
 /// bet, the first raise (a call plus this share of the pot after it); after that only all in
 #[derive(Clone, Debug, PartialEq)]
-pub struct Sizes { pub root: Vec<f64>, pub bets: Vec<f64>, pub raise: Vec<f64>, pub max_raises: u32, pub cap: f64 }
+pub struct Sizes { pub root: Vec<f64>, pub bets: Vec<f64>, pub raise: Vec<f64>, pub max_raises: u32, pub cap: f64,
+                   /// raise-to amounts in chips for the decision itself, instead of the fractions (all in besides)
+                   pub first: Vec<f64>,
+                   /// a player who bets and raises (that share of the pot after a call) in one size of its own
+                   pub their: Option<(usize, f64, f64)> }
 
 impl Sizes {
     /// the turn: our bet in three sizes, the opponent's in one, one raise size, then all in
-    pub fn turn() -> Sizes { Sizes { root: vec![0.33, 0.75, 1.25], bets: vec![0.75], raise: vec![0.8], max_raises: 3, cap: f64::INFINITY } }
+    pub fn turn() -> Sizes { Sizes { root: vec![0.33, 0.75, 1.25], bets: vec![0.75], raise: vec![0.8], max_raises: 3, cap: f64::INFINITY, first: vec![], their: None } }
     /// the river inside a turn solve: one bet size, then all in
-    pub fn river() -> Sizes { Sizes { root: vec![0.75], bets: vec![0.75], raise: vec![], max_raises: 2, cap: f64::INFINITY } }
+    pub fn river() -> Sizes { Sizes { root: vec![0.75], bets: vec![0.75], raise: vec![], max_raises: 2, cap: f64::INFINITY, first: vec![], their: None } }
     /// a river re-solve (as `resolve`): three bet sizes, one raise size, then all in
     pub fn river_full() -> Sizes {
-        Sizes { root: vec![0.33, 0.75, 1.25], bets: vec![0.33, 0.75, 1.25], raise: vec![0.8], max_raises: 3, cap: f64::INFINITY }
+        Sizes { root: vec![0.33, 0.75, 1.25], bets: vec![0.33, 0.75, 1.25], raise: vec![0.8], max_raises: 3, cap: f64::INFINITY, first: vec![], their: None }
     }
     /// from "root/bets/raise/max[/cap]", fractions comma-separated, e.g. "0.33,0.75,1.25/0.75/0.8/3" (an empty list:
     /// "-"); cap: all in only when it is at most this share of the pot (after a call)
@@ -55,14 +59,14 @@ impl Sizes {
         let p: Vec<&str> = t.split('/').collect();
         if p.len() != 4 && p.len() != 5 { return None; }
         let cap = if p.len() == 5 { p[4].trim().parse().ok()? } else { f64::INFINITY };
-        Some(Sizes { root: f(p[0])?, bets: f(p[1])?, raise: f(p[2])?, max_raises: p[3].trim().parse().ok()?, cap })
+        Some(Sizes { root: f(p[0])?, bets: f(p[1])?, raise: f(p[2])?, max_raises: p[3].trim().parse().ok()?, cap, first: vec![], their: None })
     }
 }
 
 /// one betting round, children after their parents; `nexts` gets the contributions at every turn leaf with chips
 /// behind (a river follows)
 #[allow(clippy::too_many_arguments)]
-fn round(nodes: &mut Vec<N>, nexts: &mut Vec<[f64; 2]>, sz: &Sizes, river: bool, root: bool, p: usize, c: [f64; 2],
+pub(crate) fn round(nodes: &mut Vec<N>, nexts: &mut Vec<[f64; 2]>, sz: &Sizes, river: bool, root: bool, p: usize, c: [f64; 2],
          bets: [f64; 2], stack: [f64; 2], opp_acted: bool, min_raise: f64, last_inc: f64, raises: u32) -> usize {
     let id = nodes.len();
     nodes.push(N { kind: K::Act, player: p, c, kids: vec![], acts: vec![] });
@@ -103,14 +107,16 @@ fn round(nodes: &mut Vec<N>, nexts: &mut Vec<[f64; 2]>, sz: &Sizes, river: bool,
     if !opp_all_in && behind > to_call && raises < sz.max_raises {
         let pot = c[0] + c[1];
         let max_to = bets[p] + behind;
+        let own = sz.their.filter(|t| t.0 == p).map(|t| ([t.1], [t.2]));
         let mut tos: Vec<f64> = if to_call == 0.0 {
-            (if root { &sz.root } else { &sz.bets }).iter().map(|f| bets[p] + f * pot).collect()
+            own.as_ref().map_or(if root { &sz.root[..] } else { &sz.bets[..] }, |t| &t.0).iter().map(|f| bets[p] + f * pot).collect()
         } else if raises <= 1 {
-            sz.raise.iter().map(|f| bets[o] + f * (pot + to_call)).collect()
+            own.as_ref().filter(|_| !sz.raise.is_empty()).map_or(&sz.raise[..], |t| &t.1).iter().map(|f| bets[o] + f * (pot + to_call)).collect()
         } else {
             vec![]
         };
         tos.retain(|&x| x >= min_raise - 1e-9 && x < 0.8 * max_to);
+        if root && !sz.first.is_empty() { tos = sz.first.iter().cloned().filter(|&x| x < max_to - 0.5).collect(); }
         // all in, unless it is a far bigger bet than the pot (then it is left out of the tree)
         if max_to - bets[o] <= sz.cap * (pot + to_call) { tos.push(max_to); }
         tos.dedup_by(|a, b| (*a - *b).abs() < 0.5);
@@ -131,12 +137,15 @@ fn round(nodes: &mut Vec<N>, nexts: &mut Vec<[f64; 2]>, sz: &Sizes, river: bool,
 /// the game from a turn decision: the turn's tree, a river tree after each of its leaves with chips behind, the
 /// turn's hands and each river card's (vectors are indexed by position in these, in value order)
 pub struct TurnGame {
+    pub board: Vec<u8>,
+    pub rem: Vec<u8>,         // the cards left: river card number -> card
     pub nodes: Vec<N>,
     pub rivers: Vec<Vec<N>>,
     pub ts: Sorted,           // the hands in the game on the turn
     pub pos: Vec<i16>,        // hand number -> position in ts, -1 if not in the game
+    pub(crate) chance_weight: f32,
     pub rb: Vec<Sorted>,      // per river card, the hands in the game that miss it
-    inv: Vec<Vec<u16>>,       // [river card][river position] -> turn position
+    pub(crate) inv: Vec<Vec<u16>>, // [river card][river position] -> turn position
     pub risk: Risk,           // how the hand's ends are scored (plain chips by default)
 }
 
@@ -151,6 +160,20 @@ impl TurnGame {
     /// only the hands (by hand number) that `keep` accepts: the rest are taken to have no reach for either player
     pub fn build(board: &[u8], spec: &Spec, bb: f64, turn: &Sizes, river: &Sizes, keep: &dyn Fn(usize) -> bool) -> TurnGame {
         assert_eq!(board.len(), 4);
+        Self::sampled(board, spec, bb, turn, river, keep, 0, true)
+    }
+
+    /// `build` without the hands on every river card (`rb`), for a solver that ranks them itself (`vturn`)
+    pub fn light(board: &[u8], spec: &Spec, bb: f64, turn: &Sizes, river: &Sizes, keep: &dyn Fn(usize) -> bool) -> TurnGame {
+        assert_eq!(board.len(), 4);
+        Self::sampled(board, spec, bb, turn, river, keep, 0, false)
+    }
+
+    // A flop solve compresses the next two streets into a sampled runout
+    // followed by one betting round. Each remaining card appears twice.
+    pub(crate) fn sampled(board: &[u8], spec: &Spec, bb: f64, turn: &Sizes, river: &Sizes,
+                          keep: &dyn Fn(usize) -> bool, seed: u64, hands: bool) -> TurnGame {
+        assert!(matches!(board.len(), 3 | 4));
         let (mut nodes, mut nexts) = (vec![], vec![]);
         round(&mut nodes, &mut nexts, turn, false, true, spec.to_act, spec.c, spec.bets, spec.stack, spec.opp_acted,
               spec.min_raise, spec.last_inc, spec.raises);
@@ -165,16 +188,27 @@ impl TurnGame {
         for (p, &h) in ts.hidx.iter().enumerate() { pos[h as usize] = p as i16; }
         let used = crate::cards::mask(board);
         let (mut rb, mut inv) = (vec![], vec![]);
+        let mut rem: Vec<u8> = (0..52).filter(|c| used >> c & 1 == 0).collect();
         let mut full = [0u8; 5];
-        full[..4].copy_from_slice(board);
-        for r in 0..52u8 {
-            if used >> r & 1 == 1 { continue; }
+        full[..board.len()].copy_from_slice(board);
+        let chance_weight = if board.len() == 3 {
+            let mut x = seed | 1;
+            for i in (1..rem.len()).rev() {
+                x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+                rem.swap(i, x as usize % (i + 1));
+            }
+            // Each pair has inclusion probability 49/C(49,2). Condition on
+            // the two private hands leaving C(45,2) compatible runouts.
+            24.0 / 990.0
+        } else { 1.0 / 44.0 };
+        for (i, &r) in rem.iter().enumerate().filter(|_| hands) {
+            if board.len() == 3 { full[3] = rem[(i + 1) % rem.len()]; }
             full[4] = r;
             let s = Sorted::subset(&Board::new(&full), |h| pos[h] >= 0);
             inv.push(s.hidx.iter().map(|&h| pos[h as usize] as u16).collect());
             rb.push(s);
         }
-        TurnGame { nodes, rivers, ts, pos, rb, inv, risk: Risk::default() }
+        TurnGame { board: board.to_vec(), rem, nodes, rivers, ts, pos, rb, inv, chance_weight, risk: Risk::default() }
     }
 
     /// the solver's state in bytes, as `Solver::new` allocates it (regrets and strategy sums on the turn; regrets,
@@ -192,7 +226,7 @@ impl TurnGame {
     pub fn river_nodes(&self) -> usize { self.rivers.iter().map(|r| r.len()).sum::<usize>() * self.rb.len() }
 
     /// the most hands on any river card
-    fn river_max(&self) -> usize { self.rb.iter().map(|b| b.n).max().unwrap_or(0) }
+    pub(crate) fn river_max(&self) -> usize { self.rb.iter().map(|b| b.n).max().unwrap_or(0) }
 }
 
 /// regret matching of one node into `s`; both laid out [action * n + hand]; `tot` scratch of n
@@ -379,7 +413,7 @@ impl Solver {
         // both players' updates of a round walk the same river cards (else one player's would never see some)
         let start = (self.it - 1) / 2 * cards;
         let pick: Vec<usize> = (0..cards).map(|q| self.order[(start + q) % nc]).collect();
-        let w = nc as f32 / (44.0 * cards as f32);
+        let w = nc as f32 * g.chance_weight / cards as f32;
         self.tw.reach[0][0][..nt].copy_from_slice(ranges[0]);
         self.tw.reach[0][1][..nt].copy_from_slice(ranges[1]);
         reach_down(&g.nodes, &mut self.tw.reach, &self.tw.sig, nt);
@@ -526,7 +560,7 @@ pub fn best_response(g: &TurnGame, ranges: [&[f32]; 2], s: &Solver) -> [f64; 2] 
                     g.ts.fold(&ro[i], if x == f { -loss } else { loss }, &mut v[i]);
                 }
                 K::AllIn => {
-                    let cm = nd.c[0].min(nd.c[1]) as f32 / 44.0;
+                    let cm = nd.c[0].min(nd.c[1]) as f32 * g.chance_weight;
                     for ri in 0..g.rb.len() {
                         let (b, inv) = (&g.rb[ri], &g.inv[ri]);
                         let gr: Vec<f32> = inv.iter().map(|&q| ro[i][q as usize]).collect();
@@ -539,7 +573,7 @@ pub fn best_response(g: &TurnGame, ranges: [&[f32]; 2], s: &Solver) -> [f64; 2] 
                         let (b, inv) = (&g.rb[ri], &g.inv[ri]);
                         let gr: Vec<f32> = inv.iter().map(|&q| ro[i][q as usize]).collect();
                         let rv = river_br(&g.rivers[j], b, &s.rs[j][ri], x, &gr);
-                        for q in 0..b.n { v[i][inv[q] as usize] += rv[q] / 44.0; }
+                        for q in 0..b.n { v[i][inv[q] as usize] += rv[q] * g.chance_weight; }
                     }
                 }
                 K::Act => {
@@ -728,6 +762,25 @@ mod tests {
     }
 
     #[test]
+    fn a_player_with_sizes_of_its_own() {
+        let (board, spec, bb) = spec_100bb_turn();
+        let own = |s: Sizes| Sizes { their: Some((1, 0.4, 0.3)), ..s };
+        let g = TurnGame::with_sizes(&board, &spec, bb, &own(Sizes::turn()), &own(Sizes::river()));
+        let (mut bets, mut raises) = (0, 0);
+        for nd in g.nodes.iter().chain(g.rivers.iter().flatten()).filter(|n| n.player == 1 && n.kind == K::Act) {
+            let owed = nd.c[0] - nd.c[1];
+            let to: Vec<f64> = nd.acts.iter().zip(&nd.kids).filter(|(a, _)| matches!(a, SAct::Raise(_))).map(|(_, &k)| k).map(|k| if g.nodes.iter().any(|x| std::ptr::eq(x, nd)) { g.nodes[k].c[1] } else { 0.0 }).collect();
+            if to.is_empty() || to[0] == 0.0 { continue; }
+            let size = (to[0] - nd.c[0]) / (2.0 * nd.c[0]);
+            if to.len() == 2 { if owed <= 0.0 { assert!((size - 0.4).abs() < 1e-6, "{size}"); bets += 1; } else { assert!((size - 0.3).abs() < 1e-6, "{size}"); raises += 1; } }
+        }
+        assert!(bets > 0 && raises > 0, "{bets} {raises}");
+        // the other's sizes are as before
+        let plain = TurnGame::new(&board, &spec, bb);
+        assert_eq!(g.nodes[0].acts, plain.nodes[0].acts);
+    }
+
+    #[test]
     fn converges() {
         let (board, spec, bb) = spec_100bb_turn();
         let g = TurnGame::new(&board, &spec, bb);
@@ -900,5 +953,45 @@ mod tests {
             if eq < 0.35 { assert!(root[v][1] < 0.05, "{:?} equity {:.2} calls {:.2}", (a, b), eq, root[v][1]); checked += 1; }
         }
         assert!(checked > 500);
+    }
+}
+
+#[cfg(test)]
+mod flop_tests {
+    use super::*;
+
+    #[test]
+    fn paired_runouts_have_balanced_card_counts() {
+        let spec = Spec { to_act: 0, c: [100.0;2], bets:[0.0;2], stack:[1000.0;2],
+            opp_acted:false, min_raise:10.0, last_inc:10.0, raises:0 };
+        let g = TurnGame::sampled(&[0,1,2],&spec,10.0,&Sizes::turn(),&Sizes::river(),&|_|true,23,true);
+        assert_eq!(g.rb.len(),49);
+        let mut seen = [0;52];
+        for run in &g.rb {
+            assert_eq!(run.n,1081);
+            let mut used = [false;52];
+            for &h in &run.hidx {
+                let (a,b) = crate::cards::hand_cards(h as usize);
+                used[a as usize]=true;
+                used[b as usize]=true;
+            }
+            for i in 3..52 { seen[i] += (!used[i]) as usize; }
+        }
+        assert!(seen[3..].iter().all(|&n| n==2));
+        assert!((g.chance_weight*990.0-24.0).abs()<1e-5);
+    }
+}
+
+/// for `vturn::exploitability`: this solver's average strategies
+impl crate::vturn::Avg for (&TurnGame, &Solver) {
+    fn turn(&self, i: usize, h: usize, out: &mut [f32]) {
+        let k = out.len();
+        for (a, o) in out.iter_mut().enumerate() { *o = self.1.ssum_avg(i, h, a, k, self.0.ts.n); }
+    }
+    fn river(&self, j: usize, ri: usize, i: usize, q: usize, _h: usize, out: &mut [f32]) {
+        let (st, n) = (&self.1.rs[j][ri], self.0.rb[ri].n);
+        for (a, o) in out.iter_mut().enumerate() { *o = st.ssum[i][a * n + q]; }
+        let row = avg_row(out);
+        out.copy_from_slice(&row);
     }
 }

@@ -96,13 +96,15 @@ impl ShoveGame {
     /// has in once we call
     pub fn solve(&self, me: &[f32], opp: &[f32], ours: f32, theirs_before: f32, stake: f32, max_iters: usize,
                  budget: Duration) -> (Vec<f32>, usize) {
-        self.solve_risk(me, opp, ours, theirs_before, stake, max_iters, budget, &Risk::default(), 0, 1)
+        self.solve_risk(me, opp, None, ours, theirs_before, stake, max_iters, budget, &Risk::default(), 0, 1)
     }
 
     /// `solve`, the hand's ends scored by `risk` (the chance of winning the match; `us`, `them`: our and their player
-    /// numbers in it). Wins and losses are told apart as (mass + edge) / 2 and (mass - edge) / 2 (ties as half each)
+    /// numbers in it). Wins and losses are told apart as (mass + edge) / 2 and (mass - edge) / 2 (ties as half each).
+    /// `known`: by position how often they move in as far as we know them (times that share of their play), and the share
+    /// that is not known, which plays the game's solution
     #[allow(clippy::too_many_arguments)]
-    pub fn solve_risk(&self, me: &[f32], opp: &[f32], ours: f32, theirs_before: f32, stake: f32, max_iters: usize,
+    pub fn solve_risk(&self, me: &[f32], opp: &[f32], known: Option<(&[f32], f32)>, ours: f32, theirs_before: f32, stake: f32, max_iters: usize,
                       budget: Duration, risk: &Risk, us: usize, them: usize) -> (Vec<f32>, usize) {
         let n = self.n;
         let (mut e, mut t) = (vec![0f32; n], vec![0f32; n]);
@@ -130,7 +132,10 @@ impl ShoveGame {
         while it < max_iters && (it < 20 || start.elapsed() < budget) {
             it += 1;
             // ours, against their range moving in (CFR+, averages weighted by iteration)
-            for p in 0..n { w[p] = opp[p] * shove[p]; }
+            match known {
+                None => for p in 0..n { w[p] = opp[p] * shove[p]; },
+                Some((jam, free)) => for p in 0..n { w[p] = opp[p] * (free * shove[p] + jam[p]); },
+            }
             self.edge(&w, &mut e);
             self.mass(&w, &mut t);
             for p in 0..n {

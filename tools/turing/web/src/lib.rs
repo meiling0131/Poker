@@ -1,40 +1,40 @@
 //! The heads-up bot for the browser game (Surpr!se Poker's 单挑 practice table), as a WebAssembly module.
 //!
 //! Plain C ABI over the module's memory, no bindings crate: JavaScript copies an Int32Array in with `alloc`, calls
-//! `decide` or `observe`, and frees it. One bot per module instance (the page has one heads-up table). It plays as
-//! the Chipzen bot does: turn and river decisions re-solved in real time, all-ins on the flop and turn answered from
-//! a small solved game, so a decision can take a second or two; the page runs the module in a Web Worker. The
-//! solvers' clock is the page's: the module imports `env.now_ms` (`performance.now()`). One difference: the table is
-//! a cash game (Turing rebuys at once), so hands are scored in chips, never by the chance of winning an elimination
-//! match as the Chipzen bot scores them (its risk_k and vs_shover stay off).
+//! `decide` or `observe`, and frees it. One bot per module instance (the page has one heads-up table). It plays as the
+//! Chipzen bot does: it learns the player's habits hand by hand and solves its decisions in real time against them, so
+//! a decision can take a second or two; the page runs the module in a Web Worker. The solvers' clock is the page's: the
+//! module imports `env.now_ms` (`performance.now()`). One difference: the table is a cash game (Turing rebuys at once),
+//! so hands are scored in chips, never by the chance of winning an elimination match (`Policy::configure_v11_cash`).
 //!
-//!   load(ptr, len, seed) -> blueprints loaded (-1: bad data)   the packed blueprints ("TBP1", u32 count, then
-//!                                                               u32 length + bytes for each)
-//!   set_budget(ms)                                               each re-solve's time (BUDGET_MS unless set)
+//!   load(ptr, len, seed) -> blueprints loaded (-1: bad data)   what pack.py writes: "TBP2", u32 count, that many
+//!                                                               blueprints, what pots are worth at the flop and the
+//!                                                               network beside it, each as u32 length + bytes
+//!   set_budget(ms)                                               each solve's time (BUDGET_MS unless set)
 //!   decide(ptr, len) -> 0 fold, 1 check / call, 2 raise (to `amount()`), -1 no answer (the caller decides)
-//!   observe(ptr, len) -> 0, or -1                                one finished hand for the opponent model
-//!   new_match()                                                  forget the opponent (a new table)
+//!   observe(ptr, len) -> 0, or -1                                one finished hand, for learning the player
+//!   new_match()                                                  forget the player (a new table)
 //!
 //! decide's input (Int32Array, chips): 1 (format), hole 0, hole 1, five board slots (-1 empty), big blind, am I the
 //! small blind (1/0), my stack and the opponent's at the start of the hand, to call, my stack now, the opponent's,
 //! my bet this street, theirs, min raise-to, max raise-to, can raise (1/0), the pot, the number of actions, then
 //! for each action this hand (blinds not included): mine (1/0), street 0-3, type (0 fold, 1 check, 2 call,
 //! 3 raise), that player's chips in the pot this hand after it.
-//! observe's input: 1 (format), was I the small blind (1/0), big blind, the opponent's hole cards (-1 -1: not
+//! observe's input: 2 (format), was I the small blind (1/0), big blind, my hole cards, the opponent's (-1 -1: not
 //! shown), five board slots, my stack and theirs at the start, the number of actions, then the actions as above.
 //! Cards are 0-51: rank (2..A) = c % 13, suit = c / 13 in the order s h d c, as in the game's js/cards.js.
 use hucore::blueprint::Blueprint;
 use hucore::game::{AKind, Decision, HAct, Spot};
-use hucore::opponent::OppModel;
+use hucore::past::PastHand;
 use hucore::policy::Policy;
+use hucore::preflop::{Edge, Values};
 use std::cell::RefCell;
+use std::sync::Arc;
 
 struct Bot { policy: Policy, rng: u64, amount: i64 }
 
-/// each re-solve's time in the browser: about what the Chipzen bot computes in its 2 s on half a CPU
+/// each solve's time in the browser
 const BUDGET_MS: u32 = 1000;
-/// a turn solve that needs more memory than this is left to the blueprint (a phone's browser)
-const TURN_MEM_MAX: usize = 80_000_000;
 
 thread_local! {
     static BOT: RefCell<Option<Bot>> = const { RefCell::new(None) };
@@ -58,43 +58,40 @@ fn ints<'a>(p: *const u8, n: usize) -> Vec<i64> {
     bytes(p, n).chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as i64).collect()
 }
 
+/// the bot from the packed file, and how many blueprints it has
+fn bot(mut b: &[u8], seed: u64) -> Option<(Policy, usize)> {
+    fn take<'a>(b: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+        if n > b.len() { return None; }
+        let (x, rest) = b.split_at(n);
+        *b = rest;
+        Some(x)
+    }
+    fn number(b: &mut &[u8]) -> Option<usize> { Some(u32::from_le_bytes(take(b, 4)?.try_into().ok()?) as usize) }
+    fn part<'a>(b: &mut &'a [u8]) -> Option<&'a [u8]> { let n = number(b)?; take(b, n) }
+    if take(&mut b, 4)? != b"TBP2" { return None; }
+    let count = number(&mut b)?;
+    let bps = (0..count).map(|_| Blueprint::load(part(&mut b)?).ok()).collect::<Option<Vec<_>>>()?;
+    let (worth, edge) = (part(&mut b)?, part(&mut b)?);
+    if !b.is_empty() { return None; }
+    // no flop table here (29 MB): the engine works a flop's buckets out itself
+    let mut policy = Policy::new(bps, seed);
+    policy.configure_v11_cash();
+    // either may be empty: without what pots are worth the blueprint plays before the flop
+    if !worth.is_empty() { policy.pre_v = Some(Arc::new(Values::load(worth)?)); }
+    if !edge.is_empty() { policy.edge = Some(Arc::new(Edge::parse(std::str::from_utf8(edge).ok()?)?)); }
+    policy.meet(None);
+    Some((policy, count))
+}
+
 #[no_mangle]
 pub extern "C" fn load(p: *const u8, n: usize, seed: u32) -> i32 {
-    let b = bytes(p, n);
-    if b.len() < 8 || &b[..4] != b"TBP1" { return -1; }
-    let count = u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize;
-    let (mut o, mut bps) = (8usize, vec![]);
-    for _ in 0..count {
-        if o + 4 > b.len() { return -1; }
-        let len = u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize;
-        o += 4;
-        if o + len > b.len() { return -1; }
-        match Blueprint::load(&b[o..o + len]) { Ok(bp) => bps.push(bp), Err(_) => return -1 }
-        o += len;
-    }
-    let k = bps.len() as i32;
-    let mut policy = Policy::new(bps, seed as u64 ^ 0x5DEE_CE66D);
-    // as bot/src/main.rs plays on Chipzen: river and turn re-solved (the river by the solver first deployed), our
-    // range after a re-solved decision taken from it, all-ins on the flop and turn solved; no flop table here (29 MB),
-    // the engine computes a flop's buckets itself
-    policy.resolve = true;
-    policy.turn = true;
-    policy.carry = true;
-    policy.river_fast = false;
-    policy.shove = true;
-    policy.turn_mem_max = TURN_MEM_MAX;
-    policy.exploit = true;
-    // facing the bet of one who bets most hands when checked to: call every hand the price allows against a wide
-    // range, their betting rate read with half the prior (the stand-alone bot's sims, cash against a loose-aggressive
-    // bot: +22 -> +71 bb/100)
-    policy.opp.cfg.wide_call = true;
-    policy.opp.cfg.aggr_prior = 5.0;
-    let budget = std::time::Duration::from_millis(BUDGET_MS as u64);
-    policy.budget = budget;
-    policy.turn_budget = budget;
-    hucore::equity::preflop_equity(); // the table the opponent model reads, filled now rather than mid-hand
+    let Some((policy, count)) = bot(bytes(p, n), seed as u64 ^ 0x5DEE_CE66D) else { return -1 };
+    // the tables of all-in equity the engine reads, filled now rather than mid-hand
+    hucore::equity::preflop_equity();
+    hucore::equity::matchups();
     BOT.with(|c| *c.borrow_mut() = Some(Bot { policy, rng: (seed as u64) | 1, amount: 0 }));
-    k
+    set_budget(BUDGET_MS);
+    count as i32
 }
 
 #[no_mangle]
@@ -104,14 +101,13 @@ pub extern "C" fn set_budget(ms: u32) {
 }
 
 #[no_mangle]
-pub extern "C" fn new_match() {
-    BOT.with(|c| if let Some(b) = c.borrow_mut().as_mut() { b.policy.opp = OppModel { cfg: b.policy.opp.cfg, ..Default::default() }; });
-}
+pub extern "C" fn new_match() { BOT.with(|c| if let Some(b) = c.borrow_mut().as_mut() { b.policy.meet(None); }); }
 
 #[no_mangle]
 pub extern "C" fn amount() -> i32 { BOT.with(|c| c.borrow().as_ref().map_or(0, |b| b.amount as i32)) }
 
 fn card(x: i64) -> Option<u8> { (0..52).contains(&x).then_some(x as u8) }
+fn two(a: i64, b: i64) -> Option<(u8, u8)> { Some((card(a)?, card(b)?)) }
 fn kind_of(t: i64, total: i64, start: i64) -> Option<AKind> {
     Some(match t { 0 => AKind::Fold, 1 => AKind::Check, 2 => AKind::Call,
                    3 => if total >= start { AKind::AllIn } else { AKind::Raise }, _ => return None })
@@ -129,7 +125,7 @@ fn history(acts: &[i64], me: usize, start: [i64; 2], bb: i64) -> Option<Vec<HAct
 
 fn spot(v: &[i64]) -> Option<Spot> {
     if v.len() < 22 || v[0] != 1 { return None; }
-    let hole = (card(v[1])?, card(v[2])?);
+    let hole = two(v[1], v[2])?;
     let board: Vec<u8> = v[3..8].iter().filter(|&&x| x >= 0).map(|&x| card(x)).collect::<Option<_>>()?;
     let street = match board.len() { 0 => 0, 3 => 1, 4 => 2, 5 => 3, _ => return None };
     let bb = v[8].max(1);
@@ -145,12 +141,10 @@ fn spot(v: &[i64]) -> Option<Spot> {
     let raises = hist.iter().filter(|a| a.street == street && aggro(a)).count() as u32;
     let opp_aggr = hist.iter().filter(|a| a.player != me && aggro(a)).count() as u32;
     let my_aggr_last = street > 0 && hist.iter().filter(|a| a.street == street - 1 && aggro(a)).last().is_some_and(|a| a.player == me);
-    // chips in the pot by player (0 big blind, 1 small blind): the latest total of each, else the blind
-    let mut contrib = [1.0f64, 0.5f64];
-    for a in &hist { contrib[a.player] = a.total; }
-    let total_now = |mine: bool| if mine { start[0] - my_stack } else { start[1] - opp_stack };
-    contrib[me] = total_now(true) as f64 / bb as f64;
-    contrib[1 - me] = total_now(false) as f64 / bb as f64;
+    // chips in the pot by player (0 big blind, 1 small blind)
+    let mut contrib = [0f64; 2];
+    contrib[me] = (start[0] - my_stack) as f64 / bb as f64;
+    contrib[1 - me] = (start[1] - opp_stack) as f64 / bb as f64;
     Some(Spot { hole, board, street, pot, to_call, my_stack, opp_stack, my_bet, opp_bet, min_raise, max_raise, bb,
                 button: me == 1, can_raise, raises, opp_aggr, my_aggr_last, start_eff: start[0].min(start[1]), me, hist, contrib })
 }
@@ -177,18 +171,19 @@ pub extern "C" fn decide(p: *const u8, n: usize) -> i32 {
     })
 }
 
-#[no_mangle]
-pub extern "C" fn observe(p: *const u8, n: usize) -> i32 {
-    let v = ints(p, n);
-    if v.len() < 13 || v[0] != 1 { return -1; }
+fn past(v: &[i64]) -> Option<PastHand> {
+    if v.len() < 15 || v[0] != 2 { return None; }
     let me = (v[1] == 1) as usize;
     let bb = v[2].max(1);
-    let shown = match (card(v[3]), card(v[4])) { (Some(a), Some(b)) => Some((a, b)), _ => None };
-    let board: Vec<u8> = v[5..10].iter().filter_map(|&x| card(x)).collect();
-    let start = [v[10], v[11]];
-    let Ok(k) = usize::try_from(v[12]) else { return -1 };
-    let Some(acts) = v.get(13..13 + 4 * k) else { return -1 };
-    let Some(hist) = history(acts, me, start, bb) else { return -1 };
-    BOT.with(|c| if let Some(b) = c.borrow_mut().as_mut() { b.policy.opp.observe(&hist, me, shown, &board); });
+    let start = [v[12], v[13]];
+    let n = usize::try_from(v[14]).ok()?;
+    Some(PastHand { hist: history(v.get(15..15 + 4 * n)?, me, start, bb)?, me, hole: two(v[3], v[4]), shown: two(v[5], v[6]),
+                    board: v[7..12].iter().filter_map(|&x| card(x)).collect(), eff: start[0].min(start[1]).max(0) as f64 / bb as f64 })
+}
+
+#[no_mangle]
+pub extern "C" fn observe(p: *const u8, n: usize) -> i32 {
+    let Some(h) = past(&ints(p, n)) else { return -1 };
+    BOT.with(|c| if let Some(b) = c.borrow_mut().as_mut() { b.policy.observe(&h); b.policy.begin_hand(); });
     0
 }

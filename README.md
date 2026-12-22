@@ -35,9 +35,9 @@ They don't just talk differently, they play differently. Give it a few dozen han
 
 Turing is half man, half machine, and has only ever learned one thing: heads-up hold'em.
 
-It has never seen a hand played by people. It learned by playing itself, and when to bluff, and how often, it worked out from winning and losing. Training runs on CUDA kernels written specially for it, on one GPU or several. The newest version is still being tested. It sorts the hands into 256 groups in every round, and training it takes more than 60 H100 GPU hours.
+It has never seen a hand played by people. It learned by playing itself, and when to bluff, and how often, it worked out from winning and losing. Training runs on CUDA kernels written specially for it, on one GPU or several. It sorts the hands into 256 groups in every round, and training it took more than 60 H100 GPU hours.
 
-Sitting across from you, it's still working. On the turn and the river it solves the rest of the hand again from where you both stand, about a second each time, right in your browser. It is also watching how you play. Fold too much and it bluffs more. Call everything and it stops bluffing and bets its good hands harder. It remembers the hands you've shown, until you leave the table.
+Sitting across from you, it's still working. On the turn and the river, and on the flop too once it knows you a little, it solves the rest of the hand again from where you both stand, about a second each time, right in your browser. It is also watching how you play. Fold too much and it bluffs more. Call everything and it stops bluffing and bets its good hands harder. It remembers the hands you've shown, until you leave the table.
 
 It plays in public, too. [Chipzen](https://chipzen.ai) is an arena where bots play each other, and in [Season 19](https://chipzen.ai/season/19) Turing finished fifth of the sixteen in the Gold league and made the playoffs.
 

@@ -144,7 +144,7 @@ pub struct Sorted {
     pub cards: Vec<(u8, u8)>, // position -> the hand's real cards
     pub vh: Vec<u16>,         // position -> the Board's vh
     pub hidx: Vec<u16>,       // position -> hand number
-    groups: Vec<u16>,         // boundaries of equal-value groups: groups[g]..groups[g + 1]
+    pub(crate) groups: Vec<u16>, // boundaries of equal-value groups: groups[g]..groups[g + 1]
 }
 
 impl Sorted {
@@ -240,14 +240,14 @@ impl Sorted {
 }
 
 /// all hands' buckets on a street (flop: the training table when given; turn and river: exact), by hand number
-pub fn all_buckets(board: &[u8], abs: &crate::abstraction::Abs, flop: Option<&crate::abstraction::FlopTable>) -> Vec<u8> {
-    let mut out = vec![255u8; crate::cards::NH];
+pub fn all_buckets(board: &[u8], abs: &crate::abstraction::Abs, flop: Option<&crate::abstraction::FlopTable>) -> Vec<u16> {
+    let mut out = vec![u16::MAX; crate::cards::NH];
     match board.len() {
         3 if flop.is_some_and(|t| t.fits(abs)) => {
             let b = Board::new(board);
             for v in 0..b.nv {
                 let h = b.cards[v];
-                out[b.hidx[v] as usize] = crate::abstraction::bucket_with(h, board, abs, flop) as u8;
+                out[b.hidx[v] as usize] = flop.unwrap().get(h, board).expect("valid flop combo") as u16;
             }
         }
         3 => {
@@ -274,7 +274,7 @@ pub fn all_buckets(board: &[u8], abs: &crate::abstraction::Abs, flop: Option<&cr
                 let h = now.hidx[v] as usize;
                 let ehs = sum[h] as f64 / (1081.0 * 1980.0);
                 let cur = k_now[v] as f64 / (2.0 * t_now);
-                out[h] = abs.ft(1, ehs, cur) as u8;
+                out[h] = abs.ft(1, ehs, cur) as u16;
             }
         }
         4 => {
@@ -295,14 +295,14 @@ pub fn all_buckets(board: &[u8], abs: &crate::abstraction::Abs, flop: Option<&cr
                 let h = now.hidx[v] as usize;
                 let ehs = sum[h] as f64 / (46.0 * 1980.0);
                 let cur = k_now[v] as f64 / (2.0 * t_now);
-                out[h] = abs.ft(2, ehs, cur) as u8;
+                out[h] = abs.ft(2, ehs, cur) as u16;
             }
         }
         5 => {
             let b = Board::new(board);
             for (v, k) in b.strength_nums().into_iter().enumerate() {
                 let hs = k as f64 / 1980.0;
-                out[b.hidx[v] as usize] = abs.river(hs) as u8;
+                out[b.hidx[v] as usize] = abs.river(hs) as u16;
             }
         }
         _ => {}

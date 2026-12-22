@@ -140,7 +140,7 @@ export async function takeBack() {
 
 // ---- sitting down ----
 // What a table dealt on this page needs is fetched the first time: the bots' brain and, for 单挑, Turing's engine and its
-// strategy (about 8 MB). The lobby says so meanwhile, and stays put if they can't be had.
+// strategy (about 7 MB). The lobby says so meanwhile, and stays put if they can't be had.
 let BOTS = null;
 export const loadBots = () =>
   (BOTS ||= import('./bots.js').catch(e => {

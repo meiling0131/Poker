@@ -1,4 +1,4 @@
-//! Heads-up no-limit hold'em engine for the Chipzen bot.
+//! Heads-up no-limit hold'em engine: the arena's bot and the browser game's.
 pub mod abstraction;
 pub mod blueprint;
 pub mod cards;
@@ -7,10 +7,20 @@ pub mod equity;
 pub mod eval;
 pub mod game;
 pub mod heuristic;
+pub mod lanes;
+pub mod learner;
 pub mod opponent;
+pub mod past;
 pub mod policy;
+pub mod preflop;
+pub mod ranked;
 pub mod resolve;
 pub mod risk;
 pub mod showdown;
 pub mod shove;
 pub mod turn;
+pub mod style;
+pub mod vflop;
+pub mod vriver;
+pub mod vturn;
+mod flop;

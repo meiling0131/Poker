@@ -119,6 +119,15 @@ pub fn solve_all(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters:
 }
 
 pub fn solve_all_risk(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters: usize, budget: std::time::Duration, risk: &Risk) -> (Vec<Vec<f32>>, usize) {
+    solve_locked(nodes, board, ranges, max_iters, budget, risk, None)
+}
+
+/// Each positive weight transfers a fraction of non-fold mass to fold.
+/// A negative weight transfers fold mass to call. Only opponent nodes are
+/// constrained. Our own regrets see the changed reach on every iteration.
+pub(crate) fn solve_locked(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_iters: usize,
+                           budget: std::time::Duration, risk: &Risk,
+                           locks: Option<&[Vec<f32>]>) -> (Vec<Vec<f32>>, usize) {
     let n = board.nv;
     let nn = nodes.len();
     let nact: Vec<usize> = nodes.iter().map(|x| x.kids.len()).collect();
@@ -141,6 +150,23 @@ pub fn solve_all_risk(nodes: &[SNode], board: &Board, ranges: [&[f32]; 2], max_i
                 let row = &r[h * k..h * k + k];
                 let tot: f32 = row.iter().map(|&x| x.max(0.0)).sum();
                 for a in 0..k { s[h * k + a] = if tot > 0.0 { row[a].max(0.0) / tot } else { 1.0 / k as f32 }; }
+            }
+        }
+        if let Some(locks) = locks {
+            for (i, weights) in locks.iter().enumerate() {
+                if weights.is_empty() { continue; }
+                debug_assert_ne!(nodes[i].player, risk.me);
+                debug_assert_eq!(nodes[i].acts[..2], [SAct::Fold, SAct::Call]);
+                for (row, &w) in sig[i].chunks_exact_mut(nact[i]).zip(weights) {
+                    if w > 0.0 {
+                        for p in row.iter_mut() { *p *= 1.0 - w; }
+                        row[0] += w;
+                    } else {
+                        let moved = -w * row[0];
+                        row[0] -= moved;
+                        row[1] += moved;
+                    }
+                }
             }
         }
         // reach, top down (children come after their parent)

@@ -46,7 +46,7 @@ impl Abs {
     /// (ne, np, nb) and the edge arrays, as the bucket file and blueprint version 2 store them
     pub fn read_v2(c: &mut Rd) -> Result<Abs, String> {
         let (ne, np, nb) = (c.u32()? as usize, c.u32()? as usize, c.u32()? as usize);
-        if ne == 0 || np == 0 || ne * np != nb || nb > 64 { return Err(format!("bad abstraction {} x {} / {}", ne, np, nb)); }
+        if ne == 0 || np == 0 || ne * np != nb || nb > 256 { return Err(format!("bad abstraction {} x {} / {}", ne, np, nb)); }
         let mut take = |n: usize| -> Result<Vec<f64>, String> { (0..n).map(|_| c.f64()).collect() };
         let (ef, gf, et, gt, r) = (take(ne - 1)?, take(ne * (np - 1))?, take(ne - 1)?, take(ne * (np - 1))?, take(nb - 1)?);
         Ok(Abs { version: 2, nb, ne, np, e: [ef, et], g: [gf, gt], r })
@@ -62,7 +62,7 @@ impl Abs {
         eb * self.np + pb
     }
 
-    pub fn river(&self, hs: f64) -> usize { self.r.iter().filter(|&&x| hs > x).count() }
+    pub fn river(&self, hs: f64) -> usize { self.r.partition_point(|&x| hs > x) }
 
     /// where a bucket's hands stand among all hands, in [0, 1] (the middle of its strength bin by share of hands);
     /// the exploitation layer compares it with fixed shares
@@ -75,6 +75,10 @@ impl Abs {
             return (cut(b) + cut(b + 1)) / 2.0;
         }
         let eb = b / self.np;
+        if self.ne == 32 && self.np == 8 {
+            let cut = |i: usize| 1.0 - (1.0 - i as f64 / 32.0).powf(1.4);
+            return (cut(eb) + cut(eb + 1)) * 0.5;
+        }
         if self.version == 1 || self.ne != ECUT.len() + 1 {
             return (eb as f64 + 0.5) / self.ne as f64;
         }
@@ -114,7 +118,10 @@ impl FlopTable {
         c.sort_unstable();
         let idx = c[0] + c[1] * (c[1] - 1) / 2 + c[2] * (c[2] - 1) * (c[2] - 2) / 6;
         let b = self.table[idx as usize * 1326 + crate::cards::hand_index(hole.0, hole.1)];
-        (b != 255).then_some(b as usize)
+        // A legal bucket 255 shares its on-disk code with blocked combos.
+        if b == 255 && (flop.contains(&hole.0) || flop.contains(&hole.1)
+            || !self.abs.as_ref().is_some_and(|a| a.nb == 256)) { return None; }
+        Some(b as usize)
     }
 }
 

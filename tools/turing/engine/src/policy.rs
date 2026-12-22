@@ -6,6 +6,7 @@
 //! probability ((B - x)(1 + A)) / ((B - A)(1 + x)) (Ganzfried & Sandholm 2013), so it cannot be exploited by
 //! betting in between. Our own bets use the abstract fraction on the real pot.
 
+use crate::past::Recall;
 use crate::abstraction::{bucket_with, Abs, FlopTable};
 use crate::blueprint::{Blueprint, Kid, KID_FOLD, KID_NONE, KID_SHOW};
 use crate::cards::{hand_cards, hand_index, preflop_class, NH};
@@ -20,15 +21,45 @@ use crate::turn::{self, RiverGame, Sizes, TurnGame};
 /// a probability below this is dropped (noise in rarely visited rows), the rest renormalized
 pub const THRESHOLD: f32 = 0.05;
 
+pub mod read;
+pub mod v9;
 pub struct Policy {
+    pub v9: u8,
     pub bps: Vec<Blueprint>,
     pub flop: Option<FlopTable>,
     pub resolve: bool,
     pub budget: std::time::Duration,
     pub opp: OppModel,
+    past: Option<(OppModel, OppModel)>,   // an opponent we remember (`meet`): it as remembered, and this match alone
+    pub forget: f64,                      // how far off the memory may be before it is dropped (`FORGET`)
     pub exploit: bool,
+    pub flop_defense: bool,
     pub turn: bool,                       // re-solve turn decisions too
     pub turn_budget: std::time::Duration,
+    pub turn_v: Option<crate::vturn::Opts>,   // turn decisions solved by `vturn` (else `turn`)
+    pub flop_v: Option<crate::vflop::Opts>,   // flop decisions solved by `vflop` when `flop_wanted` (else the blueprint's):
+    pub flop_free: f32,                       // when less than this of some kind of their play after the flop is unknown
+    pub pre_free: f32,                        // the same for preflop decisions (`pre_solve`)
+    /// their bet sizes: the flop's, and the turn's and river's inside. One bet on each of these and no raise ("0.75/0.75/-/1")
+    /// solves faster, yet from 0.9 s of compute on it is no nearer to a long solve's play, and against players of simple
+    /// rules it won 0.7±0.7 points fewer matches
+    pub flop_sizes: [Sizes; 3],
+    pub river_v: bool,                    // river re-solves by `vriver` (else `resolve` or `turn::river_solve`)
+    pub pre_v: Option<std::sync::Arc<Vec<crate::preflop::Values>>>,   // what pots are worth at the flop: with a learner, preflop is solved too
+    pub pre_x: f32,                       // a flop is worth this many pots more to us than balanced play makes of it
+    pub edge: Option<std::sync::Arc<crate::preflop::Edge>>,       // or as many as this says, times edge_share
+    pub edge_share: f32,
+    pub k_share: f64,                     // the match-win scoring's k by what we expect to win of them (`expected_k`), times this;
+                                          // 0: by their folding alone (`risk_now`)
+    pub k_set: Option<f64>,               // or this
+    pub expect: [Option<(f64, f64)>; 2],  // by seat, what we win a hand on average and its mean square, by the last preflop solves
+    pub others: Vec<crate::learner::Evidence>,     // the habits of other opponents we know, for the learner's start (set before `meet`)
+    pub learner: Option<crate::learner::Learner>,   // what is learned of the opponent's habits, to play against (none: `opp` alone)
+    /// what the opponent may do that we do not know is the blueprint's play by a hand's strength alone: which hands of the
+    /// same strength it takes for what is its own secret, not other players'. That foretells their actions better, yet wins
+    /// no more matches: V11 is without
+    pub level: bool,
+    strengths: std::cell::RefCell<Vec<std::sync::Arc<crate::style::Strength>>>,
     pub turn_cards: usize,                // river cards walked per iteration of a turn solve
     pub turn_sizes: (Sizes, Sizes),       // the turn's bet sizes, and the river's inside a turn solve
     pub turn_sizes_open: Option<(Sizes, Sizes)>,   // instead, when no bet is to be called
@@ -48,11 +79,13 @@ pub struct Policy {
     pub risk_k: f64,                      // elimination: re-solves, all-in calls and pre_shove score a hand's end by the
                                           // chance of winning the match (`risk::Risk`, this k); 0 = chips
     pub vs_shover: bool,                  // against a player who moves in preflop often: our small blind by `shover_open`,
-                                          // their all ins answered with k at least SHOVER_K
+                                          // their all ins answered with k at least `shover_k`
     pub last_src: &'static str,           // what made the last decision: pre / post (blueprint), turn, river, shove; when
                                           // `decide` gave None: offtree (the hand left the abstract tree), nobp
+    // Common random numbers for translating the same history prefix across streets.
+    mapping_draws: Vec<f64>,
     memo: Vec<Memo>,
-    flop_buckets: std::cell::RefCell<Option<(Vec<u8>, Abs, Vec<u8>)>>,   // the last flop's, computed without a table
+    flop_buckets: std::cell::RefCell<Option<(Vec<u8>, Abs, Vec<u16>)>>,   // the last flop's, computed without a table
     last_root: Option<(Vec<SAct>, Vec<Vec<f32>>)>,   // the last `strategy` that came from a re-solve
     rng: u64,
     cache: Option<(Vec<u8>, (u8, u8), usize, usize)>, // the last bucket computed: board, hole, abstraction size, bucket
@@ -88,7 +121,10 @@ const PRE_SHOVE_MIN: f64 = 0.10;
 /// match-win DP against shovers of the top 35/70/100% of hands: k = 1.5 wins 0.75/0.66/0.69, the best play
 /// 0.81/0.67/0.69, plain chips 0.61/0.58/0.58)
 const SHOVER_MIN: f64 = 0.15;
-const SHOVER_K: f64 = 1.5;
+
+/// what we remember of an opponent is dropped once this match is this much less likely under it than under balanced
+/// play (`OppModel::fits`, in nats): right memories are dropped at most about e^-3 = 5% of the time
+const FORGET: f64 = 3.0;
 
 /// the most memory a turn solve may take (the platform allows 256 MB in all; the default trees need at most 113 MB)
 const TURN_MEM_MAX: usize = 140_000_000;
@@ -97,11 +133,48 @@ impl Policy {
     pub fn new(mut bps: Vec<Blueprint>, seed: u64) -> Policy {
         bps.sort_by(|a, b| a.stack.partial_cmp(&b.stack).unwrap());
         Policy {
-            bps, flop: None, resolve: true, budget: std::time::Duration::from_millis(2000), opp: OppModel::default(), exploit: true,
-            turn: false, turn_budget: std::time::Duration::from_millis(2000), turn_cards: 8, turn_sizes: (Sizes::turn(), Sizes::river()), turn_sizes_open: None,
+            v9: 0, bps, flop: None, resolve: true, budget: std::time::Duration::from_millis(2000), opp: OppModel::default(), past: None, forget: FORGET, exploit: true,
+            flop_defense: false, turn: false, turn_budget: std::time::Duration::from_millis(2000), turn_v: None, flop_v: None, flop_free: 0.5, pre_free: 0.6,
+            flop_sizes: ["0.33,0.75,1.25/0.75/0.8/3", "0.75/0.75/0.8/2", "0.75/0.75/-/2"].map(|x| Sizes::parse(x).unwrap()),
+            river_v: false, pre_v: None, pre_x: 0.0, edge: None, edge_share: 0.7, k_share: 0.0, k_set: None, expect: [None; 2], others: vec![], learner: None, level: false, strengths: Default::default(), turn_cards: 8, turn_sizes: (Sizes::turn(), Sizes::river()), turn_sizes_open: None,
             turn_prune: 1e-3, river_fast: true, river_max_iters: 20000, river_sizes: Sizes::river_full(), shove: false, shove_turn: true, shove_runs: 400, opp_floor: 0.0, opp_wide: false,
-            carry: false, turn_mem_max: TURN_MEM_MAX, risk_k: 0.0, vs_shover: false, last_src: "none", memo: vec![], flop_buckets: Default::default(), last_root: None, rng: seed | 1, cache: None,
+            carry: false, turn_mem_max: TURN_MEM_MAX, risk_k: 0.0, vs_shover: false, last_src: "none", mapping_draws: vec![], memo: vec![], flop_buckets: Default::default(), last_root: None, rng: seed | 1, cache: None,
         }
+    }
+
+    /// a new match; `past`: what we remember of this opponent, the model's start
+    pub fn meet(&mut self, past: Option<Recall>) {
+        let (past, habits) = past.map_or((None, None), |r| (Some(r.model), r.habits));
+        let fresh = OppModel { cfg: self.opp.cfg, ..Default::default() };
+        let past = past.map(|m| OppModel { cfg: fresh.cfg, pot_streak: 0, pot_post: false, ..m });
+        self.opp = past.clone().unwrap_or_else(|| fresh.clone());
+        self.past = past.map(|m| (m, fresh));
+        self.expect = [None; 2];
+        if let Some(l) = &mut self.learner { l.meet(habits, &self.others); }
+        self.begin_hand();
+    }
+
+    /// a finished hand teaches the opponent model (`OppModel::observe`); true when it shows that they no longer play as
+    /// we remembered them: from then on only this match counts
+    pub fn observe(&mut self, h: &crate::past::PastHand) -> bool {
+        self.opp.observe(&h.hist, h.me, h.shown, &h.board);
+        self.study(h);
+        let Some((past, now)) = &mut self.past else { return false };
+        now.observe(&h.hist, h.me, h.shown, &h.board);
+        if now.fits(past) > -self.forget { return false; }
+        self.opp = now.clone();
+        self.past = None;
+        if let Some(l) = &mut self.learner { l.forget(); }
+        true
+    }
+
+    /// whether the model still rests on what we remembered of this opponent
+    pub fn remembers(&self) -> bool { self.past.is_some() }
+
+    pub fn begin_hand(&mut self) {
+        self.mapping_draws.clear();
+        self.memo.clear();
+        self.last_root = None;
     }
 
     pub fn coin(&mut self) -> f64 {
@@ -140,19 +213,34 @@ impl Policy {
 
     /// walk the real actions down the abstract tree; None if the hand left the tree
     fn navigate(&mut self, bi: usize, s: &Spot) -> Option<(Pos, Vec<(Pos, usize)>)> {
+        let (pos, path) = self.follow(bi, s);
+        pos.map(|p| (p, path))
+    }
+
+    /// the same as far as the tree goes: where it leads (None: the hand has more raises than the tree, or went on after
+    /// what the tree takes for an all in), and what the tree makes of the actions until then
+    fn follow(&mut self, bi: usize, s: &Spot) -> (Option<Pos>, Vec<(Pos, usize)>) {
         let mut pos = Pos::Pre(0);
         let mut path = Vec::with_capacity(s.hist.len());
         let mut real = [1.0f64, 0.5f64];
-        for a in &s.hist {
-            let u = self.coin();
+        for (i, a) in s.hist.iter().enumerate() {
+            if i == self.mapping_draws.len() {
+                let draw = self.coin();
+                self.mapping_draws.push(draw);
+            }
+            let u = self.mapping_draws[i];
+            // A later action proves betting did not end here. Do not map such
+            // raises to jams. A covering raise can be an effective jam too.
+            let live = i + 1 < s.hist.len();
+            let jam = a.kind == AKind::AllIn || (!live && s.to_call > 0 && s.to_call >= s.my_stack);
             let bp = &self.bps[bi];
             match pos {
                 Pos::Pre(n) => {
                     let node = &bp.pre[n];
-                    if node.player != a.player { return None; }
+                    if node.player != a.player { return (None, path); }
                     let mut taken = 1;
                     let kid = match a.kind {
-                        AKind::Fold => return None,
+                        AKind::Fold => return (None, path),
                         AKind::Check | AKind::Call => node.kids[1],
                         AKind::Raise | AKind::AllIn => {
                             let stack = bp.stack as f64;
@@ -162,12 +250,16 @@ impl Policy {
                                 let to = match node.kids[2] { Kid::Node(_) => bp.pre[k].c[a.player], _ => bp.leaves[k].c[a.player] } as f64;
                                 opts.push((frac([node.c[0] as f64, node.c[1] as f64], a.player, to), 2));
                             }
-                            if node.kids[3] != Kid::None { opts.push((allin_x, 3)); }
-                            let slot = if a.kind == AKind::AllIn && node.kids[3] != Kid::None {
+                            // Avoid treating ordinary deep opens as stack commitments.
+                            if node.kids[3] != Kid::None && (opts.is_empty()
+                                || (!live && a.total >= 0.25 * s.eff_bb())) {
+                                opts.push((allin_x, 3));
+                            }
+                            let slot = if jam && node.kids[3] != Kid::None {
                                 3
                             } else {
                                 let x = frac(real, a.player, a.total);
-                                Self::map_size(&mut opts, x, u)?
+                                match Self::map_size(&mut opts, x, u) { Some(slot) => slot, None => return (None, path) }
                             };
                             taken = slot;
                             node.kids[slot]
@@ -179,46 +271,48 @@ impl Policy {
                         Kid::Node(k) => Pos::Pre(k),
                         Kid::Leaf(l) => {
                             let lf = &bp.leaves[l];
-                            if lf.kind != 2 { return None; }
+                            if lf.kind != 2 { return (None, path); }
                             let root = bp.lines[lf.line as usize].root;
-                            if root < 0 { return None; }
+                            if root < 0 { return (None, path); }
                             Pos::Post(root as usize)
                         }
-                        Kid::None => return None,
+                        Kid::None => { path.pop(); return (None, path) }
                     };
                 }
                 Pos::Post(n) => {
                     let act = &bp.acts[n];
-                    if act.player != a.player { return None; }
+                    if act.player != a.player { return (None, path); }
                     let slot = match a.kind {
-                        AKind::Fold => return None,
+                        AKind::Fold => return (None, path),
                         AKind::Check | AKind::Call => 1,
                         AKind::Raise | AKind::AllIn => {
-                            if a.kind == AKind::AllIn && act.kids[5] != KID_NONE {
+                            if jam && act.kids[5] != KID_NONE {
                                 5
                             } else {
                                 let c = [act.c[0] as f64, act.c[1] as f64];
                                 let mut opts = Vec::new();
                                 for slot in 2..6 {
+                                    if live && slot == 5 && !opts.is_empty() { continue; }
                                     let k = act.kids[slot];
                                     if k < 0 { continue; }
                                     let to = bp.acts[k as usize].c[a.player] as f64;
                                     opts.push((frac(c, a.player, to), slot));
                                 }
                                 let x = frac(real, a.player, a.total);
-                                Self::map_size(&mut opts, x, u)?
+                                match Self::map_size(&mut opts, x, u) { Some(slot) => slot, None => return (None, path) }
                             }
                         }
                     };
                     real[a.player] = a.total;
                     path.push((pos, slot));
                     let k = act.kids[slot];
-                    if k == KID_NONE || k == KID_FOLD || k == KID_SHOW { return None; }
+                    if k == KID_NONE { path.pop(); }
+                    if k == KID_NONE || k == KID_FOLD || k == KID_SHOW { return (None, path); }
                     pos = Pos::Post(k as usize);
                 }
             }
         }
-        Some((pos, path))
+        (Some(pos), path)
     }
 
     fn sample<const N: usize>(&mut self, mut p: [f32; N]) -> usize {
@@ -242,9 +336,9 @@ impl Policy {
         k
     }
 
-    /// every hand's bucket on this board (by hand number, 255 if it hits the board); a flop's without a flop table
+    /// every hand's bucket on this board (by hand number, u16::MAX if it hits the board); a flop's without a flop table
     /// takes about a tenth of a second (more in a browser), so the last one is kept
-    fn buckets(&self, board: &[u8], abs: &Abs) -> Vec<u8> {
+    fn buckets(&self, board: &[u8], abs: &Abs) -> Vec<u16> {
         if board.len() != 3 || self.flop.as_ref().is_some_and(|t| t.fits(abs)) { return all_buckets(board, abs, self.flop.as_ref()); }
         if let Some((b, a, v)) = self.flop_buckets.borrow().as_ref() {
             if b == board && a == abs { return v.clone(); }
@@ -258,7 +352,7 @@ impl Policy {
     fn ranges(&self, bi: usize, s: &Spot, path: &[(Pos, usize)]) -> [Vec<f32>; 2] {
         let bp = &self.bps[bi];
         let mut r = [vec![1f32; NH], vec![1f32; NH]];
-        let mut bk: [Option<Vec<u8>>; 3] = [None, None, None];
+        let mut bk: [Option<Vec<u16>>; 3] = [None, None, None];
         // floors on their raises and bets when they are wider than balanced play: preflop, after the flop with nothing
         // to call, after the flop facing a bet
         let wide = if self.exploit && self.opp_wide { self.opp.wide_floors() } else { (0.0, 0.0, 0.0) };
@@ -267,6 +361,9 @@ impl Policy {
             let p = a.player;
             if a.street != street { street = a.street; start = cur; }
             let facing = (cur[1 - p] - start[1 - p]) - (cur[p] - start[p]) > 1e-9;
+            let read = if p != s.me && self.active(v9::RANGES) {
+                self.likelihood(a, facing, cur[1-p])
+            } else { (0.0, 0.0, 0.0) };
             cur[p] = a.total;
             if p == s.me {
                 if let Some(m) = self.memo.iter().find(|m| m.hist.len() == k) {
@@ -279,7 +376,10 @@ impl Policy {
                     let floor = if p != s.me && slot >= 2 { wide.0 as f32 } else { 0.0 };
                     for h in 0..NH {
                         let (c1, c2) = hand_cards(h);
-                        r[p][h] *= bp.pre_probs(n, preflop_class(c1, c2))[slot].max(floor);
+                        let cls = preflop_class(c1,c2);
+                        let prior = bp.pre_probs(n,cls)[slot].max(floor);
+                        r[p][h] *= if read.0 == 0.0 && read.2 == 0.0 { prior }
+                            else { v9::update(prior, crate::equity::preflop_equity()[cls], read) };
                     }
                 }
                 Pos::Post(n) => {
@@ -292,7 +392,10 @@ impl Policy {
                         self.opp_floor + if slot >= 2 { (if facing { wide.2 } else { wide.1 }) as f32 } else { 0.0 }
                     };
                     for h in 0..NH {
-                        r[p][h] *= if b[h] == 255 { 0.0 } else { bp.post_probs(n, tex, b[h] as usize)[slot].max(floor) };
+                        if b[h] == u16::MAX { r[p][h] = 0.0; continue; }
+                        let prior = bp.post_probs(n, tex, b[h] as usize)[slot].max(floor);
+                        r[p][h] *= if read.0 == 0.0 && read.2 == 0.0 { prior }
+                            else { v9::update(prior,bp.abs.strength(st+1,b[h] as usize),read) };
                     }
                 }
             }
@@ -314,7 +417,7 @@ impl Policy {
         let mine = s.contrib[s.me] * bb + call;                  // our chips in once we call
         let stake = mine.min(s.contrib[1 - s.me] * bb);          // what each risks (uncalled chips go back)
         let mut r = self.risk(s);
-        if self.shover().is_some() { r.k = r.k.max(SHOVER_K); }
+        r.k = r.k.max(self.shover_k());
         let called = eq * r.u(stake) + (1.0 - eq) * r.u(-stake);
         Some(s.legal(if called >= r.u(-s.contrib[s.me] * bb) { Decision::Call } else { Decision::Fold }))
     }
@@ -327,8 +430,16 @@ impl Policy {
         (qf.max(qr) >= SHOVER_MIN).then_some((qf.min(0.95), qr.min(0.95)))
     }
 
+    /// the least k of the match-win scoring against a shover (0 against others): what scores nearest to the best play
+    /// against players who move in with a fixed share of hands and else fold, matches of blinds rising every 20 hands
+    /// worked out backwards from the end: 1.5 at a third of their hands, 1 from half on (V8, which has no learner, takes
+    /// 1.5 for all)
+    fn shover_k(&self) -> f64 {
+        self.shover().map_or(0.0, |(f, r)| if self.learner.is_some() { (1.5 - (f.max(r) - 0.35) / 0.3).clamp(1.0, 1.5) } else { 1.5 })
+    }
+
     /// first in as the small blind against a shover: fold, limp, min-raise or move in, whichever scores best by the
-    /// match-win scoring (k at least SHOVER_K). They move in with their top hands (by equity against a random hand) as
+    /// match-win scoring (k at least `shover_k`). They move in with their top hands (by equity against a random hand) as
     /// often as they have: over a limp at their share not facing a raise (a limp they do not move in on is a pot
     /// played at our equity against the rest of their hands), over a raise at their share facing one, and call our
     /// all in with the same; otherwise they fold to our raise as often as they fold to our opens (the rest play on,
@@ -337,7 +448,7 @@ impl Policy {
         if s.street != 0 || s.me != 1 || s.raises != 0 || s.to_call <= 0 || s.eff_bb() < 15.0 { return None; }
         let (qf, qr) = self.shover()?;
         let mut r = self.risk(s);
-        r.k = r.k.max(SHOVER_K);
+        r.k = r.k.max(self.shover_k());
         let bb = s.bb as f64;
         let stake = r.s0.min(r.total - r.s0);
         let allin = |eq: f64| eq * r.u(stake) + (1.0 - eq) * r.u(-stake);
@@ -364,7 +475,8 @@ impl Policy {
         let bb = s.bb as f64;
         let s0 = s.contrib[s.me] * bb + s.my_stack as f64;
         let theirs = s.contrib[1 - s.me] * bb + s.opp_stack as f64;
-        Risk { me: s.me, s0, total: s0 + theirs, k: self.risk_now() }
+        let k = self.expected_k((s0 + theirs) / bb).unwrap_or_else(|| self.match_risk(s0 / (s0 + theirs).max(1.0)));
+        Risk { me: s.me, s0, total: s0 + theirs, k }
     }
 
     /// the match-win scoring's k against this opponent (risk_k, less against one who raises most hands preflop)
@@ -386,10 +498,14 @@ impl Policy {
     /// `shove::ShoveGame` solves them with their range from before they moved in; None if anything does not fit
     fn shove_root(&mut self, bi: usize, s: &Spot, path: &[(Pos, usize)]) -> Option<(Vec<SAct>, Vec<Vec<f32>>)> {
         let (me, o) = (s.me, 1 - s.me);
-        if path.len() != s.hist.len() || s.hist.last()?.player != o { return None; }
+        if s.hist.last()?.player != o { return None; }
         let now = self.ranges(bi, s, path);
-        let before = self.ranges(bi, s, &path[..path.len() - 1]);
-        let (rm, ro) = (&now[me], &before[o]);
+        let first = &path[..path.len().min(s.hist.len() - 1)];
+        let (before, jam) = match self.known_jam(bi, s, first) {
+            Some((r, jam, free)) => (r, Some((jam, free))),
+            None => { let [a, b] = self.ranges(bi, s, first); (if o == 0 { a } else { b }, None) }
+        };
+        let (rm, ro) = (&now[me], &before);
         let ours = hand_index(s.hole.0, s.hole.1);
         let (mm, mo) = (rm.iter().cloned().fold(0f32, f32::max), ro.iter().cloned().fold(0f32, f32::max));
         if !(mo > 0.0) { return None; }
@@ -412,7 +528,8 @@ impl Policy {
         let before_bb = s.hist[..k].iter().rev().find(|a| a.player == o).map(|a| a.total).unwrap_or(if o == 1 { 0.5 } else { 1.0 });
         let stake = theirs.min(ours_in + s.my_stack as f32);
         let risk = self.risk(s);
-        let (call, it) = g.solve_risk(&rv[0], &rv[1], ours_in, before_bb as f32 * bb, stake, 300, self.budget, &risk, me, o);
+        let jam = jam.map(|(j, free)| (g.hidx.iter().map(|&h| j[h as usize]).collect::<Vec<_>>(), free));
+        let (call, it) = g.solve_risk(&rv[0], &rv[1], jam.as_ref().map(|(j, free)| (&j[..], *free)), ours_in, before_bb as f32 * bb, stake, 300, self.budget, &risk, me, o);
         if std::env::var("SHOVE_DEBUG").is_ok() {
             let tot: f32 = rv[0].iter().sum();
             let freq: f32 = (0..g.n).map(|p| rv[0][p] * call[p]).sum::<f32>() / tot.max(1e-12);
@@ -424,12 +541,34 @@ impl Policy {
         Some((vec![SAct::Fold, SAct::Call], rows))
     }
 
+    /// after the flop, a hand that left the abstract tree at the end of `path` (a raise too many for it, mostly for all the
+    /// chips): the real spot solved from the ranges that far. V8 leaves these to the simple rules
+    fn beyond_tree(&mut self, bi: usize, s: &Spot, path: &[(Pos, usize)]) -> Option<Decision> {
+        if self.learner.is_none() || s.street == 0 { return None; }
+        let ends = s.to_call > 0 && (s.opp_stack == 0 || s.to_call >= s.my_stack);
+        let (d, src) = match s.street {
+            _ if ends => (self.shove_response(bi, s, path)?, "shove"),
+            3 => (self.river(bi, s, path)?, "river"),
+            2 => (self.turn_solve(bi, s, path)?, "turn"),
+            _ => {
+                let (acts, rows) = self.flop_root(bi, s, path)?;
+                let st = crate::equity::ehs(s.hole, &s.board);
+                (self.play_root(s, acts, rows, st), "flop")
+            }
+        };
+        self.last_src = src;
+        Some(d)
+    }
+
     /// re-solve the river from this decision with exact hands; None if anything does not fit
     fn river(&mut self, bi: usize, s: &Spot, path: &[(Pos, usize)]) -> Option<Decision> {
         let (acts, rows) = self.river_root(bi, s, path)?;
         let st = crate::equity::strength(s.hole, &s.board);
         Some(self.play_root(s, acts, rows, st))
     }
+
+    /// whether a flop decision is solved rather than looked up
+    fn flop_wanted(&self, _s: &Spot) -> bool { self.flop_v.is_some() && self.learner.as_ref().is_some_and(|l| crate::style::LATER.iter().map(|&k| l.mix.free[k]).fold(1.0, f32::min) < self.flop_free) }
 
     /// re-solve from a turn decision: the turn with real sizes, every river card (with a coarser river) inside,
     /// exact hands throughout; None if anything does not fit
@@ -452,7 +591,8 @@ impl Policy {
     /// both players' reach at this decision by hand number, and which hands a re-solve keeps: the ones either
     /// player holds with a meaningful weight, and ours; None if the opponent cannot be here
     fn solve_ranges(&self, bi: usize, s: &Spot, path: &[(Pos, usize)]) -> Option<([Vec<f32>; 2], Vec<bool>)> {
-        let rr = self.ranges(bi, s, path);
+        let mut rr = self.ranges(bi, s, path);
+        self.blend(bi, s, path, &mut rr);
         if rr[1 - s.me].iter().sum::<f32>() <= 0.0 { return None; }
         let (m0, m1) = (rr[0].iter().cloned().fold(0f32, f32::max), rr[1].iter().cloned().fold(0f32, f32::max));
         let (f0, f1) = (self.turn_prune * m0, self.turn_prune * m1);
@@ -464,6 +604,7 @@ impl Policy {
     /// a river re-solve's root: its actions, and per hand number the solved strategy (empty if not in the game)
     fn river_root(&mut self, bi: usize, s: &Spot, path: &[(Pos, usize)]) -> Option<(Vec<SAct>, Vec<Vec<f32>>)> {
         if s.board.len() != 5 { return None; }
+        if self.river_v { return self.river_new(bi, s, path); }
         let me = s.me;
         let o = 1 - me;
         let ours = hand_index(s.hole.0, s.hole.1);
@@ -483,7 +624,11 @@ impl Policy {
             if mine < 0 || rv[o].iter().sum::<f32>() <= 0.0 { return None; }
             if rv[me][mine as usize] <= 0.0 { rv[me][mine as usize] = 1e-3; }   // we got here, whatever the blueprint says
             let nodes = build(&spec);
-            let (root, _iters) = solve_risk(&nodes, &board, [&rv[0], &rv[1]], 4000, self.budget, &self.risk(s));
+            let budget = self.timed(s,self.budget);
+            let root = if let Some(locks) = self.river_locks(&nodes,&board,me) {
+                let (avg,_) = crate::resolve::solve_locked(&nodes,&board,[&rv[0],&rv[1]],4000,budget,&self.risk(s),Some(&locks));
+                avg[0].chunks_exact(nodes[0].kids.len()).map(|r|r.to_vec()).collect()
+            } else { solve_risk(&nodes,&board,[&rv[0],&rv[1]],4000,budget,&self.risk(s)).0 };
             for v in 0..board.nv { rows[board.hidx[v] as usize] = root[v].clone(); }
             return Some((nodes[0].acts.clone(), rows));
         }
@@ -561,10 +706,11 @@ impl Policy {
         let (rr, keep) = self.solve_ranges(bi, s, path)?;
         let spec = Self::spec(s);
         let sz = match &self.turn_sizes_open { Some(o) if s.to_call == 0 => o, _ => &self.turn_sizes };
-        let mut g = TurnGame::build(&s.board, &spec, s.bb as f64, &sz.0, &sz.1, &|h| keep[h]);
+        let make = if self.turn_v.is_some() { TurnGame::light } else { TurnGame::build };
+        let mut g = make(&s.board, &spec, s.bb as f64, &self.suited(me, &sz.0), &self.suited(me, &sz.1), &|h| keep[h]);
         g.risk = self.risk(s);
         let mine = g.pos[ours];
-        if mine < 0 || g.solver_bytes() > self.turn_mem_max { return None; }
+        if mine < 0 || (self.turn_v.is_none() && g.solver_bytes() > self.turn_mem_max) { return None; }
         let mut rv = [vec![0f32; g.ts.n], vec![0f32; g.ts.n]];
         for (p, &h) in g.ts.hidx.iter().enumerate() {
             rv[0][p] = rr[0][h as usize];
@@ -574,7 +720,13 @@ impl Policy {
         if rv[me][mine as usize] <= 0.0 { rv[me][mine as usize] = 1e-3; }   // we got here, whatever the blueprint says
         let seed = self.coin().to_bits();
         let t_solve = crate::clock::Instant::now();
-        let solver = turn::solve_run(&g, [&rv[0], &rv[1]], self.turn_cards, 20, usize::MAX, self.turn_budget, seed);
+        if self.turn_v.is_some() {
+            let root = self.turn_new(&g, [&rv[0], &rv[1]], me, self.timed(s, self.turn_budget), seed)?;
+            let mut rows = vec![vec![]; NH];
+            for (row, &h) in root.into_iter().zip(&g.ts.hidx) { rows[h as usize] = row; }
+            return Some((g.nodes[0].acts.clone(), rows));
+        }
+        let solver = turn::solve_run(&g, [&rv[0], &rv[1]], self.turn_cards, 20, usize::MAX, self.timed(s,self.turn_budget), seed);
         if solver.it < 20 { return None; }  // too slow a machine for this tree: the blueprint's play instead
         let root = solver.root(&g);
         if std::env::var("TURN_TIME").is_ok() {
@@ -629,7 +781,7 @@ impl Policy {
 
     /// our hand's strategy at a re-solve's root, adapted to the opponent and thinned: the action to take
     fn pick_root(&mut self, mut p: Vec<f32>, acts: &[SAct], strength: f64, s: &Spot) -> usize {
-        if self.exploit {
+        if self.exploit && self.held().is_none() {
             let kinds: Vec<Option<Kind>> = acts.iter().map(|a| Some(match a {
                 SAct::Fold => Kind::Fold,
                 SAct::Call | SAct::Check => Kind::Passive,
@@ -825,7 +977,7 @@ impl Policy {
                     }
                 }).collect();
                 let rows = (0..NH).map(|h| {
-                    if bk[h] == 255 { return vec![0f32; 6]; }
+                    if bk[h] == u16::MAX { return vec![0f32; 6]; }
                     let mut p = bp.post_probs(n, tex, bk[h] as usize);
                     for slot in 0..6 { if act.kids[slot] == KID_NONE { p[slot] = 0.0; } }
                     Self::thin(&mut p, 1);
@@ -854,15 +1006,58 @@ impl Policy {
         d
     }
 
+    /// Very short matches against mechanical pot bettors. Demand the same
+    /// sizing across streets and at least two hands before playing for stacks.
+    fn vs_pressure(&self, s: &Spot) -> Option<Decision> {
+        if !self.exploit || !self.opp.cfg.fast_reads || s.eff_bb() < 20.0
+            || self.opp.hands == 0 || self.opp.pot_streak == 0
+            || s.opp_stack == 0 || s.to_call >= s.my_stack { return None; }
+        let mut streak = self.opp.pot_streak;
+        let mut post = self.opp.pot_post;
+        let mut paid = [1.0, 0.5];
+        for a in &s.hist {
+            if a.player != s.me {
+                if !OppModel::pot_raise(a, paid[s.me]) { return None; }
+                streak += 1;
+                post |= a.street > 0;
+            }
+            paid[a.player] = a.total;
+        }
+        if streak < 4 || !post || self.opp.hands < 2 && streak == self.opp.pot_streak {
+            return None;
+        }
+        if s.street == 0 {
+            if s.raises == 0 { return Some(s.legal(Decision::Call)); }
+            let eq = crate::equity::preflop_equity()[preflop_class(s.hole.0, s.hole.1)];
+            if s.to_call > 4*s.bb { return None; }
+            return Some(s.legal(if eq >= 0.40 { Decision::Call } else { Decision::Fold }));
+        }
+        if s.my_bet != 0 { return None; }
+        let eq = if s.street == 1 {
+            crate::flop::equity(s.hole, &s.board, &[1.0; NH], self.rng)?
+        } else { crate::equity::ehs(s.hole, &s.board) };
+        let price = Self::price_first(s).0;
+        let d = if eq >= 0.68 { Decision::RaiseTo(s.max_raise) }
+            else if s.to_call == 0 { Decision::Check }
+            else if eq >= price + if s.street == 3 { 0.02 } else { 0.12 } { Decision::Call }
+            else { Decision::Fold };
+        Some(s.legal(d))
+    }
+
     fn decide_inner(&mut self, s: &Spot) -> Option<Decision> {
         self.last_src = "nobp";
         if self.bps.is_empty() { return None; }
         self.keep_memo(s);
+        if s.street == 0 {
+            if let Some(d) = self.pre_solve(s) { self.last_src = "presolve"; return Some(d); }
+        }
         if let Some(d) = self.pre_shove(s) { self.last_src = "preshove"; return Some(d); }
+        if let Some(d) = self.vs_pressure(s) { self.last_src = "pressure"; return Some(d); }
         if let Some(d) = self.shover_open(s) { self.last_src = "shoveropen"; return Some(d); }
         let bi = self.pick(s.eff_bb())?;
         self.last_src = "offtree";
-        let (pos, path) = self.navigate(bi, s)?;
+        let (pos, path) = self.follow(bi, s);
+        let Some(pos) = pos else { return self.beyond_tree(bi, s, &path) };
         if self.facing_shove(s) {
             if let Some(d) = self.shove_response(bi, s, &path) { self.last_src = "shove"; return Some(d); }
         }
@@ -871,6 +1066,13 @@ impl Policy {
         }
         if s.street == 2 && self.turn {
             if let Some(d) = self.turn_solve(bi, s, &path) { self.last_src = "turn"; return Some(d); }
+        }
+        if s.street == 1 && self.flop_wanted(s) {
+            if let Some((acts, rows)) = self.flop_root(bi, s, &path) {
+                self.last_src = "flop";
+                let st = crate::equity::ehs(s.hole, &s.board);
+                return Some(self.play_root(s, acts, rows, st));
+            }
         }
         self.last_src = if s.street == 0 { "pre" } else { "post" };
         let bp = &self.bps[bi];
@@ -885,6 +1087,9 @@ impl Policy {
                 // (not facing an all in: what to call one with is `pre_shove`'s, or the blueprint's against balanced play)
                 let all_in_call = s.to_call > 0 && (s.opp_stack == 0 || s.to_call >= s.my_stack);
                 if self.exploit && !all_in_call { self.opp.adjust_pre(&mut p, crate::equity::preflop_equity()[cls], s.to_call > 0 && s.raises > 0); }
+                if self.active(v9::SIZING) && !all_in_call && node.kids[2] != Kid::None {
+                    self.pre_sizes(s,&mut p,crate::equity::preflop_equity()[cls]);
+                }
                 for a in 0..4 { if node.kids[a] == Kid::None { p[a] = 0.0; } }
                 let a = self.sample(p);
                 Some(match a {
@@ -921,10 +1126,28 @@ impl Policy {
                         5 => (s.max_raise - s.opp_bet) as f64 / after_call,
                         _ => 0.0,
                     });
+                    if self.flop_mix(s,bi,&path,&sizes,&mut p) { self.last_src = "flop_cfr"; }
                     let raised = s.to_call > 0 && s.my_bet > 0;
                     let (odds, first) = Self::price_first(s);
                     self.opp.adjust(&mut p, &kinds, &sizes, st, s.to_call > 0, raised, if self.risk_now() > 0.0 { Some(5) } else { None }, odds, first);
                     if raised && s.street < 3 { self.raise_read(&mut p, Some(0), Some(1), st, s); }
+                }
+                if self.flop_defense && self.exploit && s.street == 1 && s.to_call > 0
+                    && s.opp_stack > 0 && s.my_stack > s.to_call && p[0] > 0.05
+                    && act.kids[1] != KID_NONE && (s.raises > 1 || 3*s.to_call >= s.pot) {
+                    let ranges = self.ranges(bi, s, &path);
+                    let seed = self.mapping_draws.last().copied().unwrap_or(0.5).to_bits();
+                    if let Some(eq) = crate::flop::equity(s.hole, &s.board, &ranges[o], seed) {
+                        let risk = self.risk(s);
+                        let paid = s.contrib[me] * s.bb as f64;
+                        let stake = paid + s.to_call as f64;
+                        let price = (risk.u(-paid) - risk.u(-stake)) / (risk.u(stake) - risk.u(-stake));
+                        // Reserve equity for future betting and for playing out of position.
+                        let margin = if s.button { 0.09 } else { 0.13 };
+                        let take = p[0] * ((eq - price - margin) * 4.0).clamp(0.0, 0.55) as f32;
+                        p[0] -= take;
+                        p[1] += take;
+                    }
                 }
                 // a first bet smaller than the tree's smallest (a third of the pot) is played as that one, which folds
                 // too often for the better price: fold only as much more as the price allows (the share of the pot a
@@ -933,7 +1156,9 @@ impl Policy {
                     let x = s.to_call as f64 / (s.pot - s.to_call).max(1) as f64;
                     if x < 0.30 {
                         let need = |f: f64| f / (1.0 + 2.0 * f);
-                        let keep = (need(x) / need(0.33)) as f32;
+                        let mut keep = (need(x) / need(0.33)) as f32;
+                        if self.active(v9::SIZING) && s.to_call == s.bb && self.opp.min_bets >= 4
+                            && self.opp.min_bets*4 >= self.opp.bet_opps*3 { keep *= 0.55; }
                         let m = p[0] * (1.0 - keep);
                         p[0] -= m;
                         p[1] += m;
@@ -954,5 +1179,39 @@ impl Policy {
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    // a small blind who opens or folds its button, our big blind folding to the open
+    fn hand(opens: bool) -> crate::past::PastHand {
+        let hist = {
+            let a = |player, kind, total| HAct { street: 0, player, kind, total };
+            if opens { vec![a(1, AKind::Raise, 2.5), a(0, AKind::Fold, 1.0)] } else { vec![a(1, AKind::Fold, 0.5)] }
+        };
+        crate::past::PastHand { hist, me: 0, hole: None, shown: None, board: vec![], eff: 0.0 }
+    }
+
+    #[test]
+    fn a_memory_lasts_while_they_play_as_remembered() {
+        let mut p = Policy::new(vec![], 1);
+        p.configure_chipzen(0);
+        for i in 0..60 { p.observe(&hand(i % 10 == 0)); }        // opens one button in ten
+        let past = p.opp.clone();
+        p.meet(Some(Recall::of(past.clone())));
+        assert!(p.remembers() && p.opp.hands == 60 && p.opp.pot_streak == 0);
+        for i in 0..60 { assert!(!p.observe(&hand(i % 10 == 9)), "dropped at hand {i}"); }
+        assert_eq!(p.opp.hands, 120);
+        // the same name now opens every button: within a few hands only this match counts
+        p.meet(Some(Recall::of(past)));
+        let n = (1..=20).find(|_| p.observe(&hand(true))).expect("still remembered");
+        assert!(n <= 6 && !p.remembers(), "{n}");
+        assert_eq!((p.opp.hands, p.opp.pre_raises), (n, n));
+        // and a new opponent starts from nothing
+        p.meet(None);
+        assert_eq!((p.opp.hands, p.opp.cfg.risk_dev), (0, true));
     }
 }

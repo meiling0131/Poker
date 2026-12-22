@@ -3,17 +3,17 @@
 // bots' common core (bots.js), since its trained strategy is for two players only.
 //
 // turing/turing.wasm is the engine (Rust, built by tools/turing/build.sh); turing/blueprints.bin is its strategy at
-// eleven stack depths, 7 to 100 big blinds (gzip). On the turn and the river, and facing an all-in, the engine re-solves
-// the rest of the hand as it plays, about a second per decision; so on the page it runs in a Web Worker
-// (turing/worker.js): the table asks as soon as Turing is to act (turingThink) and plays the answer when it comes
-// (turingAnswer). It also hears how each hand ended (turingHandOver), which feeds Turing's model of how you play.
+// eleven stack depths, 7 to 100 big blinds, and what it needs to solve the play before the flop (gzip). After the flop
+// the engine solves the rest of the hand as it plays, about a second per decision; so on the page it runs in a Web
+// Worker (turing/worker.js): the table asks as soon as Turing is to act (turingThink) and plays the answer when it comes
+// (turingAnswer). It also hears how each hand went (turingHandOver), from which Turing learns how you play.
 // Node (the tests) loads the module in-process instead and asks it directly (turingDecide).
 import { GEN, H, S } from './state.js';
 import { BB } from './settings.js';
 import { canRaise, maxRaiseTo, minRaiseTo, potTotal } from './table.js';
 import { BOT } from './config.js';
 
-const VER = '5'; // bump when turing.wasm, worker.js or blueprints.bin change, so browsers fetch the new ones
+const VER = '6'; // bump when turing.wasm, worker.js or blueprints.bin change, so browsers fetch the new ones
 const IMPORTS = { env: { now_ms: () => performance.now() } }; // the engine's clock, for its time budgets
 let W = null,
   WK = null,
@@ -208,7 +208,8 @@ export function turingAnswer(p, i) {
   }
   return ask(p, i);
 }
-// the hand is over (engine.js finish): what the opponent did, and their cards if they reached a showdown
+// the hand is over (engine.js finish): what the opponent did, and their cards if they reached a showdown; Turing's own
+// cards tell it which the opponent could not hold. In Node, 0 when the engine took it
 export function turingHandOver() {
   if (!(W || WK) || !S || !S.hu || !S.acts) return;
   const i = S.seats.findIndex(isTuring),
@@ -216,11 +217,14 @@ export function turingHandOver() {
   if (i < 0 || o < 0) return;
   const q = S.seats[o],
     shown = q.sd && q.shown && q.shown.length === 2 ? q.shown : [-1, -1],
+    own = H[i] && H[i].length === 2 ? H[i] : [-1, -1],
     acts = actsOf(i);
   const v = Int32Array.from([
-    1,
+    2,
     i === S.sbPos ? 1 : 0,
     BB,
+    own[0],
+    own[1],
     shown[0],
     shown[1],
     ...board5(S.board),
@@ -230,5 +234,5 @@ export function turingHandOver() {
     ...acts,
   ]);
   if (WK) WK.postMessage({ op: 'observe', v });
-  else call('observe', v);
+  else return call('observe', v);
 }

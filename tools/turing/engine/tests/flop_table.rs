@@ -54,7 +54,11 @@ fn runtime_buckets_match_training() {
         let board = deal(4);
         let got = all_buckets(&board, &abs, None);
         let row = &turn_t[colex(&board) * 1326..colex(&board) * 1326 + 1326];
-        assert_eq!(&got[..], row, "turn {:?}", board);
+        for (h, &b) in got.iter().enumerate() {
+            let (i,j) = hucore::cards::hand_cards(h);
+            let blocked = board.contains(&i) || board.contains(&j);
+            assert_eq!(b, if blocked { u16::MAX } else { row[h] as u16 }, "turn {:?} h={h}", board);
+        }
     }
     for _ in 0..20 {                                     // river: vectorized against single hands
         let d = deal(7);
@@ -68,4 +72,20 @@ fn runtime_buckets_match_training() {
         assert!(table.fits(&abs), "flop table made for another abstraction");
         assert_eq!(&table.table[..], flop_t);
     }
+}
+
+#[test]
+fn bucket_255_is_a_legal_hand() {
+    let mut bytes = Vec::new();
+    for n in [32u32,8,256] { bytes.extend_from_slice(&n.to_le_bytes()); }
+    bytes.resize(12 + 3 * 255 * 8, 0);
+    let abs = Abs::read_v2(&mut Rd { b: &bytes, o: 0 }).unwrap();
+    let t = FlopTable { abs: Some(abs.clone()), table: vec![255; 1326] };
+    assert_eq!(t.get((0,4), &[0,1,2]), None);
+    assert_eq!(t.get((3,4), &[0,1,2]), Some(255));
+    let b = all_buckets(&[0,1,2], &abs, Some(&t));
+    assert_eq!(b[hand_index(0,4)], u16::MAX);
+    assert_eq!(b[hand_index(3,4)], 255);
+    assert_eq!(b.iter().filter(|&&x| x == 255).count(), 1176);
+    assert_eq!(abs.river(1.0), 255);
 }
