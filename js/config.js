@@ -5,15 +5,7 @@ import { N_ } from './i18n.js';
 // Pages served by the Worker itself connect to their own address instead (see net.js); this one is for
 // copies served elsewhere, like GitHub Pages. Empty: such a copy offers practice only.
 export const SERVER_URL = 'https://verve.vpoker.workers.dev';
-export const STREET_CN = {
-  idle: N_('等待'),
-  dealing: N_('发牌'),
-  preflop: N_('翻牌前'),
-  flop: N_('翻牌'),
-  turn: N_('转牌'),
-  river: N_('河牌'),
-  done: N_('结算'),
-};
+export const STREET_CN = { flop: N_('翻牌'), turn: N_('转牌'), river: N_('河牌') };
 export const BETTING = ['preflop', 'flop', 'turn', 'river'];
 export let BUY = 200;
 export function setBUY(n) {
@@ -31,26 +23,22 @@ export const FLOP_MS = 1000,
 export const DEAL_STEP = 200,
   DEAL_FLY = 400;
 export const dealTime = players => Math.max(0, 2 * players - 1) * DEAL_STEP + DEAL_FLY;
-// Bot styles (BOT_PLAYERS below), each after a well-known player:
-// type 'xuan' (Joe, after Tan Xuan): loose and aggressive — opens big (12.5BB, 25 / 37.5BB with a good hand),
-//   steals from late position and doubles a raise; bets more and bigger after the flop, keeps barrelling
-//   and wants the stacks in with a strong hand.
-// type 'hellmuth' (sc, after Phil Hellmuth): tight and passive — limps and calls small raises to see the flop,
-//   lets go the moment his hand isn't good; with a big hand he check-calls or bets just a little (under 25BB)
-//   unless he has the nuts, and folds a big river bet from a player who rarely bets.
-// type 'turing' (Turing): no personality on top of the core at the 7-handed tables; heads up at the 单挑 practice
-//   table it plays a strategy trained offline by counterfactual regret minimisation on a GPU (turing.js,
-//   tools/turing), leaning on what it has seen of how you play.
-// A style can also set rebuy: n, the buy-ins a bot takes at a time when it has no chips (one when not set).
-// type 'wangye' (Kmetsch, after 王烨 Wang Ye): solid before the flop; slow-plays a big hand (calls the flop and
-//   turn, then check-raises the river, all in when the stack is not much more than the pot) and after a few
-//   real hands runs the same line as a bluff, once or twice — heads up only, never into a calling station.
-// type 'st' (ST, after the high-stakes regular Zuo "ST" Wang): aggressive and hard to read — limps some hands
-//   (small pairs, suited connectors, now and then a monster to limp-reraise), opens big with the rest,
-//   traps strong hands to check-raise (the flop check-raise all in), and hero-calls big river bets.
-// type 'dwan' (dwan, after Tom "durrrr" Dwan): hyper-loose-aggressive — plays many hands, 3-bets light,
-//   floats in position, barrels the turn and river, overbets the nuts and blocker bluffs, and calls down
-//   lighter against players who bet a lot.
+// The bots (BOT_PLAYERS below), each after a well-known player. What every one of them knows of the game it learned by
+// playing against the others (strategy.js); `n` is its number in that training, `open` and `big` its usual and its large
+// first raise in big blinds (big: 0 for one that has a single size), `limps` whether it ever just calls the blind.
+// `temper` is how it learned to play after the flop: 1 bets a lot and big, 2 seldom bets, without one it does whatever
+// pays. `once`: it never agrees to run an all-in twice. Two are tight, one aggressive and one timid; the other four are
+// loose, because that is more fun to sit with.
+//   Joe, after Tan Xuan: loose and aggressive. Opens four times as big as the others, bets a lot, keeps firing.
+//   sc, after Phil Hellmuth: tight and timid. Limps and calls small raises to see the flop, bets just a little with a
+//     big hand, raises only the very best and lets go of a big bet.
+//   ST, after the high-stakes regular Zuo "ST" Wang: hard to read. Limps some hands and opens others big, traps a
+//     strong hand to check-raise it, bets odd sizes and calls big bets light.
+//   Turing: nothing on top of what it learned, at the 7-handed tables; heads up at the 单挑 practice table it plays a
+//     strategy trained on GPUs for that game alone (turing.js, tools/turing).
+//   Kmetsch, after 王烨 Wang Ye: tight and aggressive, few mistakes. Calls a big hand down and check-raises the river;
+//     after a few real hands the same line is a bluff, once or twice.
+//   dwan, after Tom "durrrr" Dwan: very loose, very aggressive. Floats, barrels, bets more than the pot.
 // A bot is known by its fixed player id everywhere: 16 characters, ubot, zeros, then the pinyin of its old table name.
 // `name` is what players.name is seeded with; the copy in the database is what gets shown (BOT_NAMES).
 // `table` is the old seat name, only used to read tables saved before bots had ids.
@@ -60,42 +48,42 @@ export const BOT_PLAYERS = [
     id: 'ubot000000000joe',
     name: '🤖 Joe',
     table: 'Joe',
-    style: { loose: 0.55, aggr: 0.9, type: 'xuan' },
+    style: { type: 'xuan', n: 1, open: 12.5, big: 25, temper: 1, once: true },
     blurb: N_('松凶，下注偏大'),
   },
   {
     id: 'ubot0000000000sc',
     name: '🤖 sc',
     table: 'sc',
-    style: { loose: 0.35, aggr: 0.15, type: 'hellmuth' },
+    style: { type: 'hellmuth', n: 2, open: 2.5, big: 0, limps: true, temper: 2 },
     blurb: N_('偏紧，求稳'),
   },
   {
     id: 'ubot00000laozhou',
     name: '🤖 ST',
     table: '老周',
-    style: { loose: 0.7, aggr: 0.7, type: 'st' },
+    style: { type: 'st', n: 3, open: 3.5, big: 6, limps: true, once: true },
     blurb: N_('激进，难以捉摸'),
   },
   {
     id: 'ubot00000nailong',
     name: '🤖 Turing',
     table: '奶龙',
-    style: { loose: 0.5, aggr: 0.6, type: 'turing' },
+    style: { type: 'turing', n: 4, open: 2.5, big: 5 },
     blurb: N_('专为单挑训练'),
   },
   {
     id: 'ubot00000kmetsch',
     name: '🤖 Kmetsch',
     table: 'Kmetsch',
-    style: { loose: 0.35, aggr: 0.6, type: 'wangye' },
+    style: { type: 'wangye', n: 5, open: 3, big: 0 },
     blurb: N_('稳健，很少犯错'),
   },
   {
     id: 'ubot0000000afang',
     name: '🤖 dwan',
     table: '阿芳',
-    style: { loose: 0.9, aggr: 0.9, type: 'dwan' },
+    style: { type: 'dwan', n: 6, open: 3, big: 6, temper: 1, once: true },
     blurb: N_('非常松，非常凶'),
   },
 ];

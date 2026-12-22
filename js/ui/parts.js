@@ -31,8 +31,6 @@ const ICON = {
   close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
   plus: 'M12 6.5v11M6.5 12h11',
   lock: 'M7.5 11V8.2a4.5 4.5 0 0 1 9 0V11M6 11h12v8.5H6z',
-  invite: 'M12 15.5V4M7.8 8 12 3.8 16.2 8M5.5 12.5V20h13v-7.5',
-  check: 'M5.5 12.5l4.3 4.3 8.7-9.3',
 };
 export const icon = (k, cls = '') =>
   `<svg class="ic ${k} ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;

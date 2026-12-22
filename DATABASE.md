@@ -54,15 +54,15 @@ The day closes over ten minutes. The Worker's scheduled job (`server/day.js`, ev
 
 | Eastern | Tables | Database | Lobby |
 | --- | --- | --- | --- |
-| 23:55 | No new hands, regular or online. A table between hands cashes everyone out and sends them to the lobby. A table mid-hand plays it out and does the same when the hand ends. Buy-ins and cash-outs still work until then. | Every row is marked `is_previous_day = 1`, except bots' `players` rows. `staging` starts with the best balance. Names and new tables are refused. | The headline is 今日已结束, with an MM:SS countdown to the new day. The name, 入座 and 好友 are disabled. |
+| 23:55 | No new hands, regular or online. A table between hands cashes everyone out and sends them to the lobby. A table mid-hand plays it out and does the same when the hand ends. Buy-ins and cash-outs still work until then. | Every row is marked `is_previous_day = 1`, except bots' `players` rows. Names and new tables are refused. | The headline is 今日已结束, with an MM:SS countdown to the new day. The name, 入座 and 好友 are disabled. |
 | 00:00 | A hand still running from 23:55 is overtime. Everyone at that table is told once: 这手牌最晚打到 00:05 (今日已结束。到时还没打完，这手牌作废，下注全额退回。), with 确定. | The new day opens: names and new tables are allowed, and new rows are `0`. | A browser whose row is marked starts a new id and asks for a name. |
-| 00:00–00:05 | An overtime hand that ends counts for the closed day. Its players are cashed out and sent to the lobby. A friend room then reopens for the new day. | — | — |
+| 00:00–00:05 | An overtime hand that ends counts for the closed day. Its players are cashed out and sent to the lobby. A friends room then starts over: same code, stakes and password, nobody in it, and whoever comes in first owns it. | — | — |
 | 00:05 | An overtime hand still running is called off: every chip anyone put in goes back to them, and it writes no `games` or `stats` rows. Everyone is cashed out and sent to the lobby. | — | — |
-| 00:06 | — | `/audit`, then the leaderboard from `staging` (昨日最佳, then week, month, all time), then every row marked `1` is deleted, `staging` is cleared, and `day_state.finished_day` is set. | — |
+| 00:06 | — | `/audit`, then the leaderboard from the final balances and `staging` (昨日最佳, then week, month, all time), then every row marked `1` is deleted, `staging` is cleared, and `day_state.finished_day` is set. | — |
 
 **Which day a row belongs to.** A person's money rows take the mark from that person's `players` row. A hand's chip rows, its `games` and `stats` rows, and a bot's buy-in belong to the day the hand started. They are marked when written during 23:55–24:00, or when that day is older than today. So an overtime hand's rows are marked even though they are written after midnight.
 
-**staging** holds the closing day's top score so far, with everyone tied on it; the tie is broken at 00:06 (see leaderboard). Only people who played at least one hand that day are staged. `label` names a bot's best copy, such as 🤖 Joe · 林 2/5: the bot's name, the table owner's name and the stakes. At 23:55 it starts with the best balance. As each table closes, every player's final balance and every bot copy's chips are compared with it: a higher score clears it, and an equal one joins it. A bot is scored by its best copy that day. A person's score only rises, because a stack going home only adds to the balance.
+**staging** holds what the bots ended the closing day with, since a bot has no balance: the top score of every table's copies, with everyone tied on it. Each table adds its bots' chips as it closes: a higher score clears it, and an equal one joins it. A bot is scored by its best copy that day, and `label` names that copy, such as 🤖 Joe · 林 2/5: the bot's name, the table owner's name and the stakes. People are not in it. They are ranked at 00:06 by their balance, which has every chip back in it by then.
 
 **day_state** is one row: `closed_day`, the last day closed at 23:55, and `finished_day`, the last day finished. The new day opens once yesterday is closed, so a close the Worker missed runs before anything of the new day can be written. A finish the Worker missed runs on the next tick.
 
@@ -79,7 +79,8 @@ One row per person for the open day, plus the six permanent bot rows. A person's
 | `name` | Display name. A bot is stored as 🤖 plus its table name. |
 | `is_bot` | `1` for a bot, otherwise `0`. |
 | `balance` | Cash that is not on a table. Starts at 1,000. Used by regular and online play. Kept in step with `transactions`, which is the source of truth. Unused for a bot. |
-| `table_chips` | The stack in front of a person at their table, for the live 今日最佳. Written when a hand's rows are written and after each buy-in or cash-out; leaving sets it to 0. During a hand it is still the stack from before that hand. |
+| `table_chips` | The stack in front of a person at their table, for the live 今日最佳 and for the way back the lobby offers. A buy-in or cash-out changes it in the same write as `balance`, a hand's result is written with the hand's rows, and leaving sets it to 0. During a hand it may still be the stack from before that hand; what they have put in the pot counts as theirs until they fold or lose. |
+| `table_at` | Which table those chips are on: a friends room's code, or a regular table's blinds (`1/2`). The lobby offers the way back to it. A table changes `table_chips` only to say what is there, or to take back what it wrote itself: someone who has lost everything in a room may be at a regular table by now. |
 | `is_previous_day` | `1` once the day has closed (23:55); the row is deleted at 00:06. Always `0` for a bot. |
 
 Buying in moves chips from `balance` onto the table. Leaving the table, for any reason, folds a player who is still in the hand. The stack still in front of them goes back. Chips already in the pot stay there. The number used for ranking is `balance` plus chips still on a table.
@@ -106,7 +107,7 @@ One row per movement, from `sender_id` to `receiver_id`. Primary key is `id`, a 
 | `completed_at` | When it completed. Empty while pending, and empty when cancelled. |
 | `is_previous_day` | `1` for a row of the day being closed (see The day). Deleted at 00:06. |
 
-Indexes are on `ref`, `sender_id`, `receiver_id`, and `status`.
+Pending rows are indexed by `ref`, and cash rows by `sender_id` and by `receiver_id`. A hand's chip rows have no index but their id (`0009_lean_transactions.sql`): D1 counts every index entry as another row written, and nothing looks them up.
 
 A hand, a game, and a round are the same thing: preflop through the river, or until everyone but one folds.
 
@@ -149,7 +150,7 @@ The room saves pending operations in `MONEY` alongside changed table keys. Each 
 
 Worker logs with `service=poker` include `settlement.retry` for failures and `settlement.hand` for successful hand writes. The `hand` duration includes player decisions. The counters cover room activity between reports, including D1 statement counts and table frame bytes. Request logs sample 1% of routine traffic and record slow requests (500 ms or more) and D1 failures.
 
-Pending requests run in the order they were made, as each player stops playing. A player who leaves has any pending buy cancelled, and their whole stack is cashed out as two completed rows with `remarks` "Left the table.". Cash paid by an online player still waiting for a seat goes back the same way if they leave or are removed before sitting down. 离开牌桌 does the same: a player still in the hand folds first, then the whole stack is cashed out, on regular tables too.
+Pending requests run in the order they were made, as each player stops playing. A player who leaves has any pending buy cancelled, and their whole stack is cashed out as two completed rows with `remarks` "Left the table.". Cash paid by an online player still waiting for a seat goes back the same way if they leave or are removed before sitting down. 离开牌桌 does the same: a player still in the hand folds first, then the whole stack is cashed out, on regular tables too. Someone the owner removes is folded when it is next their turn. If they are all in, they stay until the hand is over and take home what they win.
 
 Losing the connection or closing the page is not leaving: the seat and its chips stay, at a regular table until the day closes and in a friends room for 5 minutes (`AWAY_MS` in `server/room.js`). Meanwhile the clock checks or folds for the player, and they are not dealt in. 取回筹码 in the lobby leaves the table from outside, with the same two rows; so does sitting down at another table, because a player sits at one at a time.
 
@@ -260,9 +261,9 @@ Players are ranked by money (`balance`). A tie on money goes to the bigger `bigg
 
 Each saved row copies `name`, `is_bot`, the compared balance, and the same play columns as `stats`. `leaderboard.player_id` does not reference `players`, because these rows stay after `players` is wiped.
 
-At 00:06 America/New_York, from `staging` (see The day):
+At 00:06 America/New_York (see The day):
 
-1. The day's best is the top of `staging`, ranked as above when several are tied. By then every table has closed, so everyone's chips are back in their balance, and a bot is scored by its best table copy.
+1. The day's best is the highest balance of anyone who played a hand, or a bot's score in `staging` when that is higher, ranked as above when several are tied. By then every table has closed, so everyone's chips are back in their balance.
 2. Replace `period = yesterday` with the day's best, with their closed-day `stats` row. A bot is entered as its best copy, under the copy's label.
 3. The day's best replaces the holder of `week`, `month`, or `all_time` when they rank above them, by the same order. Otherwise the holder stays.
 4. When the new day is a Monday, clear `week` after that comparison. When it is the 1st, clear `month`. `all_time` stays until a higher score replaces it.

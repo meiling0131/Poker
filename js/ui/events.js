@@ -20,7 +20,7 @@ import { requestBotReset, startHand } from '../engine.js';
 import { setLang } from '../i18n.js';
 import { backToTable, enterBots, enterHU, exitTable, refreshBalance, takeBack } from '../modes.js';
 import { serverCmd } from '../net.js';
-import { approveBuy, joinTable, leaveTable } from '../online.js';
+import { joinTable, leaveTable } from '../online.js';
 import { applyPreset } from '../settings.js';
 import { M, S, setFLASH, view } from '../state.js';
 import { lockedIn, mySeat } from '../table.js';
@@ -71,6 +71,7 @@ const WAY = {
   practice: () => enterBots('practice'),
   friends: () => (M.player ? openFriends() : askName('friends')),
 };
+let BOUGHT = 0; // when 买入 was last pressed
 const CLICK = {
   // the lobby
   greet: () => (M.player ? openStats() : askName()),
@@ -135,7 +136,11 @@ const CLICK = {
   emo: sendEmoji,
   // the bank
   bank: openBank,
-  buy: () => adjustMoney(BUY),
+  buy() {
+    if (Date.now() - BOUGHT < 1000) return; // a second tap, before the server's answer
+    BOUGHT = Date.now();
+    adjustMoney(BUY);
+  },
   moneyGo: confirmBank,
   async tidy() {
     await tidy();
@@ -158,8 +163,8 @@ const CLICK = {
   },
   kick: u => serverCmd('kick', u),
   unkick: u => serverCmd('unkick', u),
-  approve: u => (M.server ? serverCmd('approve', u, true) : approveBuy(u, true)),
-  deny: u => (M.server ? serverCmd('approve', u, false) : approveBuy(u, false)),
+  approve: u => serverCmd('approve', u, true),
+  deny: u => serverCmd('approve', u, false),
 };
 document.addEventListener('click', e => {
   const t = e.target.closest('button');

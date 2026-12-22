@@ -319,10 +319,12 @@ test('a regular table deals on its own once the player has chips; there is no sp
 // ---- real money: the room checks every buy-in and cash-out against D1 ----
 const { fakeD1 } = await import('./fake-d1.js');
 const { setPlayer } = await import('../server/player.js');
+const { setTableChips, writeChips } = await import('../server/bank.js');
 async function realPlayer(db, uid) {
   await setPlayer(db, uid, tokenOf(uid), uid.slice(1, 5));
 }
-const balance = (db, uid) => db.sql.prepare('SELECT balance FROM players WHERE id = ?').get(uid).balance;
+const player = (db, uid) => db.sql.prepare('SELECT * FROM players WHERE id = ?').get(uid);
+const balance = (db, uid) => player(db, uid).balance;
 // players.balance has to equal what the completed cash rows say
 function ledgerMatches(db, uid) {
   const r = db.sql
@@ -769,7 +771,6 @@ test("real money: every bet and payout is written under the hand's game_id, and 
 
 test("real money: a games row whose player is not in players is skipped, and the hand's chips are still written", async () => {
   const { gameStatements } = await import('../server/games.js');
-  const { writeChips } = await import('../server/bank.js');
   const db = fakeD1();
   await realPlayer(db, 'ugames0000000001');
   const row = id => ({
@@ -1151,14 +1152,14 @@ test('the reset command is gone', async () => {
 
 // Commit in the local database and lose just the response, as can happen on a
 // transient connection failure. The next run must be safe after a room wake.
-function loseResponse(db, match) {
+// arrives = false: the request itself is lost.
+function loseResponse(db, match, arrives = true) {
   const batch = db.batch.bind(db);
   db.batch = async list => {
-    const result = await batch(list);
-    if (list.some(s => s.q.includes(match))) {
-      db.batch = batch;
-      throw new Error('simulated lost response');
-    }
+    const lost = list.some(s => s.q.includes(match));
+    if (lost) db.batch = batch;
+    const result = lost && !arrives ? null : await batch(list);
+    if (lost) throw new Error('simulated lost response');
     return result;
   };
 }
@@ -1178,16 +1179,24 @@ async function wakeAndRetry(t) {
 
 test('lost buy and cash-out replies resume once after hibernation', async () => {
   const uid = 'uretry0000000001';
-  for (const cash of [false, true]) {
+  for (const [cash, arrives] of [
+    [false, true],
+    [true, true],
+    [false, false],
+    [true, false],
+  ]) {
     const t = await realSolo(uid);
     if (cash) await t.money(400);
-    loseResponse(t.db, 'balance=balance-');
+    loseResponse(t.db, 'balance=balance-', arrives);
     await t.money(cash ? -200 : 200);
-    assert.equal(balance(t.db, uid), 800);
+    assert.equal(balance(t.db, uid), arrives ? 800 : cash ? 600 : 1000);
     assert.ok(t.r.retry);
+    // the stack as it is now, written down before the retry
+    await setTableChips(t.db, [[uid, t.r.seatOf(uid).stack]], '1/2');
     const r = await wakeAndRetry(t);
     assert.equal(r.seatOf(uid).stack, 200);
     assert.equal(balance(t.db, uid), 800);
+    assert.equal(player(t.db, uid).table_chips, 200, `cash ${cash}, arrives ${arrives}`);
     assert.deepEqual(r.moves, {});
     ledgerMatches(t.db, uid);
   }
@@ -1197,7 +1206,7 @@ test('lost leave reply retries one durable reference and never credits twice', a
   const uid = 'uretry0000000002';
   const t = await realSolo(uid);
   await t.money(400);
-  loseResponse(t.db, 'table_chips=0');
+  loseResponse(t.db, 'balance=balance+?, table_chips');
   t.send({ t: 'leave' });
   await settle(t.r);
   assert.equal(balance(t.db, uid), 1000);
@@ -1304,7 +1313,8 @@ test('leave retries on alarms without a connected player or another turn', async
     alarm = at;
   };
   t.db.batch = async list => {
-    if (list.some(s => s.q.includes('table_chips=0')) && failures-- > 0) throw new Error('busy');
+    if (list.some(s => s.q.includes('balance=balance+?, table_chips')) && failures-- > 0)
+      throw new Error('busy');
     return batch(list);
   };
   t.send({ t: 'leave' });

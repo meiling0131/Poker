@@ -37,8 +37,9 @@
 .fly .seat{position:static;width:auto;margin:0}
 .fly .mc{position:static;margin:0!important}
 @media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
   .me .card[data-deal]::after,.card[data-flip]::after{display:none}
+  .bubble.gone .mug{animation:none!important}
   /* a clock is not decoration */
   .pie.runs circle{animation-duration:var(--ms),1ms!important;animation-delay:var(--d),calc(var(--d) + var(--ms) - 10s)!important}
   .front.runs path{animation-duration:var(--ms),1ms!important;animation-delay:var(--d),calc(var(--d) + var(--ms) - 10s)!important}

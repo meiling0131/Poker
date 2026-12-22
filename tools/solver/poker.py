@@ -1,9 +1,9 @@
 """Cards, hand values and hand strength on the GPU, the same way the game counts them (js/cards.js).
 
 A card is suit*13 + (rank-2): rank 2..14 (A = 14), suits spades, hearts, diamonds, clubs = 0..3.
-The 1326 two-card hands are numbered as js/bots.js loops over them: (0,1), (0,2) .. (0,51), (1,2) ..
+The 1326 two-card hands are numbered in order: (0,1), (0,2) .. (0,51), (1,2) ..
 A hand value is the game's own number (js/cards.js enc): category * 16^5 + five ranks in base 16, so the
-values here equal best7() in the browser exactly (tests/solver.test.js checks it).
+values here equal best7() in the browser exactly.
 """
 import torch
 
@@ -174,8 +174,7 @@ class Showdown:
 
 
 def texture_class(board):
-    """[N, k] boards -> [N] 0 paired, 1 three or more of a suit, 2 three ranks within a straight's reach, 3 dry.
-    The same as js/gto.js texClass (from js/bots.js texture())."""
+    """[N, k] boards -> [N] 0 paired, 1 three or more of a suit, 2 three ranks within a straight's reach, 3 dry."""
     board = board.long()
     n, dev = board.shape[0], board.device
     r, s = board % 13, board // 13

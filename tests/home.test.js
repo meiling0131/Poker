@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { advance } from '../tools/headless.js';
 import { sockets } from './fake-line.js';
 
-const page = { search: '', address: null, asked: 0 };
+const page = { search: '', address: null, asked: 0, reloads: 0 };
 globalThis.location = {
   hostname: 'example.test',
   origin: 'https://example.test',
@@ -13,7 +13,9 @@ globalThis.location = {
   get search() {
     return page.search;
   },
-  reload() {},
+  reload() {
+    page.reloads++;
+  },
 };
 globalThis.history = {
   replaceState: (_, __, url) => {
@@ -30,8 +32,18 @@ globalThis.fetch = async url => {
   return { ok: true, status: 200, json: async () => body };
 };
 const { boot } = await import('../js/start.js');
-const { backToTable, enterBots, exitTable, loadBots, tableLeft, takeBack, toMenu } =
-  await import('../js/modes.js');
+const {
+  backToTable,
+  enterBots,
+  enterOnline,
+  exitTable,
+  loadBots,
+  refreshBalance,
+  tableLeft,
+  takeBack,
+  toMenu,
+} = await import('../js/modes.js');
+const { joinTable } = await import('../js/online.js');
 const { setBrain } = await import('../js/engine.js');
 const { M, view } = await import('../js/state.js');
 const { applyPreset } = await import('../js/settings.js');
@@ -47,7 +59,7 @@ const keep = o => {
 async function open(search = '') {
   page.search = search;
   page.address = null;
-  page.asked = 0;
+  page.asked = page.reloads = 0;
   boot(); // not awaited: going into a room waits for its server
   await settle();
 }
@@ -111,6 +123,40 @@ test('a seat kept at a regular table is still offered after a practice table, or
   assert.equal(sockets.filter(s => /solo/.test(s.url)).length, 0, 'nobody stood up from it');
 });
 
+test('where the chips are is for the server to say, whatever this browser remembers', async () => {
+  Object.assign(row, { table: 198, at: '2/5' });
+  keep({ mode: 'online', room: 'ABCDE', table: '0' }); // lost everything in the room, where the seat is still ours
+  await open();
+  assert.deepEqual(tableLeft(), { chips: 198, sb: 2, bb: 5 });
+  backToTable();
+  await settle();
+  assert.match(sockets.at(-1).url, /\/solo\?.*sb=2&bb=5/);
+  toMenu(false);
+
+  Object.assign(row, { table: 640, at: 'FGHIJ' });
+  keep({ mode: 'bots', room: '', table: '1' });
+  await open();
+  assert.deepEqual(tableLeft(), { chips: 640, room: 'FGHIJ' });
+  sockets.length = 0;
+  backToTable();
+  await settle();
+  sockets[0].up({ join: true });
+  await settle();
+  assert.equal(sockets.length, 1, 'back in it, and nobody stands up from it');
+});
+
+test('a seat in a room is still ours after trying to open another under the same code', async () => {
+  row.table = 312;
+  keep({ mode: 'online', room: 'ABCDE' });
+  await open();
+  enterOnline('ABCDE', true);
+  await settle();
+  sockets.at(-1).hear({ t: 'error', code: 'taken' });
+  await settle();
+  assert.equal(M.mode, null);
+  assert.deepEqual(tableLeft(), { chips: 312, room: 'ABCDE' });
+});
+
 test('one table at a time: a room that lets us in brings the chips home from the regular table', async () => {
   row.table = 312;
   keep({ mode: 'bots', table: '1' });
@@ -122,9 +168,23 @@ test('one table at a time: a room that lets us in brings the chips home from the
   assert.doesNotMatch(sockets[1].url, /create|pw=/, 'only to leave: no table is opened for it');
   sockets[1].up();
   assert.deepEqual(sockets[1].sent, [{ t: 'leave' }]);
+  // a page closed before the answer still knows where they are
+  toMenu(false);
+  await settle();
+  assert.deepEqual(tableLeft(), { chips: 312, sb: 2, bb: 5 });
+  sockets.length = 0;
+  await open('?room=abcde');
+  sockets[0].up();
+  await settle();
+  sockets[1].up();
+  const bought = () => sockets[0].sent.filter(m => m.t === 'money');
+  joinTable();
+  await settle();
+  assert.deepEqual(bought(), [], 'the first buy-in here waits: the chips count for it');
   row = { ...row, balance: 812, table: 0 };
   sockets[1].hear({ t: 'money', ok: true, left: true, balance: 812 });
   await settle();
+  assert.deepEqual(bought(), [{ t: 'money', delta: 200 }]);
   assert.equal(M.player.balance, 812);
   assert.equal(M.mode, 'online', 'still in the room');
   // the page is closed in the room: now that is the table to come back to
@@ -223,13 +283,48 @@ test('a server that is down is not a player without a name', async () => {
   assert.equal(M.lost, true);
   assert.equal(page.asked, 0, 'the lobby does not ask for a name');
   down = false;
-  await view.refreshPlayer();
+  await refreshBalance();
   assert.equal(M.lost, false);
   assert.equal(M.player.name, 'Lin');
   down = true;
-  await view.refreshPlayer();
+  await refreshBalance();
   assert.equal(M.lost, false, 'a later failure keeps what is known');
   assert.equal(M.player.name, 'Lin');
+});
+
+test('the day changes while you play: the hand goes on, and the page starts afresh once you are back in the lobby', async () => {
+  await open();
+  await enterBots('practice');
+  row.old = true; // midnight: the row is yesterday's
+  await refreshBalance();
+  assert.equal(M.mode, 'bots', 'still at the table');
+  assert.equal(page.reloads, 0);
+  assert.equal(localStorage.getItem('poker.uid'), ME);
+  toMenu();
+  await settle();
+  assert.equal(page.reloads, 1);
+  assert.equal(localStorage.getItem('poker.uid'), null, "yesterday's id is forgotten");
+});
+
+test('back in a friends room over a slow line: the page does not take itself for a newcomer', async () => {
+  await open('?room=abcde');
+  advance(6500); // longer than the page waits to hear about its seat
+  await settle();
+  sockets.at(-1).up({ name: 'Lin', join: true, buyN: 1 });
+  await settle();
+  const sent = sockets.at(-1).sent.filter(m => m.t === 'seat');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].op, 'update');
+  assert.ok(!('join' in sent[0].data), 'the seat stays theirs');
+});
+
+test("a page that slept through the night: yesterday's player is gone, so it starts afresh", async () => {
+  await open();
+  assert.equal(M.player.name, 'Lin');
+  row = null;
+  await refreshBalance();
+  assert.equal(page.reloads, 1);
+  assert.equal(localStorage.getItem('poker.uid'), null);
 });
 
 test('getting up waits for the chips, and its time limit never closes the next table', async () => {
@@ -270,6 +365,7 @@ test('getting up without an answer still leaves, and the lobby offers the way ba
 });
 
 test('getting up with no network: the lobby knows the stack from the table', async () => {
+  row.at = '5/10'; // the table before this one
   await open();
   enterBots('normal');
   await settle();

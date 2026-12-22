@@ -64,7 +64,7 @@ export function renderHero() {
   const row = M.leaving ? words(tr('正在离开，筹码结算中')) : p ? rowHTML(p, m) : standingHTML();
   draw(
     $('hero'),
-    `${asksHTML()}${flashHTML()}<div class="acts ${row.cls}" data-row="${row.key}">${row.html}</div>`,
+    `<div>${asksHTML()}${flashHTML()}</div><div class="acts ${row.cls}" data-row="${row.key}">${row.html}</div>`,
   );
   settled(row.key);
   settle();

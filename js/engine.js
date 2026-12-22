@@ -69,7 +69,7 @@ export function maybeStart() {
   if (heroReady() && eligibleCount() >= needToStart()) later(startHand, 1200);
 }
 
-export function baseTable(mode) {
+function baseTable(mode) {
   return {
     v: 6,
     mode,
@@ -100,7 +100,6 @@ export function baseTable(mode) {
     book: {},
     ledger: [],
     ownerUid: M.mode === 'online' ? M.uid : null,
-    hostUid: M.mode === 'online' ? M.uid : null,
     room: M.room,
     names: {},
     faces: {},
@@ -123,14 +122,8 @@ export function newHuTable() {
   const mine = loadMyStats();
   if (mine) S.stats = { local: mine };
 }
-export function newOnlineTable(keepSeated) {
-  const old = S && S.mode === 'online' ? S : null;
+export function newOnlineTable() {
   setS(baseTable('online'));
-  if (old && keepSeated)
-    old.seats.forEach(p => {
-      const d = SEATDOCS[p.uid];
-      S.seats.push(freshHuman(p.uid, d && d.buyN, d && d.cashN, d && d.tidyN));
-    });
 }
 export function applySeatChanges() {
   // online only; never during a live hand
@@ -140,7 +133,10 @@ export function applySeatChanges() {
   const keep = [];
   S.seats.forEach(p => {
     if (p.leaving) {
-      cashOutStack(p);
+      cashOutStack(p, true);
+      // what they had bought was counted for this seat: a next one starts with what is paid for it
+      const d = SEATDOCS[p.uid];
+      if (d) d.buyN = d.cashN = 0;
       log(`${who(p)} 离座`);
       changed = true;
     } else keep.push(p);
@@ -157,7 +153,7 @@ export function applySeatChanges() {
     .sort((a, b) => (SEATDOCS[a].t || 0) - (SEATDOCS[b].t || 0));
   for (const u of pend) {
     if (S.seats.length >= ONLINE_MAX) break;
-    const p = freshHuman(u, 0, 0);
+    const p = freshHuman(u);
     S.seats.push(p);
     syncDoc(p);
     log(`${who(p)} 入座`);
@@ -173,7 +169,8 @@ export function applySeatChanges() {
         }),
       );
     const di = S.dealerKey ? S.seats.findIndex(p => bookKey(p) === S.dealerKey) : -1;
-    S.dealer = di;
+    // the dealer left: the button passes to whoever sat next, now at this index (startHandInner)
+    S.dealer = di < 0 && S.dealer >= 0 ? before.slice(0, S.dealer).filter(p => keep.includes(p)).length : di;
     S.sbPos = -1;
     S.bbPos = -1;
     S.actor = -1;
@@ -219,27 +216,25 @@ function resetBots() {
   S.resetBots = false;
   log(`机器人重置为 ${fmt(BUY)}`, 'h');
 }
-export async function startHandInner() {
+async function startHandInner() {
   setGEN(GEN + 1);
   clearTimeout(TT);
-  const prevDealerIdx = S.dealer;
   S.street = 'idle';
   S.actor = -1;
   S.deadline = 0;
   S.nextAt = 0;
   if (S.resetBots) resetBots();
   applySeatChanges();
-  const P = S.seats;
+  const P = S.seats,
+    prevDealerIdx = S.dealer;
   P.forEach(p => {
     Object.assign(p, handFields());
     applyMoney(p);
     if (p.kind === 'bot' && p.stack === 0) {
-      // bots rebuy at once, style.rebuy hands at a time (one when not set)
-      const n = BOT_STYLE[p.id]?.rebuy || 1;
-      addBought(p, BUY * n);
-      ledger(p, 'buy', BUY * n);
-      chipMove('rebuy', p, BUY * n);
-      if (n > 1) botSay(p, 'rebuy', 1);
+      // bots rebuy at once
+      addBought(p, BUY);
+      ledger(p, 'buy', BUY);
+      chipMove('rebuy', p, BUY);
     }
   });
   const plays = p => p.stack > 0 && !(S.mode === 'bots' && p.leaving) && !isAway(p);
@@ -305,16 +300,18 @@ export async function startHandInner() {
   S.animUntil = Date.now() + dealTime(elig.length);
   proceed();
 }
-export function roundComplete() {
+function roundComplete() {
   const ca = S.seats.filter(canAct);
   if (ca.length === 0) return true;
-  if (ca.length === 1) return ca[0].bet >= S.currentBet;
+  // the last one who can act matches what was really put in, not a big blind its player could not pay
+  if (ca.length === 1) return ca[0].bet >= Math.max(...S.seats.filter(p => p !== ca[0]).map(p => p.bet));
   return ca.every(p => p.acted && p.bet === S.currentBet);
 }
 // A player who stands up is folded at once. The stack still in front of them is returned.
 // Chips already in the pot stay there. The last player still in the hand is paid before leaving.
 export function releaseLeaver(p) {
   if (!p || !p.leaving) return false;
+  if (!(p.stack > 0)) cashOutStack(p, true);
   if (!handLive()) {
     applySeatChanges();
     return false;
@@ -341,6 +338,9 @@ export function releaseLeaver(p) {
     proceed();
     return true;
   }
+  // removed by the owner: folded when a decision is next due from them. Until then the hand is still theirs to win,
+  // or the owner could take a pot by removing the other player
+  if (isKicked(p.uid)) return false;
   p.folded = true;
   p.last = '弃牌';
   (p.hist = p.hist || []).push({ s: S.board.length, t: 'fold', r: S.raises || 0, b: p.bet });
@@ -492,7 +492,7 @@ function armRunout(ms) {
     if (S && S.runout && S.runout.stage === 'vote') decideRunout();
   }, ms);
 }
-export function armTimer() {
+function armTimer() {
   clearTimeout(TT);
   const turn = S.turn;
   setTT(
@@ -589,6 +589,7 @@ export function doAction(p, type, to, picked) {
     if (allInBet(p)) p.last = `全下 ${n}${up && prev ? '（加注）' : ''}`;
     else p.last = up ? (prev ? `加注到 ${n}` : `下注 ${n}`) : `跟注 ${n}`;
   }
+  p.hist[p.hist.length - 1].to = p.bet; // how much is in front of them now: a raise says what it is by its size
   p.acted = true;
   p.actedStreet = true;
   p.seenRaise = S.fullRaiseId;
@@ -636,7 +637,7 @@ export function cancelHand(msg) {
   chipMove('cancelled', null, 0);
   commit();
 }
-export function collectBets() {
+function collectBets() {
   S.seats.forEach(p => {
     cadd(S.potChips, p.betChips);
     p.betChips = Z();
@@ -652,7 +653,7 @@ export function collectBets() {
   S.prevAgg = S.curAgg ?? -1;
   S.curAgg = -1; // who led the street that just ended
 }
-export function needRunout() {
+function needRunout() {
   return S.board.length < 5 && live().length >= 2 && S.seats.filter(canAct).length <= 1;
 }
 export function endStreet() {
@@ -676,10 +677,10 @@ export function endStreet() {
   proceed();
 }
 export let RT = null;
-export function botRunoutVote(p) {
-  return (BOT_STYLE[p.id]?.aggr || 0) >= 0.7 ? 1 : Math.random() < 0.5 ? 2 : 1;
+function botRunoutVote(p) {
+  return !BOT_STYLE[p.id]?.once && Math.random() < 0.5 ? 2 : 1;
 }
-export function startRunout() {
+function startRunout() {
   S.seats.forEach((p, i) => {
     if (p.inHand && !p.folded) {
       p.shown = H[i].slice();
@@ -727,7 +728,7 @@ export function checkVotes() {
   });
   if (R.voters.every(i => R.votes[i])) decideRunout();
 }
-export function decideRunout() {
+function decideRunout() {
   const R = S.runout;
   clearTimeout(RT);
   R.times = R.voters.every(i => R.votes[i] === 2) ? 2 : 1;
@@ -737,13 +738,14 @@ export function decideRunout() {
   commit();
   later(runoutStep, 900);
 }
-export function dealChunk(board) {
+function dealChunk(board) {
   DECK.pop();
   if (board.length === 0) board.push(DECK.pop(), DECK.pop(), DECK.pop());
   else board.push(DECK.pop());
 }
-export function runoutStep() {
+function runoutStep() {
   const R = S.runout;
+  if (!R || R.stage !== 'deal') return; // the hand ended meanwhile: somebody left
   if (S.board.length < 5) {
     dealChunk(S.board);
     S.street = S.board.length === 3 ? 'flop' : S.board.length === 4 ? 'turn' : 'river';
@@ -756,7 +758,7 @@ export function runoutStep() {
   commit();
   later(runoutStep, 1300);
 }
-export function winByFold() {
+function winByFold() {
   collectBets();
   const w = live()[0],
     amt = potTotal();
@@ -794,8 +796,13 @@ export function showdown() {
       log(`${who(p)} 亮牌 ${p.shown.map(cardTxt).join(' ')} · ${p.handName}`);
     }
   });
+  // of a pot with one player left in it, only what nobody matched goes back; the rest was won when the others folded
+  const uncalled = pot => {
+    const w = S.seats[pot.elig[0]];
+    return Math.max(0, w.total - Math.max(...S.seats.filter(p => p !== w).map(p => p.total)));
+  };
   const pots = buildPots(S.seats),
-    contested = pots.filter(x => x.elig.length > 1).length;
+    named = pots.filter(x => x.elig.length > 1 || x.amount > uncalled(x)).length;
   const order = [];
   for (let k = 1; k <= n; k++) order.push((S.dealer + k) % n);
   let c = 0;
@@ -803,13 +810,24 @@ export function showdown() {
     pool = Object.assign(Z(), S.potChips);
   pots.forEach(pot => {
     if (pot.elig.length === 1) {
-      const w = S.seats[pot.elig[0]];
+      const w = S.seats[pot.elig[0]],
+        free = uncalled(pot),
+        won = pot.amount - free;
       giveFromPot(w, pot.amount, pool);
-      chipMove('back', w, pot.amount);
-      back.push(`${who(w)} 收回未跟注的 ${fmt(pot.amount)}`);
+      if (free) {
+        chipMove('back', w, free);
+        back.push(`${who(w)} 收回未跟注的 ${fmt(free)}`);
+      }
+      if (won) {
+        chipMove('won', w, won);
+        w.win = true;
+        w.pots.push(c);
+        w.gw += won;
+        S.msg.push(`${who(w)} 赢得边池${c++} ${fmt(won)}，其他玩家弃牌`);
+      }
       return;
     }
-    const label = contested > 1 ? (c === 0 ? '主池' : `边池${c}`) : '底池',
+    const label = named > 1 ? (c === 0 ? '主池' : `边池${c}`) : '底池',
       idx = c;
     c++;
     const parts =
@@ -876,14 +894,14 @@ export function finish() {
   } else S.nextAt = 0;
   commit();
 }
-// Who decides for the bots: bots.js, which hands itself over here once it is loaded. With the solver's tables it is half
-// of the game's code, so the page fetches it only for a game it deals itself (js/modes.js); the server always has it.
+// Who decides for the bots: bots.js, which hands itself over here once it is loaded. With what they learned it is a good
+// part of the game's code, so the page fetches it only for a game it deals itself (js/modes.js); the server always has it.
 let BRAIN = null;
 export function setBrain(f) {
   BRAIN = f;
 }
 export const hasBrain = () => !!BRAIN;
-export function botTurn(i) {
+function botTurn(i) {
   if (!BETTING.includes(S.street) || S.actor !== i) return;
   const p = S.seats[i];
   if (S.hu && isTuring(p) && turingAsync()) {

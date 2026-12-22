@@ -19,7 +19,7 @@ export const balance = () => (M.player && Number.isInteger(M.player.balance) ? M
 // enough for this buy-in? Chips left at another table come home first, so they count.
 export const canBuy = n => balance() + (tableLeft()?.chips || 0) >= n;
 // 23:55 Eastern until the new day opens (DATABASE.md, "The day"): no new games and no names
-export const isClosing = () => dayPhase() === 'closing' || M.closing;
+const isClosing = () => dayPhase() === 'closing' || M.closing;
 // MM:SS to midnight; 00:00 once it has passed and the server is still finishing the close
 export function closingLabel() {
   const s = dayPhase() === 'closing' ? Math.ceil(msUntilEasternMidnight() / 1000) : 0,

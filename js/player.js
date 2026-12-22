@@ -2,7 +2,7 @@
 import { setBotNames } from './config.js';
 import { serverUrl } from './net.js';
 
-export function playerBase() {
+function playerBase() {
   try {
     const h = location.hostname;
     if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' || /\.workers\.dev$/.test(h))
@@ -78,8 +78,9 @@ export async function fetchPlayer(uid, token) {
   const p = data.player,
     closing = !!data.closing;
   if (!p || typeof p.name !== 'string' || !Number.isInteger(p.balance)) return { player: null, closing };
-  // table: chips still on a table (js/modes.js tableLeft)
-  return { player: { name: p.name, balance: p.balance, table: p.table || 0, old: !!p.old }, closing };
+  // table: chips still on a table, at: which one (js/modes.js tableLeft)
+  const { name, balance, table = 0, at = '' } = p;
+  return { player: { name, balance, table, at, old: !!p.old }, closing };
 }
 // The day is over for this browser's player once the new day opens: forget the id and start as a new visitor.
 export function forgetIdentity() {

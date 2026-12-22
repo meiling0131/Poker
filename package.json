@@ -12,8 +12,7 @@
     "db:migrate": "wrangler d1 migrations apply verve --remote",
     "deploy": "npm run check && npm run build && wrangler deploy",
     "serve": "python3 -m http.server 8000",
-    "sim": "node tools/simulate.js",
-    "bench": "node tools/benchmark.js"
+    "bench": "node tools/bench/bench.js"
   },
   "devDependencies": {
     "wrangler": "^4.149.0"

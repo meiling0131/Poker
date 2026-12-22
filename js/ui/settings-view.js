@@ -3,7 +3,7 @@ import { LANG, LANGS, setLang, tr, N_ } from '../i18n.js';
 import { SOUND, beep, setSOUND } from '../fx.js';
 import { enterBots, enterOnline } from '../modes.js';
 import { serverCmd } from '../net.js';
-import { cleanPlayerName, displayName, restrictNameInput, savePlayer } from '../player.js';
+import { cleanPlayerName, displayName, forgetIdentity, restrictNameInput, savePlayer } from '../player.js';
 import { SKIN, SKINS, setSkin } from '../settings.js';
 import { M, S, SPEED, setSPEED, view } from '../state.js';
 import { mySeat } from '../table.js';
@@ -172,9 +172,7 @@ document.addEventListener('input', e => {
   e.target.setSelectionRange(at, at);
 });
 export function clearAccount() {
-  try {
-    for (const k of ['poker.uid', 'poker.token', 'poker.nick']) localStorage.removeItem(k);
-  } catch (e) {}
+  forgetIdentity();
   location.reload();
 }
 

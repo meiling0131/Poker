@@ -58,10 +58,19 @@ export async function cancelMove(db, move, why) {
     .run();
 }
 
-// The pending cash row is the guard, not a millisecond timestamp. The balance
-// and both status changes commit together. A lost response can be retried.
-async function complete(db, move, now) {
-  const { uid, delta, ref, cashId } = move;
+// A person's stack is in their row too, with the table it is on (table_chips, table_at): for the live board, which ranks by
+// balance + table_chips, and for the way back the lobby offers. Someone with nothing left at one table may be at another
+// by now, so a table takes back only what it wrote itself ('': before table_at was written). Should they have chips at
+// two, a regular table's count: a room sends its own home after a few minutes away.
+const OURS = "table_at IN (?, '')",
+  OPEN = `(${OURS} OR ? > 0 AND (table_chips = 0 OR ?))`; // may this table (at) write these chips there?
+const forOpen = (at, chips) => [at, chips, Number(at.includes('/'))];
+
+// The pending cash row is the guard, not a millisecond timestamp. The balance, the chips on the table (at) and both
+// status changes commit together, so the money is never in neither place. A lost response can be retried.
+async function complete(db, move, now, at) {
+  const { uid, delta, ref, cashId } = move,
+    open = forOpen(at, delta);
   const result = await db.batch([
     ...(delta > 0
       ? [
@@ -75,10 +84,12 @@ async function complete(db, move, now) {
       : []),
     db
       .prepare(
-        `UPDATE players SET balance=balance-? WHERE id=? AND EXISTS
-      (SELECT 1 FROM transactions WHERE id=? AND ref=? AND status='pending')`,
+        `UPDATE players SET balance=balance-?,
+      table_chips=CASE WHEN ${OPEN} THEN MAX(0, ?+CASE WHEN ${OURS} THEN table_chips ELSE 0 END) ELSE table_chips END,
+      table_at=CASE WHEN ${OPEN} THEN ? ELSE table_at END
+      WHERE id=? AND EXISTS (SELECT 1 FROM transactions WHERE id=? AND ref=? AND status='pending')`,
       )
-      .bind(delta, uid, cashId, ref),
+      .bind(delta, ...open, delta, at, ...open, at, uid, cashId, ref),
     db
       .prepare("UPDATE transactions SET status='completed', completed_at=? WHERE ref=? AND status='pending'")
       .bind(now, ref),
@@ -89,15 +100,17 @@ async function complete(db, move, now) {
 }
 export { complete as completeBuy, complete as completeCash };
 
-// A person's stack at their table, for the live board (balance + table_chips). Written after each hand and
-// each buy-in or cash-out; leaving sets it to 0 (settleLeave).
-export async function setTableChips(db, list) {
+// The stacks at a table (at), after each hand. Buying in, cashing out and leaving write theirs with the balance.
+export async function setTableChips(db, list, at) {
   if (list.length)
     await db.batch(
       list.map(([uid, chips]) =>
         db
-          .prepare('UPDATE players SET table_chips = ? WHERE id = ? AND is_bot = 0 AND table_chips != ?')
-          .bind(chips, uid, chips),
+          .prepare(
+            `UPDATE players SET table_chips = ?, table_at = ? WHERE id = ? AND is_bot = 0
+      AND (table_chips != ? OR table_at != ?) AND ${OPEN}`,
+          )
+          .bind(chips, at, uid, chips, at, ...forOpen(at, chips)),
       ),
     );
 }
@@ -131,16 +144,17 @@ export async function writeChips(db, rows, also = [], prev = 0) {
 }
 
 // Standing up takes the whole stack home. The chips have already left the table, so the rows are written completed.
-export async function settleLeave(db, uid, amt, now, ref) {
+// left: what they have at this table again by now, back and bought in before this was written.
+export async function settleLeave(db, uid, amt, now, ref, at, left = 0) {
   if (!ref) throw new Error('Missing leave reference');
   const s = sides(uid, -amt);
   await db.batch([
     db
       .prepare(
-        `UPDATE players SET balance=balance+?, table_chips=0 WHERE id=?
+        `UPDATE players SET balance=balance+?, table_chips=CASE WHEN ${OURS} THEN ? ELSE table_chips END WHERE id=?
       AND NOT EXISTS (SELECT 1 FROM transactions WHERE id=?)`,
       )
-      .bind(amt, uid, ref),
+      .bind(amt, at, left, uid, ref),
     db.prepare(ONCE).bind(ref, ref, ...s.cash, CASH, amt, 'completed', 'Left the table.', now, now, uid),
     db
       .prepare(ONCE)

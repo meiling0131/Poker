@@ -8,7 +8,6 @@ ul,ol{list-style:none}
 button,input{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0}
 button{cursor:pointer;touch-action:manipulation}
 button:disabled{cursor:default}
-img{display:block;-webkit-user-drag:none}
 :focus{outline:0}
 :focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:.06rem}
 .num{font-family:var(--fig);font-weight:600;font-variant-numeric:tabular-nums lining-nums}

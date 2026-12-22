@@ -33,7 +33,7 @@ export function openBank() {
 }
 export function confirmBank() {
   const m = mySeat();
-  if (m < 0) return;
+  if (m < 0 || sheetNow() !== 'bank') return; // it is closing already: a second tap
   const delta = TO - S.seats[m].stack;
   if (!delta) return;
   closeSheet('bank');
@@ -76,7 +76,7 @@ defineSheets({
     return {
       title: tr('筹码'),
       body: `<dl class="pair"><div><dt>${tr('桌上')}</dt><dd class="num">${fmt(TO)}</dd></div><div><dt>${M.host ? tr('练习筹码') : tr('余额')}</dt><dd class="num">${fmt(M.host ? cash : cash - delta)}</dd></div></dl>
-        ${b.max > b.min ? trackHTML({ id: 'bank', at: (TO - b.min) / span, stops, label: tr('桌上筹码'), text: fmt(TO), chip: 5 }) : ''}
+        ${b.max > b.min ? trackHTML({ id: 'bank', at: (TO - b.min) / span, stops, label: tr('桌上筹码'), text: fmt(TO), chip: 5, steps: span / BUY }) : ''}
         <p class="hint">${note}</p>
         <div class="rows"><button type="button" class="row" data-tidy="1"><b>${tr('整理筹码')}</b><span>${tr('按面值重新搭配')}</span></button>
         <button type="button" class="row" role="switch" aria-checked="${AUTO_TIDY}" data-autotidy="1"><b>${tr('自动整理')}</b><span>${tr('筹码变动时')}</span><i class="switch"></i></button></div>`,
@@ -91,5 +91,4 @@ view.moneyDone = (p, delta) => {
   const n = fmt(Math.abs(delta));
   if (!tookAlong()) setFLASH(delta > 0 ? tr('已买入 {n}', { n }) : tr('已取出 {n}', { n }));
   if (sheetNow() === 'bank') renderSheet();
-  view.renderHero();
 };

@@ -24,6 +24,7 @@ export const M = {
   leaving: false, // getting up: waiting for the chips to be back in the balance
   loading: '', // what is being fetched before the game can start: 'practice' or 'hu'
   taking: false, // chips coming home from a table left open
+  home: null, // the same after sitting down in a friends room: done when they are, or could not be had
 };
 export let SESSION = 0; // bumped on every mode switch; async work from an older session drops its result
 export let GEN = 0; // bumped when the table restarts; timers from an older generation do nothing

@@ -29,6 +29,8 @@ export function openSheet(kind, o = {}) {
   if (top() && top().kind === kind) OPEN.pop();
   if (!OPEN.length) FROM = document.activeElement;
   OPEN.push({ kind, o, id: {} });
+  // on a first visit the language is asked before anything else: an invite's name sheet waits under it
+  if (OPEN.length > 1 && OPEN.at(-2).kind === 'lang') OPEN.push(...OPEN.splice(-2, 1));
   renderSheet();
 }
 // another sheet in place of this one, not on top of it
@@ -112,7 +114,9 @@ document.addEventListener('keydown', e => {
 // pulling a sheet down by its top puts it away
 document.addEventListener('pointerdown', e => {
   const head = e.target.closest('.sheet-head');
-  if (!head || e.target.closest('button') || matchMedia('(min-width:700px)').matches) return;
+  // a sheet that has to be answered (lock) stays
+  if (!head || head.closest('[role="alertdialog"]') || e.target.closest('button')) return;
+  if (matchMedia('(min-width:700px)').matches) return;
   const card = head.parentElement,
     y0 = e.clientY,
     t0 = Date.now();

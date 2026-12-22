@@ -3,12 +3,12 @@
 Both players start the flop with half the pot each counted as theirs and the same stack behind. The first
 player to act on every street is out of position (player 0), the other is in position (player 1).
 
-Action slots (shared with js/gto.js):
+Action slots:
   0 fold   1 check / call   2 bet a third of the pot, or raise   3 bet 3/4 pot   4 bet 1.25 pot   5 all in
 A raise is a call plus 80% of the pot after the call (raise to = bet + 0.8 * (pot + to call)). A bet or raise that
 would put in 60% or more of what is left becomes all in. At most a bet, a raise and an all-in re-raise per street.
 
-Information-set keys (the bots look them up the same way, js/gto.js keyOf):
+Information-set keys:
   street 0..2 (flop, turn, river) · player 0/1 · board texture 0..3 · SPR class at the start of the street 0..3 ·
   facing class 0..4 (nothing to call; a bet up to 45% of the pot, 90%, 160%, more or all in) · bets and raises
   so far this street 0..2 · initiative 0/1 (on the flop: the preflop raiser; later: the last street's aggressor)

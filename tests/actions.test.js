@@ -174,6 +174,14 @@ test('chosen ahead: with a bet to match, the button says so, and it is dropped i
     actions.preOptions(me).map(o => o.label),
     ['过牌/弃牌', '过牌', '跟任何注'],
   );
+  // 过牌 for the next street, chosen while this one's bet is matched: it still stands when that street opens
+  const { bet } = me;
+  actions.setPre('call');
+  me.bet = S.currentBet = 0;
+  actions.runPre();
+  assert.equal(actions.PRE.kind, 'call');
+  actions.setPRE(null);
+  me.bet = bet;
   S.currentBet = me.bet + n;
   S.actor = actor;
 });

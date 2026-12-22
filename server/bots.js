@@ -37,7 +37,7 @@ export async function seedBots(db) {
 }
 
 // The bots' names as players holds them. Tables show these, not the seed names in config.
-export async function botNames(db) {
+async function botNames(db) {
   const got = await db.prepare('SELECT id, name FROM players WHERE is_bot = 1 ORDER BY id').all();
   return got.results.map(r => ({ id: r.id, name: r.name }));
 }

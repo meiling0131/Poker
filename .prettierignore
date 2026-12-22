@@ -1,9 +1,9 @@
 # generated or third-party code: never formatted
-js/gto-table.js
-js/flop-table.js
+js/strategy-net.js
+tests/training-hands.json
 dist/
 node_modules/
 tools/solver/
 tools/turing/
-tools/flops/
+tools/bots/
 *.md

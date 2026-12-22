@@ -100,7 +100,7 @@ export function freshBot(i) {
     handFields(),
   );
 }
-export function freshHuman(uid, seenB, seenC, seenT) {
+export function freshHuman(uid) {
   return Object.assign(
     {
       kind: 'human',
@@ -109,9 +109,9 @@ export function freshHuman(uid, seenB, seenC, seenT) {
       chips: Z(),
       qBuy: 0,
       qCash: 0,
-      seenB: seenB || 0,
-      seenC: seenC || 0,
-      seenT: seenT || 0,
+      seenB: 0,
+      seenC: 0,
+      seenT: 0,
       leaving: false,
     },
     handFields(),
@@ -135,7 +135,7 @@ export function canRaise(p) {
 }
 // The most anyone else still in the hand can put in this round: chips beyond it could never be called, so a bet
 // stops there. All in from the bigger stack is the other player's whole stack, not your own.
-export const coverTo = p =>
+const coverTo = p =>
   S.seats.reduce((m, q) => (q !== p && q.inHand && !q.folded ? Math.max(m, q.bet + q.stack) : m), 0);
 export const maxRaiseTo = p => Math.min(p.bet + p.stack, Math.max(S.currentBet, coverTo(p)));
 export const minRaiseTo = p => Math.min(S.currentBet + S.minRaise, maxRaiseTo(p));
@@ -174,8 +174,14 @@ let ON_CASHOUT = null;
 export function setOnCashOut(f) {
   ON_CASHOUT = f;
 }
-export function cashOutStack(p) {
-  if (!(p.stack > 0)) return 0;
+// evenNothing: someone gets up with an empty stack. The server still has to hear it: players.table_chips says what they had
+// before this hand.
+export function cashOutStack(p, evenNothing = false) {
+  applyMoney(p); // a buy-in held back while the hand runs goes home too
+  if (!(p.stack > 0)) {
+    if (evenNothing && ON_CASHOUT && p.uid) ON_CASHOUT(p.uid, 0);
+    return 0;
+  }
   const amt = p.stack;
   ledger(p, 'leave', amt);
   p.stack = 0;

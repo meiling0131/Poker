@@ -22,7 +22,6 @@ let W = null,
   ASK = null;
 const PENDING = new Map(); // the worker's answers still to come, by request id
 
-export const turingReady = () => !!(W || WK);
 export const isTuring = p => !!p && p.kind === 'bot' && p.id === BOT.TURING;
 
 async function gunzip(buf) {

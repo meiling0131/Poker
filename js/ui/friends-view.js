@@ -78,7 +78,7 @@ export function openFriends() {
 }
 view.openFriends = openFriends;
 // Fetched when the sheet opens, then every 8 s while it stays open; not redrawn under someone typing a password.
-export function refreshRooms() {
+function refreshRooms() {
   if (!M.server) return;
   fetchRooms()
     .then(

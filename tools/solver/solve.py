@@ -1,17 +1,17 @@
-"""Train the bots' postflop strategy on the GPU: discounted CFR (DCFR) over the betting tree in tree.py.
+"""Solve heads-up play after the flop: discounted CFR (DCFR) over the betting tree in tree.py, on a GPU if there is one.
 
-Heads up from the flop, with the starting ranges of one preflop line (ranges.json, from the bots' charts). Each
+Heads up from the flop, with the starting ranges of one preflop line (ranges.json). Each
 iteration deals a batch of whole boards from a pool and walks the tree once for all 1326 hands of both players at
 once (vector-form CFR with public chance sampling). Hands are grouped into 10 buckets per street by strength
 against a random hand (flop and turn: the expected strength at the river, split into drawing / made; river: the
-strength itself), and a strategy is learned per bucket and per information-set key (tree.py), so the table stays
-small and the bots can look it up from what they see at the table.
+strength itself), and a strategy is learned per bucket and per information-set key (tree.py). Turing's trainer checks
+its CUDA kernel against this walk (tools/turing/trainer/test_hu.py).
 
   python3 solve.py --scenario srp_ip --iters 3000 --batch 1024 --device cuda
   python3 solve.py --all --device cuda          # every scenario in ranges.json, one after another
 
 The table goes to out/<scenario>.json (and a checkpoint to out/<scenario>.pt every --save iterations, picked up
-again with --resume). pack.py turns the tables into js/gto-table.js.
+again with --resume).
 """
 import argparse
 import json

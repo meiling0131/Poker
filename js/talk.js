@@ -68,7 +68,7 @@ export const PERSONA_LINES = {
   },
 };
 // a bot that always says its line for a given action
-export const PERSONA_ALWAYS = { [BOT.SC]: { fold: 1 } };
+const PERSONA_ALWAYS = { [BOT.SC]: { fold: 1 } };
 // What a player can send. These characters are what goes over the wire; js/ui/faces.js draws them.
 export const EMOJIS = ['😂', '😏', '🤔', '🙄', '😡', '😭', '🤡', '👍', '🙏', '🔥', '💸', '🐟'];
 export function say(p, t, ms = 3600) {
@@ -78,14 +78,14 @@ export function botSay(p, kind, prob) {
   const L = (PERSONA_LINES[p && p.id] || {})[kind] || LINES[kind];
   const always = !!(PERSONA_ALWAYS[p && p.id] || {})[kind];
   if (!p || p.kind !== 'bot' || S.mode !== 'bots' || !L || (!always && Math.random() > prob)) return;
-  const big = kind === 'win' || kind === 'bust' || kind === 'rebuy';
+  const big = kind === 'win' || kind === 'bust';
   if (!always && !big && p.say && p.say.until > Date.now()) return;
   // small talk: one bot at a time
   if (!always && !big && S.seats.some(q => q !== p && q.say && q.say.until > Date.now())) return;
   say(p, L[Math.floor(Math.random() * L.length)]);
 }
-export let EMO_OPEN = false,
-  EMO_LAST = 0,
+export let EMO_OPEN = false;
+let EMO_LAST = 0,
   EMO_N = 0;
 export async function sendEmoji(e) {
   const m = mySeat();

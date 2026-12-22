@@ -8,10 +8,10 @@
 // that time has changed, and replaced (so their animation starts afresh) when anything else has.
 
 // A drawing without what changes by itself between redraws: animation times, and seconds left on a countdown.
-export const timeless = html =>
+const timeless = html =>
   html.replace(/(--d:)\s*-?\d+(?:\.\d+)?ms/g, '$1').replace(/(data-until="\d+">)\d+</g, '$1<');
 
-const ANIMATED = '[data-deal],[data-flip],.ring,.bubble,.pop';
+const ANIMATED = '[data-deal],[data-flip],.bubble,.pop';
 const animated = node => node.nodeType === 1 && node.matches(ANIMATED);
 const source = el => timeless(el.outerHTML);
 

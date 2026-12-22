@@ -37,8 +37,7 @@ const me = () => S.seats[mySeat()];
 const free = () => !!S && mySeat() >= 0 && myTurn() && (M.host || SUBMITTED !== S.turn);
 // something chosen on your turn (a raise being sized, a question waiting) belongs to that turn only
 const thisTurn = () => ({ session: SESSION, hand: S.hand, turn: S.turn });
-export const stillMyTurn = x =>
-  !!x && free() && x.session === SESSION && x.hand === S.hand && x.turn === S.turn;
+const stillMyTurn = x => !!x && free() && x.session === SESSION && x.hand === S.hand && x.turn === S.turn;
 // what it takes to stay in: 0 when you can check, your whole stack at most
 export const owed = p => Math.min(p.stack, Math.max(0, S.currentBet - p.bet));
 
@@ -60,7 +59,7 @@ export function setPRE(v) {
 export function setPre(kind) {
   if (!S || mySeat() < 0) return;
   const same = PRE && PRE.kind === kind && PRE.hand === S.hand;
-  PRE = same ? null : { kind, hand: S.hand, session: SESSION, bet: S.currentBet };
+  PRE = same ? null : { kind, hand: S.hand, session: SESSION, owed: owed(S.seats[mySeat()]) };
   view.renderHero();
 }
 export function runPre() {
@@ -75,7 +74,7 @@ export function runPre() {
     p.folded ||
     p.allIn ||
     !BETTING.includes(S.street);
-  if (over || (PRE.kind === 'call' && S.currentBet !== PRE.bet)) {
+  if (over || (PRE.kind === 'call' && owed(p) !== PRE.owed)) {
     PRE = null;
     return;
   }
@@ -308,7 +307,7 @@ export async function vote(n) {
 // Real money, or a practice table's pretend money: a table without a cashier (a friends room off the database) has neither.
 export const hasBank = () => !!S && (S.mode === 'bots' || !!S.realMoney);
 // Cash a table can buy with: the database balance on the worker, a pretend 1,000 in practice.
-export const PRETEND = 1000;
+const PRETEND = 1000;
 export const tableCash = () => (M.host ? PRETEND : (M.player && M.player.balance) || 0);
 // Buy in or cash out an exact amount, in whole buy-ins. During a live hand it waits until the hand ends.
 export async function adjustMoney(delta) {

@@ -1,6 +1,6 @@
 // The day's close (server/day.js and the rooms' alarms in server/room.js) on a fake Eastern clock:
 // 23:55 no new hands and tables close, 00:00 overtime, 00:05 a hand still running is called off, then the
-// leaderboard from staging and the closing day's rows deleted.
+// leaderboard and the closing day's rows deleted.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNextTimer } from '../tools/headless.js';
@@ -13,9 +13,11 @@ const ET = s => Date.parse(`${s}-04:00`);
 
 const { Room } = await import('../server/room.js');
 const { BETTING } = await import('../js/config.js');
+const { cancelHand } = await import('../js/engine.js');
 const { fakeD1 } = await import('./fake-d1.js');
 const { setPlayer, getPlayer } = await import('../server/player.js');
 const { seedBots } = await import('../server/bots.js');
+const { settleLeave } = await import('../server/bank.js');
 const { dayTick, dayOpen, stage } = await import('../server/day.js');
 const { dayPhase } = await import('../js/util.js');
 
@@ -87,7 +89,7 @@ test('the clock: closing 23:55–24:00, overtime 00:00–00:05, open otherwise',
   assert.equal(dayOpen({ closed_day: '2026-10-15' }, ET('2026-10-16T00:01:00')), true);
 });
 
-test('staging keeps everyone tied on the top score; a higher score clears the rest', async () => {
+test('staging keeps every bot tied on the top score; a higher score clears the rest', async () => {
   const db = fakeD1();
   await stage(db, 'ua', 1200);
   await stage(db, 'ub', 1200);
@@ -218,17 +220,9 @@ test('a night: tables close at 23:55, an overtime hand that finishes counts, one
 
   // 00:06: the books, the leaderboard, and the closing day's rows go
   const staged = rows(db, 'SELECT * FROM staging');
-  const top = Math.max(...staged.map(s => s.score));
-  assert.ok(
-    staged.some(
-      s =>
-        s.player_id === A ||
-        s.player_id === B ||
-        s.player_id === C ||
-        s.player_id === I ||
-        s.player_id.startsWith('ubot'),
-    ),
-  );
+  assert.ok(staged.length && staged.every(s => s.player_id.startsWith('ubot')));
+  // C and the idle one have not played a hand to its end: neither is ranked
+  const top = Math.max(...staged.map(s => s.score), ...[A, B].map(uid => balance(db, uid)));
   const nTx = rows(db, `SELECT COUNT(*) AS n FROM transactions WHERE is_previous_day = 0`)[0].n;
   NOW = ET('2026-10-16T00:06:00');
   const done = await dayTick(db);
@@ -303,6 +297,257 @@ test('the next day, a browser that kept its id comes back to its regular table: 
     t.r.c.S.seats.filter(p => p.kind === 'bot').every(p => p.stack === 0 && p.total === 0),
     'the bots start over too',
   );
+});
+
+// a friends room at 1/2 with everybody in it, bought in for 200; the first one opened it
+async function friends(db, r, code, uids, pw = '') {
+  const people = [];
+  for (const uid of uids) {
+    assert.ok((await setPlayer(db, uid, tokenOf(uid), uid.slice(-3))).player);
+    people.push(await enter(r, code, uid, (people.length ? '' : '&create=1&sb=1&bb=2') + pw));
+    people.at(-1).send({ t: 'seat', op: 'set', data: { name: uid.slice(-3), join: true, act: null } });
+    people.at(-1).send({ t: 'money', delta: 200 });
+    await settle(r);
+  }
+  return people;
+}
+async function enter(r, code, uid, more = '') {
+  await r.fetch({ url: `https://verve.test/room/${code}?uid=${uid}&token=${tokenOf(uid)}${more}` });
+  const ws = lastSocket();
+  return { uid, ws, send: m => r.webSocketMessage(ws, JSON.stringify(m)) };
+}
+const hangUp = (r, people) => {
+  for (const p of people) {
+    p.ws.close();
+    r.webSocketClose(p.ws);
+  }
+};
+
+test('a hand that ends between 23:55:00 and the minute job: the day still closes, and the hand is counted', async () => {
+  NOW = ET('2026-10-23T23:50:00');
+  const db = fakeD1();
+  await seedBots(db);
+  await dayTick(db);
+  const U = 'udaym00000000001';
+  const t = await solo(db, U);
+  await t.money(400);
+  deal(t);
+  await finishHand(t, U);
+  deal(t);
+  NOW = ET('2026-10-23T23:55:00');
+  t.r.tick(NOW);
+  await finishHand(t, U); // written for the closing day, whose other hands are not marked yet
+  assert.deepEqual(
+    rows(db, `SELECT is_previous_day AS old, hands FROM stats WHERE player_id = '${U}' ORDER BY old`),
+    [
+      { old: 0, hands: 1 },
+      { old: 1, hands: 1 },
+    ],
+  );
+  NOW = ET('2026-10-23T23:55:30');
+  assert.deepEqual(
+    (await dayTick(db)).map(d => d[0]),
+    ['close'],
+  );
+  NOW = ET('2026-10-24T00:06:10');
+  const [[what, , done]] = await dayTick(db);
+  assert.equal(what, 'finish');
+  assert.ok(done.books.stats.includes(U), 'counted again from the hands');
+  assert.ok(dayOpen(rows(db, 'SELECT * FROM day_state')[0], NOW));
+});
+
+test("rows written late under yesterday's id go with it, instead of holding up the clean-up", async () => {
+  NOW = ET('2026-10-24T23:50:00');
+  const db = fakeD1();
+  await seedBots(db);
+  await dayTick(db);
+  const U = 'udayz00000000001';
+  assert.ok((await setPlayer(db, U, tokenOf(U), 'late')).player);
+  NOW = ET('2026-10-24T23:55:10');
+  await dayTick(db);
+  db.sql.prepare("INSERT INTO games (game_id, player_id, mode) VALUES ('glate', ?, 'regular')").run(U);
+  db.sql.prepare("INSERT INTO stats (player_id, day, hands) VALUES (?, '2026-10-25', 1)").run(U);
+  NOW = ET('2026-10-25T00:06:10');
+  assert.deepEqual(
+    (await dayTick(db)).map(d => d[0]),
+    ['finish'],
+  );
+  assert.equal(rows(db, `SELECT COUNT(*) AS n FROM players WHERE id = '${U}'`)[0].n, 0);
+});
+
+test("after midnight yesterday's player comes back only to finish their hand", async () => {
+  NOW = ET('2026-10-25T23:50:00');
+  const db = fakeD1();
+  await seedBots(db);
+  await dayTick(db);
+  const A = 'udayo00000000001',
+    B = 'udayo00000000002';
+  const a = await solo(db, A);
+  await a.money(400);
+  await setPlayer(db, B, tokenOf(B), 'b');
+  deal(a);
+  thinking(a, A);
+  NOW = ET('2026-10-25T23:55:00');
+  await dayTick(db);
+  a.r.tick(NOW);
+  NOW = ET('2026-10-26T00:01:00');
+  const at = (r, uid) =>
+    r.fetch({ url: `https://verve.test/solo?uid=${uid}&token=${tokenOf(uid)}&create=1&bots=1&sb=1&bb=2` });
+  await at(a.r, A);
+  assert.equal(lastSocket().last('error'), null, 'their hand is still on');
+  await at(new Room(fakeCtx(), { DB: db }), B);
+  assert.equal(lastSocket().last('error').code, 'closing', 'no new table for them');
+});
+
+test('a friends room on a new day: empty, with its stakes and password, and it belongs to the first one in', async () => {
+  NOW = ET('2026-10-26T22:00:00');
+  const db = fakeD1(),
+    ctx = fakeCtx(),
+    r = new Room(ctx, { DB: db }),
+    pw = '&pw=' + 'f'.repeat(64);
+  await dayTick(db);
+  const ids = d => ['a', 'b', 'c'].map(x => `ufriend00000${d}00${x}`),
+    here = await friends(db, r, 'NIGHT', ids(1), pw);
+  hangUp(r, here);
+  // the last one is gone, and their time away is up: the seats are given up, and the night still comes
+  NOW = ET('2026-10-26T22:06:00');
+  await r.alarm();
+  assert.equal(r.c.S.seats.length, 0);
+  assert.equal(ctx.store.alarm, ET('2026-10-26T23:55:00'));
+  for (const t of ['2026-10-26T23:55:00', '2026-10-27T00:00:00']) {
+    NOW = ET(t);
+    await r.alarm();
+    await dayTick(db);
+  }
+  const { S } = r.c;
+  assert.equal(S.ownerUid, null);
+  assert.deepEqual([S.closing, S.hand, S.ledger, S.book, r.tokens], [undefined, 0, [], {}, {}]);
+  assert.deepEqual(S.stakes, { sb: 1, bb: 2 });
+  ctx.store.alarm = null;
+  NOW = ET('2026-10-27T00:05:00');
+  await r.alarm();
+  assert.equal(ctx.store.alarm, null, 'nothing wakes it again until somebody comes');
+
+  NOW = ET('2026-10-27T20:00:00');
+  await dayTick(db);
+  const [A, B, C] = ids(2);
+  for (const uid of [A, B, C]) await setPlayer(db, uid, tokenOf(uid), uid.slice(-1));
+  assert.equal((await enter(r, 'NIGHT', A)).ws.last('error').code, 'password');
+  await enter(r, 'NIGHT', A, pw);
+  assert.equal(r.c.S.ownerUid, A);
+  await enter(r, 'NIGHT', B, pw);
+  assert.equal(r.c.S.ownerUid, A);
+  assert.equal((await enter(r, 'NIGHT', C, '&create=1&sb=1&bb=2')).ws.last('error').code, 'taken');
+});
+
+test('a friends room on a new day: opened under its code again, it is a new room', async () => {
+  NOW = ET('2026-10-27T22:00:00');
+  const db = fakeD1(),
+    r = new Room(fakeCtx(), { DB: db });
+  await dayTick(db);
+  hangUp(r, await friends(db, r, 'AGAIN', ['uagain000000001a', 'uagain000000001b']));
+  for (const t of ['2026-10-27T23:55:00', '2026-10-28T00:00:00', '2026-10-28T00:06:10']) {
+    NOW = ET(t);
+    await r.alarm();
+    await settle(r);
+    await dayTick(db);
+  }
+  const A = 'uagain000000002a';
+  NOW = ET('2026-10-28T09:00:00');
+  await setPlayer(db, A, tokenOf(A), 'a');
+  assert.equal(
+    (await enter(r, 'AGAIN', A, '&create=1&sb=2&bb=5&pw=' + 'e'.repeat(64))).ws.last('error'),
+    null,
+  );
+  assert.equal(r.c.S.ownerUid, A);
+  assert.deepEqual(r.c.S.stakes, { sb: 2, bb: 5 });
+});
+
+test('two people at the door of a friends room at once: one after the other', async () => {
+  NOW = ET('2026-10-28T20:00:00');
+  const db = fakeD1(),
+    r = new Room(fakeCtx(), { DB: db }),
+    [A, B, C] = [...'abc'].map(x => `udoor0000000000${x}`);
+  await dayTick(db);
+  await friends(db, r, 'DOORS', [A]);
+  for (const uid of [B, C]) await setPlayer(db, uid, tokenOf(uid), uid.slice(-1));
+  // the night has been: nobody's room
+  r.run(() => Object.assign(r.c.S, { closing: true, closed: true }));
+  r.reopen();
+  assert.equal(r.c.S.ownerUid, null);
+  // the database is slow to say what B has; C opens a room under the same code meanwhile
+  const prepare = db.prepare.bind(db);
+  let answer;
+  const slow = new Promise(resolve => (answer = resolve));
+  db.prepare = q => {
+    const s = prepare(q);
+    if (!q.startsWith('SELECT balance')) return s;
+    return { bind: (...a) => ({ first: () => slow.then(() => s.bind(...a).first()) }) };
+  };
+  const b = enter(r, 'DOORS', B),
+    c = enter(r, 'DOORS', C, '&create=1&sb=1&bb=2');
+  await settle(r);
+  answer();
+  await Promise.all([b, c]);
+  assert.equal(r.c.S.ownerUid, B, 'the first one in has it');
+});
+
+test('23:55 with somebody still waiting for a seat: what they paid goes home', async () => {
+  NOW = ET('2026-10-28T22:00:00');
+  const db = fakeD1(),
+    r = new Room(fakeCtx(), { DB: db });
+  await dayTick(db);
+  const uids = [...'abcdefghijk'].map(x => `ufull0000000000${x}`);
+  await friends(db, r, 'FULLY', uids);
+  const last = uids.at(-1);
+  assert.equal(r.c.S.seats.length, 10);
+  assert.equal(r.held[last], 200);
+  clearTimeout(r.c.TT);
+  r.run(() => cancelHand('')); // between two hands
+  NOW = ET('2026-10-28T23:55:00');
+  await r.alarm();
+  await settle(r);
+  assert.equal(r.c.S.seats.length, 0);
+  assert.deepEqual(uids.map(uid => balance(db, uid)), uids.map(() => 1000)); // prettier-ignore
+});
+
+test('chips cashed out after 23:55, while the last hand is still going: they count for the best of the day', async () => {
+  NOW = ET('2026-10-29T23:50:00');
+  const db = fakeD1(),
+    r = new Room(fakeCtx(), { DB: db }),
+    uids = [...'abc'].map(x => `ucash0000000000${x}`);
+  await dayTick(db);
+  const people = await friends(db, r, 'CASHY', uids),
+    who = seat => people.find(p => p.uid === seat.uid);
+  // everybody folds in turn
+  const play = until => {
+    for (let guard = 0; guard < 500 && !until(r.c.S); guard++) {
+      const { S } = r.c,
+        seat = BETTING.includes(S.street) && S.seats[S.actor],
+        act = { type: 'fold', to: 0, turn: S.turn, hand: S.hand };
+      if (seat) who(seat).send({ t: 'seat', op: 'update', data: { act } });
+      else runNextTimer();
+    }
+  };
+  play(S => S.seats.some(p => p.folded));
+  const first = r.c.S.seats.find(p => p.folded),
+    p = who(first);
+  assert.equal(first.stack, 200, 'the first to fold had no blind in');
+  await settleLeave(db, first.uid, 500, NOW, 'tcash', '1/2'); // won earlier in the day
+  NOW = ET('2026-10-29T23:55:00');
+  await dayTick(db);
+  await r.alarm();
+  p.send({ t: 'money', delta: -200 });
+  await settle(r);
+  p.send({ t: 'leave' });
+  play(S => !S.seats.length);
+  await settle(r);
+  assert.equal(balance(db, first.uid), 1500);
+  NOW = ET('2026-10-30T00:06:00');
+  await dayTick(db);
+  assert.deepEqual(rows(db, "SELECT player_id, balance FROM leaderboard WHERE period = 'yesterday'"), [
+    { player_id: first.uid, balance: 1500 },
+  ]);
 });
 
 test('a regular table sends its log, ledger and stats only while 记录 is open', async () => {
@@ -419,7 +664,7 @@ test('ties at the top: more money, then the bigger biggest win, then the higher 
     ['utie00000000000b', 300],
   ]) {
     await setPlayer(db, id, tokenOf(id), id.slice(-1));
-    db.sql.prepare('UPDATE players SET balance = 1500 WHERE id = ?').run(id);
+    await settleLeave(db, id, 500, NOW, 't' + id, '1/2');
     await db.batch([
       ...gameStatements(db, 'g1' + id, [hand(id, big)], '2026-10-15'),
       ...gameStatements(db, 'g2' + id, [hand(id, 0)], '2026-10-15'),
@@ -427,10 +672,10 @@ test('ties at the top: more money, then the bigger biggest win, then the higher 
   }
   NOW = ET('2026-10-15T23:55:00');
   await dayTick(db);
-  assert.equal(rows(db, 'SELECT COUNT(*) AS n FROM staging')[0].n, 2, 'both tied in staging');
   NOW = ET('2026-10-16T00:06:00');
   const done = await dayTick(db);
   assert.deepEqual(done[0][2].winner, { id: 'utie00000000000b', score: 1500 });
+  assert.equal(done[0][2].tied, 2);
   const board = Object.fromEntries(
     rows(db, 'SELECT period, player_id FROM leaderboard').map(r => [r.period, r.player_id]),
   );

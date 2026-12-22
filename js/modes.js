@@ -1,6 +1,7 @@
 // Which table you are at: sitting down (practice, heads-up, a regular table, a friends room), getting up, and what is
 // left waiting when the page is closed in between.
-import { bringChips, cancelAction, setPRE } from './actions.js';
+import { bringChips, cancelAction, setPRE, tookAlong } from './actions.js';
+import { BUY } from './config.js';
 import { hasBrain, maybeStart, newBotsTable, newHuTable } from './engine.js';
 import { loadTuring, turingNewTable } from './turing.js';
 import {
@@ -47,7 +48,7 @@ function choose(way = '') {
   M.loading = way;
   return ++CHOICE;
 }
-export function stopAll() {
+function stopAll() {
   choose();
   if (M.mode === 'online' || M.solo) leaveTable();
   cancelAction();
@@ -87,17 +88,23 @@ export function stopAll() {
 // ---- a table left open ----
 // A closed page is not a player getting up: a regular table keeps the seat and the chips, a friends room for a few
 // minutes (server/room.js). The page always opens in the lobby; this is the way back it offers there. How many chips are
-// out is for the server to say; the browser remembers the table: poker.mode is 'online' from the moment a friends room
-// (poker.room) lets us in until we leave it, and poker.table is the blinds of the last regular one. Nothing else forgets
-// them: not a practice table in between, nor a room that turned us away.
+// out, and where, is for the server to say. The browser remembers its last table too, as a seat in a friends room may
+// have no chips: poker.mode is 'online' from the moment a room (poker.room) lets us in until we leave it, and poker.table
+// is the blinds of the last regular one. Nothing else forgets them: not a practice table in between, nor a room that
+// turned us away.
 // You sit at one table at a time: chips left at another come home when you sit down.
 // null, { chips, room }, or { chips, sb, bb } for a regular table.
+const blinds = p => `${p.sb}/${p.bb}`;
 const leftOpen = () => {
-  const chips = (M.player && M.player.table) || 0,
-    room = store.get('poker.mode') === 'online' && store.get('poker.room');
+  const { table: chips = 0, at } = M.player || {};
+  let room = store.get('poker.mode') === 'online' && store.get('poker.room'),
+    p = PRESETS[Number(store.get('poker.table'))];
+  if (chips && at) {
+    p = PRESETS.find(q => blinds(q) === at);
+    room = !p && at;
+  }
   if (room) return { chips, room };
-  const p = chips > 0 && PRESETS[Number(store.get('poker.table'))];
-  return p ? { chips, sb: p.sb, bb: p.bb } : null;
+  return chips && p ? { chips, sb: p.sb, bb: p.bb } : null;
 };
 export const tableLeft = () => (M.mode || !M.db || !M.player || M.closing ? null : leftOpen());
 // the table on the page is the one remembered
@@ -112,7 +119,7 @@ export function backToTable() {
   const left = tableLeft();
   if (!left) return;
   if (left.room) return enterOnline(left.room, false);
-  applyPreset(Number(store.get('poker.table')));
+  applyPreset(PRESETS.findIndex(p => p.sb === left.sb));
   return enterBots('normal', false);
 }
 // the chips of a table left open go back to the balance without going back to it
@@ -257,16 +264,19 @@ export async function enterOnline(room, create, pw = '') {
   }
 }
 
-// The friends room let us in: from now on it is the table to come back to, and chips left at another one come home.
-function letIn() {
+// The friends room let us in. Chips left at another table come home, which the first buy-in here waits for (M.home,
+// joinTable), and then this is the one to come back to: not before, or a page closed meanwhile would look for them here.
+async function letIn() {
   if (M.mode !== 'online' || remembered()) return;
-  const left = leftOpen();
+  const { room } = M,
+    left = leftOpen();
+  if (left && left.chips > 0 && left.room !== room) {
+    const home = await (M.home = standUp(left).catch(() => false));
+    refreshBalance();
+    if (!home || M.mode !== 'online' || M.room !== room) return;
+  }
   store.set('poker.mode', 'online');
-  store.set('poker.room', M.room);
-  if (left && left.chips > 0)
-    standUp(left)
-      .catch(() => false)
-      .then(refreshBalance);
+  store.set('poker.room', room);
 }
 
 // ---- what the server says ----
@@ -279,7 +289,7 @@ const REFUSED = {
 };
 onServerError((code, room) => {
   const hadPw = !!M.roomPw;
-  toMenu();
+  toMenu(code !== 'taken'); // somebody else's room: we may have a seat in it
   // a regular table (solo) says why in the lobby; a friends room goes back to the 好友 sheet, asking for the password when that was it
   if (room === 'solo') {
     setFLASH((REFUSED[code] || (() => tr('无法入座')))(room));
@@ -349,7 +359,12 @@ export function exitTable() {
   }
   const unsure = () => {
     const p = S && S.seats.find(q => q.uid === M.me);
-    if (p && M.player) M.player.table = p.stack;
+    const asked = tookAlong(); // a first buy-in that was never answered may have gone through
+    if (p && M.player)
+      Object.assign(M.player, {
+        table: p.stack || (asked ? BUY : 0),
+        at: M.solo ? blinds(PRESETS[PRESET]) : M.room,
+      });
     toMenu(false);
   };
   if (!M.ready || M.offline) {
@@ -370,11 +385,15 @@ export function toMenu(sure = true) {
 // Your name and balance as the database has them. M.lost: the server could not be reached, so they are not known.
 export async function refreshBalance() {
   if (!M.uid) return;
+  const was = M.player;
   try {
     const got = await fetchPlayer(M.uid, store.get('poker.token'));
     M.closing = got.closing;
     M.lost = false;
-    if (dayIsOver(got.player, got.closing)) {
+    // the row is yesterday's, or yesterday's row is gone already
+    const gone = was && was === M.player && !got.player && !got.closing;
+    if (gone || dayIsOver(got.player, got.closing)) {
+      if (M.mode) return view.render(); // a hand is still being played: toMenu() asks again
       forgetIdentity();
       location.reload();
       return;
@@ -385,4 +404,3 @@ export async function refreshBalance() {
   }
   view.render();
 }
-view.refreshPlayer = refreshBalance;

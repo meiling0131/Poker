@@ -223,7 +223,7 @@ export const heat = (c, board) => {
 // ---- the player to act ----
 // They sit in front of a pale disc, which is their clock: it empties over the time they have and turns red for the last
 // ten seconds. A bot's stays whole.
-export function clockStyle() {
+function clockStyle() {
   if (!S.deadline || !S.actMs) return null;
   const gone = S.actMs - (S.deadline - Date.now());
   return `--ms:${S.actMs}ms;--d:${-Math.round(Math.min(S.actMs, Math.max(0, gone)))}ms`;
@@ -315,7 +315,7 @@ export function renderTable() {
   });
   draw(
     tb,
-    `${frontHTML(m)}${centerHTML(m)}${seats}<div class="talk">${S.seats.map((p, i) => bubbleHTML(p, i, i === m)).join('')}</div>`,
+    `<div>${frontHTML(m)}</div>${centerHTML(m)}${seats}<div class="talk">${S.seats.map((p, i) => bubbleHTML(p, i, i === m)).join('')}</div>`,
   );
   settle();
 }
@@ -363,7 +363,7 @@ function noteHTML(m) {
 }
 // How the hand ended: who won what, and with which cards. The dealer's lines are Chinese and name you by your id.
 function resultHTML() {
-  const lines = S.msg.slice(0, 4).map(t =>
+  const lines = S.msg.slice(0, 6).map(t =>
     names(tx(t.replaceAll(`@@${M.me}@@`, tr('你'))))
       .replace(/\u{1F916}\uFE0F?\s*/gu, '')
       .replace(/(^| · )You (win|take)s /, '$1You $2 ')
@@ -371,7 +371,7 @@ function resultHTML() {
   );
   if (S.board2) return `<div class="won two">${lines.map(t => `<small>${t}</small>`).join('')}</div>`;
   const [head, ...how] = lines[0].split(/ · |，|; /),
-    w = S.seats.find(p => p.win && p.shown);
+    w = S.seats.find(p => p.shown && p.pots.includes(0));
   // the winner's hand with its cards, where they were shown
   const hand = w && S.board.length === 5 ? handText(w.shown.concat(S.board)) : how.join(' · ');
   // the amount at the end of it in the figures of the table

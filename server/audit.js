@@ -37,8 +37,10 @@ const SET_STATS = `INSERT INTO stats (player_id, is_previous_day, day, ${COUNTS.
 
 async function checkStats(db, now) {
   const key = r => `${r.player_id} ${r.is_previous_day}`;
-  const want = new Map((await db.prepare(REBUILT).all()).results.map(r => [key(r), r]));
-  const have = (await db.prepare('SELECT * FROM stats').all()).results;
+  // read together: a hand written between two reads would look like a mistake in stats
+  const [games, stats] = await db.batch([db.prepare(REBUILT), db.prepare('SELECT * FROM stats')]);
+  const want = new Map(games.results.map(r => [key(r), r])),
+    have = stats.results;
   const out = [],
     seen = new Set();
   for (const h of have) {
@@ -72,8 +74,9 @@ async function checkStats(db, now) {
   return out;
 }
 
-const LEDGER = `COALESCE((SELECT SUM(CASE WHEN t.receiver_id = p.id THEN t.amount ELSE -t.amount END) FROM transactions t
-  WHERE t.asset = 1 AND t.status = 'completed' AND (t.sender_id = p.id OR t.receiver_id = p.id)), 0)`;
+const sum = side =>
+  `COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.asset = 1 AND t.status = 'completed' AND t.${side} = p.id), 0)`;
+const LEDGER = `(${sum('receiver_id')} - ${sum('sender_id')})`;
 
 export async function checkBooks(db, now = Date.now()) {
   const off = (

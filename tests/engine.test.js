@@ -2,12 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNextTimer } from '../tools/headless.js';
+import { cards } from './helpers.js';
 const { enterBots } = await import('../js/modes.js');
 await import('../js/bots.js');
 const { doAction, proceed, startHand, castVote } = await import('../js/engine.js');
 const state = await import('../js/state.js');
-const { myTurn } = await import('../js/table.js');
+const { bookKey, myTurn } = await import('../js/table.js');
 const { BETTING } = await import('../js/config.js');
+const { tidyTarget } = await import('../js/chips.js');
 
 test('after you close a betting round it is no longer your turn (no double action)', async () => {
   state.setSPEED(0);
@@ -189,4 +191,70 @@ test('everyone folds to a bet: the pot won does not count the part of it nobody 
     } else if (!runNextTimer()) break;
   }
   assert.equal(checked, 15);
+});
+
+// A hand the test plays for everyone, at blinds of 2 and 5. You are the small blind, Joe the big one, then sc and the
+// rest; `stacks` and `hands` by seat.
+async function deal(stacks, hands, board) {
+  state.setSPEED(0);
+  enterBots('practice');
+  const S = state.S;
+  S.seats.forEach((p, i) =>
+    Object.assign(p, { stack: stacks[i] ?? 500, chips: tidyTarget(stacks[i] ?? 500) }),
+  );
+  S.dealerKey = bookKey(S.seats[5]);
+  await startHand();
+  const b = cards(board),
+    used = new Set([...b, ...Object.values(hands).flatMap(cards)]),
+    rest = Array.from({ length: 52 }, (_, c) => c).filter(c => !used.has(c));
+  state.setH(S.seats.map((_, i) => (hands[i] ? cards(hands[i]) : rest.splice(0, 2))));
+  state.setDECK([0, b[4], 0, b[3], 0, b[2], b[1], b[0], 0]); // one card is burned before each street
+  return (seat, type, to) => {
+    while (S.actor < 0 && S.street !== 'done') runNextTimer();
+    clearTimeout(state.TT);
+    state.setGEN(state.GEN + 1); // the bots' own timers mean nothing now
+    assert.equal(S.actor, seat, `${S.street}: seat ${S.actor} is asked, not ${seat}`);
+    doAction(S.seats[seat], type, to);
+    proceed();
+  };
+}
+const runOut = () => {
+  const S = state.S;
+  while (S.street !== 'done') {
+    assert.ok(!myTurn(), 'nothing more is asked of you');
+    if (S.runout && S.runout.stage === 'vote') castVote(0, 1);
+    if (!runNextTimer()) break;
+  }
+};
+
+test('a side pot the others folded out of is won; only what nobody matched comes back', async () => {
+  const act = await deal({ 1: 50 }, { 0: 'Kh Qh', 1: 'As Ad' }, '2c 7d 9s 4h 3c');
+  act(2, 'raise', 50);
+  for (const i of [3, 4, 5, 6]) act(i, 'fold');
+  act(0, 'call');
+  act(1, 'call'); // Joe is all in for 50
+  act(0, 'raise', 20);
+  act(2, 'call');
+  act(0, 'raise', 80);
+  act(2, 'fold');
+  runOut();
+  const [me, joe] = state.S.seats;
+  assert.equal(joe.gw, 150, 'the main pot');
+  assert.equal(me.gw, 40, 'the side pot: 20 each');
+  assert.ok(me.win);
+  assert.deepEqual(me.pots, [1]);
+  assert.equal(me.stack, 500 - 50 - 20 + 40);
+  const said = state.S.msg.join('\n');
+  assert.match(said, /赢得主池 150 /);
+  assert.match(said, /赢得边池1 40，其他玩家弃牌/);
+  assert.match(said, /收回未跟注的 80/);
+});
+
+test('a big blind too short for the blind: nobody is asked for more than was put in', async () => {
+  const act = await deal({ 1: 1 }, { 0: '7h 2c', 1: 'As Ad' }, '3c 8d 9s 4h Jc');
+  for (const i of [2, 3, 4, 5, 6]) act(i, 'fold');
+  runOut(); // your small blind of 2 covers the 1 already
+  const [me, joe] = state.S.seats;
+  assert.equal(joe.stack, 2);
+  assert.equal(me.stack, 499);
 });

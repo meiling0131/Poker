@@ -15,7 +15,7 @@ export function greedyC(x) {
   return c;
 }
 // A top-up or a cash-out is paid in 25s (a first buy-in is the usual mix: addBought).
-export function chipsOf25(amt) {
+function chipsOf25(amt) {
   const out = Z();
   out[25] = Math.floor(Math.abs(Math.round(amt)) / 25);
   return out;
@@ -82,7 +82,7 @@ export function giveFromPot(p, amt, pool) {
 }
 // 整理筹码: whatever the stack holds, rebuild it as 白10 红6 蓝6 first (small steps to bet in), the rest in 绿25; a
 // remainder too small for a 25 tops up the smaller chips. Only the total is kept.
-export const TIDY_KEEP = [
+const TIDY_KEEP = [
   [1, 10],
   [5, 6],
   [10, 6],

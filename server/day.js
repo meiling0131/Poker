@@ -1,11 +1,11 @@
 // The day's close (DATABASE.md, "The day"). The Worker runs dayTick() every minute; it works out from the
 // Eastern clock and day_state what is due, so a late or missed tick catches up on the next one.
-//   23:55  closeDay: every row of the day is marked is_previous_day = 1 (bots' players rows excepted), and
-//          staging starts with the best balance. No new hands start anywhere (the rooms see to that).
+//   23:55  closeDay: every row of the day is marked is_previous_day = 1 (bots' players rows excepted).
+//          No new hands start anywhere (the rooms see to that).
 //   00:00  the new day opens: name entry and new tables are allowed again, and new rows are 0.
 //   00:05  the rooms end any hand still running. From 00:06 finishDay: the books check, the leaderboard
-//          from staging, then every marked row is deleted.
-// Each table adds its players' final scores to staging as it closes (stage()).
+//          from everyone's final balance, then every marked row is deleted.
+// A bot has no balance: each table adds what its bots ended with to staging as it closes (stage()).
 import { checkBooks } from './audit.js';
 import { easternDay, easternMinute, CLOSE_MIN, shiftDay } from '../js/util.js';
 
@@ -70,7 +70,7 @@ const STAT_COLS = [
 ];
 const q = c => `"${c}"`;
 
-export async function dayState(db) {
+async function dayState(db) {
   const row = await db.prepare('SELECT closed_day, finished_day FROM day_state WHERE id = 1').first();
   return row || { closed_day: null, finished_day: null };
 }
@@ -86,11 +86,10 @@ export async function isDayOpen(db, now = Date.now()) {
   return dayOpen(await dayState(db), now);
 }
 
-// A final (or, at 23:55, best-so-far) score for the closing day. staging keeps everyone tied on the top score;
-// a higher score clears the rest. A player's score only ever rises, so an earlier entry is simply raised.
-// label: what the leaderboard shows instead of players.name, for a bot's copy (🤖 Joe · 林 2/5).
-export function stageStatements(db, id, score, label = null) {
-  return [
+// What a bot ended the day with at one table. staging keeps every bot tied on the top score, by its best copy;
+// a higher score clears the rest. label: what the leaderboard shows, the copy's name (🤖 Joe · 林 2/5).
+export async function stage(db, id, score, label = null) {
+  await db.batch([
     db
       .prepare(
         `INSERT INTO staging (player_id, score, label) SELECT ?, ?, ? WHERE ? >= COALESCE((SELECT MAX(score) FROM staging), ?)
@@ -98,35 +97,22 @@ export function stageStatements(db, id, score, label = null) {
       )
       .bind(id, score, label, score, score),
     db.prepare('DELETE FROM staging WHERE score < (SELECT MAX(score) FROM staging)'),
-  ];
+  ]);
 }
-export async function stage(db, id, score, label = null) {
-  await db.batch(stageStatements(db, id, score, label));
-}
-// Only someone who played at least one hand that day is ranked (PLAYED).
-const PLAYED =
-  'EXISTS (SELECT 1 FROM stats st WHERE st.player_id = players.id AND st.is_previous_day = players.is_previous_day AND st.hands > 0)';
-// a person who belongs to the closing day: their balance once their stack is back in it
-export async function stagePlayer(db, uid) {
-  const row = await db
-    .prepare(`SELECT balance FROM players WHERE id = ? AND is_bot = 0 AND is_previous_day = 1 AND ${PLAYED}`)
-    .bind(uid)
-    .first();
-  if (row) await stage(db, uid, row.balance);
-}
+// The closing day's people who played at least one hand: nobody else is ranked.
+const PLAYED = `players WHERE is_bot = 0 AND is_previous_day = 1
+      AND EXISTS (SELECT 1 FROM stats st WHERE st.player_id = players.id AND st.is_previous_day = 1 AND st.hands > 0)`;
 
-export async function closeDay(db, day) {
+async function closeDay(db, day) {
   await db.batch([
     db.prepare('UPDATE transactions SET is_previous_day = 1 WHERE is_previous_day = 0'),
     db.prepare('UPDATE games SET is_previous_day = 1 WHERE is_previous_day = 0'),
+    // a hand that ended after 23:55 but before this job has a row marked already: finishDay counts it again from games
+    db.prepare(
+      'DELETE FROM stats WHERE is_previous_day = 1 AND player_id IN (SELECT player_id FROM stats WHERE is_previous_day = 0)',
+    ),
     db.prepare('UPDATE stats SET is_previous_day = 1 WHERE is_previous_day = 0'),
     db.prepare('UPDATE players SET is_previous_day = 1 WHERE is_previous_day = 0 AND is_bot = 0'),
-    // everyone not at a table already has their final score; those at one are raised as their table closes.
-    // A table may already have staged its scores (its alarm can beat this job), so nothing is cleared here.
-    db.prepare(`INSERT INTO staging (player_id, score) SELECT id, balance FROM players WHERE is_bot = 0 AND is_previous_day = 1 AND ${PLAYED}
-      AND balance = (SELECT MAX(balance) FROM players WHERE is_bot = 0 AND is_previous_day = 1 AND ${PLAYED})
-      AND balance >= COALESCE((SELECT MAX(score) FROM staging), 0) ON CONFLICT (player_id) DO UPDATE SET score = MAX(score, excluded.score)`),
-    db.prepare('DELETE FROM staging WHERE score < (SELECT MAX(score) FROM staging)'),
     db
       .prepare(
         `INSERT INTO day_state (id, closed_day, finished_day) VALUES (1, ?, NULL)
@@ -136,18 +122,22 @@ export async function closeDay(db, day) {
   ]);
 }
 
-// The leaderboard from staging, then the closing day's rows are deleted. newDay is the day that just opened.
-export async function finishDay(db, day, now = Date.now()) {
+const GONE = 'SELECT id FROM players WHERE is_previous_day = 1 AND is_bot = 0';
+// The leaderboard, then the closing day's rows are deleted. Every table has closed by now, so all the chips are
+// back in the balances: the best of those, and the bots in staging.
+async function finishDay(db, day, now = Date.now()) {
   const books = await checkBooks(db, now);
   const winners = (
     await db
       .prepare(
         `SELECT s.player_id, s.score, COALESCE(s.label, p.name) AS name, p.is_bot, ${STAT_COLS.map(c => `st.${q(c)}`).join(', ')}
-    FROM staging s LEFT JOIN players p ON p.id = s.player_id LEFT JOIN stats st ON st.player_id = s.player_id AND st.is_previous_day = 1`,
+    FROM (SELECT player_id, score, label FROM staging UNION ALL
+      SELECT id, balance, NULL FROM ${PLAYED} AND balance = (SELECT MAX(balance) FROM ${PLAYED})) s
+    LEFT JOIN players p ON p.id = s.player_id LEFT JOIN stats st ON st.player_id = s.player_id AND st.is_previous_day = 1`,
       )
       .all()
   ).results;
-  // one winner: the day's best of everyone tied in staging, and it takes a period only by ranking above its holder
+  // one winner, and it takes a period only by ranking above its holder
   const w = pickBest(winners);
   const held = {};
   for (const r of (await db.prepare('SELECT * FROM leaderboard').all()).results)
@@ -182,8 +172,8 @@ export async function finishDay(db, day, now = Date.now()) {
     writes.push(db.prepare("DELETE FROM leaderboard WHERE period = 'week'"));
   if (d === 1) writes.push(db.prepare("DELETE FROM leaderboard WHERE period = 'month'"));
   writes.push(
-    db.prepare('DELETE FROM games WHERE is_previous_day = 1'),
-    db.prepare('DELETE FROM stats WHERE is_previous_day = 1'),
+    db.prepare(`DELETE FROM games WHERE is_previous_day = 1 OR player_id IN (${GONE})`),
+    db.prepare(`DELETE FROM stats WHERE is_previous_day = 1 OR player_id IN (${GONE})`),
     db.prepare('DELETE FROM transactions WHERE is_previous_day = 1'),
     db.prepare('DELETE FROM players WHERE is_previous_day = 1 AND is_bot = 0'),
     db.prepare('DELETE FROM staging'),

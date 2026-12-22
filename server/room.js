@@ -46,7 +46,7 @@ import '../js/bots.js'; // the bots' brain: hands itself to the engine
 import { loadBotNames } from './bots.js';
 import { gameStatements } from './games.js';
 import { dayPhase, easternDay, nextDayMark, prevFlag } from '../js/util.js';
-import { isDayOpen, stage, stagePlayer } from './day.js';
+import { isDayOpen, stage } from './day.js';
 import { publicFrames, tableFrame } from './frames.js';
 import { counters, measured, report } from './metrics.js';
 import { handRows } from '../js/stats.js';
@@ -91,7 +91,7 @@ export function soloCode(uid, url) {
 }
 // The stakes a table plays at. A regular table's code names them; a room keeps what it was created with,
 // and a table saved without valid stakes plays the lowest. The money checks and the engine both read S.stakes.
-export function stakesFor(code, S) {
+function stakesFor(code, S) {
   const m = /:(\d+)\/(\d+)$/.exec(code || ''),
     solo = m && stakeOf(+m[1], +m[2]);
   if (solo) return { sb: solo.sb, bb: solo.bb };
@@ -122,6 +122,7 @@ export class Room {
     this.metrics = counters();
     this.source = env?.DB;
     this.env = { LOBBY: env?.LOBBY, DB: measured(this.source, this.metrics) };
+    this.door = Promise.resolve(); // whoever is being let in (fetch)
     this.fresh();
     // a page tests its connection with 'ping' (js/net.js); this answers without waking the room
     const Pair = globalThis.WebSocketRequestResponsePair;
@@ -391,6 +392,7 @@ export class Room {
       if (S && S.mode === 'online' && d && d.join && !(S.kicked && S.kicked[uid])) continue;
       this.owed.push({ uid, amt: this.held[uid], ref: txId() });
       delete this.held[uid];
+      delete this.scores[uid]; // a table_chips write still waiting for a retry
       if (d) d.buyN = 0;
     }
   }
@@ -513,18 +515,17 @@ export class Room {
       if (this.lockedIn(uid)) return;
     }
     if (move.delta > 0) {
+      const p = this.seatOf(uid);
       if (
         !move.applying &&
-        this.c.S.mode === 'online' &&
-        !this.seatOf(uid) &&
-        !(this.c.SEATDOCS[uid] || {}).join
+        (p ? p.leaving : this.c.S.mode === 'online' && !(this.c.SEATDOCS[uid] || {}).join)
       )
         return this.dropMove(uid, move, 'Left before the buy-in.', 'left');
       move.applying = true;
       await this.saveMoney();
       let ok;
       try {
-        ok = await completeBuy(db, move, Date.now());
+        ok = await completeBuy(db, move, Date.now(), this.at);
       } catch (e) {
         return this.retryLater('buy');
       }
@@ -549,7 +550,7 @@ export class Room {
         reapplySeatDocs();
         commit();
       });
-      this.syncChips([uid]);
+      this.syncChips([uid]); // after a lost answer the number may have been written in between, without these
       return this.tell(uid, { ok: true, done: move.delta, balance: await balanceOf(db, uid) });
     }
     const amt = -move.delta;
@@ -570,7 +571,7 @@ export class Room {
     let ok = false;
     try {
       await this.lastWrite;
-      ok = await completeCash(db, move, Date.now());
+      ok = await completeCash(db, move, Date.now(), this.at);
     } catch (e) {
       return this.retryLater('cash');
     }
@@ -627,6 +628,7 @@ export class Room {
   }
   // a stack taken home on leaving; any pending buy or cash-out is cancelled
   takeHome(uid, amt) {
+    if (!amt) return this.syncChips([uid]);
     this.owed.push({ uid, amt, ref: txId() });
     delete this.scores[uid];
     if (this.moves[uid]) this.moves[uid].left = true;
@@ -639,8 +641,7 @@ export class Room {
         const o = this.owed[0];
         try {
           await this.lastWrite;
-          await settleLeave(this.env.DB, o.uid, o.amt, Date.now(), o.ref);
-          await stagePlayer(this.env.DB, o.uid);
+          await settleLeave(this.env.DB, o.uid, o.amt, Date.now(), o.ref, this.at, this.chipsOf(o.uid));
           const balance = await balanceOf(this.env.DB, o.uid);
           this.tell(o.uid, { ok: true, balance, left: o.notifyLeave });
         } catch (e) {
@@ -654,6 +655,10 @@ export class Room {
     }).finally(() => {
       this.flushing = false;
     });
+  }
+  // this table in players.table_at: a friends room's code, or a regular table's blinds
+  get at() {
+    return this.code.split(':').pop();
   }
   // A bot here is this table's own copy, counted apart from the same bot at every other table.
   holder(p) {
@@ -738,17 +743,22 @@ export class Room {
       this.flushingChips = false;
     });
   }
-  // the stacks of the people at this table (or what they paid while waiting for a seat), for the live board
-  syncChips(uids) {
-    const S = this.c.S;
-    if (!S || !this.real) return;
-    const list = (uids || S.seats.filter(p => p.kind === 'human' && p.uid).map(p => p.uid)).map(uid => {
-      const p = S.seats.find(q => q.uid === uid);
-      return [uid, p ? p.stack : this.held[uid] || 0];
-    });
-    for (const [uid, chips] of list) this.scores[uid] = chips;
+  // What someone has at this table, for the live board and the lobby: the stack, a buy-in held back for the next hand, or
+  // what they paid while waiting for a seat. What they have put in the pot is theirs until they fold or lose, but not once
+  // they got up: a pot they still win goes straight home.
+  chipsOf(uid) {
+    const S = this.c.S,
+      p = S?.seats.find(q => q.uid === uid);
+    if (!p) return this.held[uid] || 0;
+    const plays = this.liveHand() && p.inHand && !p.folded && (!p.leaving || S.kicked?.[uid]);
+    return p.stack + p.qBuy * this.buy + (plays ? p.total : 0);
+  }
+  // to be written: everyone's, or that of one
+  syncChips(uids = (this.c.S?.seats || []).filter(p => p.kind === 'human' && p.uid).map(p => p.uid)) {
+    if (!this.real || !uids.length) return;
+    for (const uid of uids) this.scores[uid] = this.chipsOf(uid);
     this.saveMoney();
-    if (list.length && !this.retry) this.flushScores();
+    if (!this.retry) this.flushScores();
   }
   flushScores() {
     if (this.scoring) return;
@@ -756,15 +766,14 @@ export class Room {
     this.queueMoney(async () => {
       const db = this.env.DB;
       while (this.staging.length || Object.keys(this.scores).length) {
-        const list = Object.entries(this.scores);
+        // as it is by now: a buy-in may have gone through since
+        const list = Object.keys(this.scores).map(uid => [uid, (this.scores[uid] = this.chipsOf(uid))]);
         if (list.length) {
-          await setTableChips(db, list);
+          await setTableChips(db, list, this.at);
           for (const [uid, chips] of list) if (this.scores[uid] === chips) delete this.scores[uid];
         }
         if (this.staging.length) {
-          const { bots, humans } = this.staging[0];
-          for (const [id, chips, label] of bots) await stage(db, id, chips, label);
-          for (const uid of humans) await stagePlayer(db, uid);
+          for (const [id, chips, label] of this.staging[0].bots) await stage(db, id, chips, label);
           this.staging.shift();
         }
         this.saveMoney();
@@ -780,12 +789,13 @@ export class Room {
     const S = this.c.S;
     return !!S && (BETTING.includes(S.street) || S.street === 'dealing');
   }
-  // every table wakes at 23:55, 00:00 and 00:05 Eastern, connected or not; a regular table, once closed, waits for
-  // its owner's next visit on a new day (fetch starts them at a fresh one). It also wakes to retry a payment, and
-  // when someone's time away is up.
+  // every table wakes at 23:55, 00:00 and 00:05 Eastern, connected or not, until it has been through its night: then a
+  // regular table waits for its owner's next visit (fetch starts them at a fresh one), and a friends room for anyone's.
+  // It also wakes to retry a payment, and when someone's time away is up.
   armAlarm(now) {
     const S = this.c.S;
-    const mark = !this.real || !S || (S.mode === 'bots' && S.closed) ? Infinity : nextDayMark(now);
+    const asleep = !S || (S.mode === 'bots' ? S.closed : !S.ownerUid);
+    const mark = !this.real || asleep ? Infinity : nextDayMark(now);
     const away = S && S.mode === 'online' ? Object.values(S.away || {}).map(t => t + AWAY_MS) : [];
     const at = Math.min(mark, this.retry?.at ?? Infinity, ...away.filter(t => t > now));
     if (!Number.isFinite(at)) return;
@@ -851,27 +861,23 @@ export class Room {
       this.reopen();
     }
   }
-  // Everyone goes home: stacks back to balances, and each final score to staging. Bots here are this table's
+  // Everyone goes home: stacks back to balances, and what each bot has to staging. Bots here are this table's
   // copies, scored by the chips in front of them. The browsers are sent back to the lobby.
   closeTable() {
-    const humans = [],
-      bots = [];
+    const bots = [];
     this.run(() => {
       for (const p of st.S.seats) {
-        if (p.kind === 'bot') {
-          bots.push([p.id, p.stack]);
-          continue;
-        }
-        if (!p.uid) continue;
-        humans.push(p.uid);
-        if (p.stack > 0) cashOutStack(p);
-        if (st.SEATDOCS[p.uid]) st.SEATDOCS[p.uid].join = false;
+        if (p.stack <= 0) continue;
+        if (p.kind === 'bot') bots.push([p.id, p.stack]);
+        else cashOutStack(p);
       }
+      // also whoever is still waiting for a seat: what they paid goes home (checkHeld)
+      for (const doc of Object.values(st.SEATDOCS)) doc.join = false;
       Object.assign(st.S, { closing: true, closed: true, overtime: false });
       reapplySeatDocs();
       commit();
     });
-    for (const uid of humans) if (this.moves[uid]) this.moves[uid].left = true;
+    for (const move of Object.values(this.moves)) move.left = true;
     // a bot's copy is named for this table on the board: 🤖 Joe · 林 2/5
     const S = this.c.S,
       owner = String((this.c.SEATDOCS[S.ownerUid] || {}).name || (S.names || {})[S.ownerUid] || '').replace(
@@ -879,12 +885,10 @@ export class Room {
         '',
       );
     const stakes = S.stakes ? ` ${S.stakes.sb}/${S.stakes.bb}` : '';
-    this.staging.push({
-      humans,
-      bots: bots
-        .filter(([, chips]) => chips > 0)
-        .map(([id, chips]) => [id, chips, `${BOT_NAMES[id] || id} · ${owner}${stakes}`.trim()]),
-    });
+    if (bots.length)
+      this.staging.push({
+        bots: bots.map(([id, chips]) => [id, chips, `${BOT_NAMES[id] || id} · ${owner}${stakes}`.trim()]),
+      });
     this.saveMoney();
     this.drain();
     for (const ws of this.open()) {
@@ -895,15 +899,20 @@ export class Room {
       }
     }
   }
-  // the new day: a friend room is open again; a regular table stays closed until its owner comes back (fetch
-  // then starts them at a fresh one)
+  // the new day: a friends room keeps its code, its stakes and its password, and starts over with nobody in it, since
+  // yesterday's ids never come back. Whoever comes in first owns it (fetch). A regular table stays closed until its
+  // owner comes back (fetch then starts them at a fresh one)
   reopen() {
     const S = this.c.S;
     if (!S || S.mode === 'bots' || !S.closing) return;
+    this.tokens = {};
     this.run(() => {
-      Object.assign(st.S, { closing: false, closed: false, overtime: false, msg: [] });
+      const { room, stakes } = st.S;
+      newOnlineTable();
+      Object.assign(st.S, { ownerUid: null, room, stakes });
+      setSEATDOCS({});
+      setH([]);
       commit();
-      maybeStart();
     });
   }
 
@@ -1002,9 +1011,16 @@ export class Room {
     // token that does not open it is turned away before it can open a table or be remembered here.
     const who = this.real ? await identify(this.env.DB, uid, token).catch(() => null) : null;
     if (who && who.taken) return this.reject('identity');
+    // One at a time from here: each waits for the database on the way in, and may start the table over.
+    const turn = this.door.then(() => this.letIn({ url, solo, uid, token, code, bots, create, pw, who }));
+    this.door = turn.catch(() => {});
+    return turn;
+  }
+  async letIn({ url, solo, uid, token, code, bots, create, pw, who }) {
     if (create && this.c.S && this.c.S.ownerUid !== uid) {
-      // the code is someone else's room; it only frees up once that room has sat empty for a long time
-      if (this.open().length || Date.now() - this.seen < EXPIRE) return this.reject('taken');
+      // the code is someone else's room; it frees up when the day changes, or once that room has sat empty for a long time
+      if (this.c.S.ownerUid && (this.open().length || Date.now() - this.seen < EXPIRE))
+        return this.reject('taken');
       await this.restart();
     }
     if (!this.c.S && !create) return this.reject('noroom');
@@ -1029,6 +1045,9 @@ export class Room {
         !member &&
         (dayPhase(now) === 'closing' || (S && S.closing) || !(await isDayOpen(this.env.DB, now)))
       )
+        return this.reject('closing');
+      // yesterday's player, back after the new day opened: only to finish the hand they are in
+      if (who?.player?.old && dayPhase(now) !== 'closing' && !(member && this.liveHand()))
         return this.reject('closing');
     }
     this.fixStakes();
@@ -1059,8 +1078,8 @@ export class Room {
           newBotsTable();
           const human = st.S.seats.find(p => p.kind === 'human');
           if (human) human.uid = uid;
-        } else newOnlineTable(false);
-        Object.assign(st.S, { ownerUid: uid, hostUid: uid, room: code, stakes });
+        } else newOnlineTable();
+        Object.assign(st.S, { ownerUid: uid, room: code, stakes });
         adoptStake();
         commit();
         maybeStart();
@@ -1074,7 +1093,14 @@ export class Room {
     }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], url.searchParams.get('sync') === '1' ? [uid, 'delta1'] : [uid]);
-    this.run(() => this.comeBack(uid));
+    this.run(() => {
+      // a friends room on a new day belongs to the first one in
+      if (!st.S.ownerUid) {
+        st.S.ownerUid = uid;
+        commit();
+      }
+      this.comeBack(uid);
+    });
     pair[1].send(JSON.stringify({ t: 'seat', doc: this.c.SEATDOCS[uid] || null }));
     this.sendTable(pair[1], uid);
     if (balance != null) pair[1].send(JSON.stringify({ t: 'money', ok: true, balance }));
@@ -1179,7 +1205,7 @@ export class Room {
             approveBuy(String(a[0]), !!a[1]);
             break;
           case 'kick':
-            kick(String(a[0])); // the page has asked the owner to confirm
+            if (a[0] !== uid) kick(String(a[0])); // the page has asked the owner to confirm
             break;
           case 'unkick':
             unkick(String(a[0]));

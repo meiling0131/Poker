@@ -28,10 +28,10 @@ test('a new name writes a player at 1000, and the token has to match to read it 
   assert.deepEqual(made.player, { id: UID, name: '林', balance: 1000 });
   assert.notEqual(players(db)[0].token_hash, TOKEN);
   assert.equal(await getPlayer(db, UID, OTHER), null);
-  const row = { id: UID, name: '林', balance: 1000, table: 0, old: false };
+  const row = { id: UID, name: '林', balance: 1000, table: 0, at: '', old: false };
   assert.deepEqual(await getPlayer(db, UID, TOKEN), row);
-  db.sql.prepare('UPDATE players SET table_chips = 412').run(); // left on a table: the lobby offers the way back
-  assert.equal((await getPlayer(db, UID, TOKEN)).table, 412);
+  db.sql.prepare("UPDATE players SET table_chips = 412, table_at = '2/5'").run(); // left on a table: the lobby offers the way back
+  assert.deepEqual(await getPlayer(db, UID, TOKEN), { ...row, table: 412, at: '2/5' });
   setBalance(db, 800);
   const renamed = await setPlayer(db, UID, TOKEN, '梅');
   assert.equal(renamed.created, false);

@@ -213,13 +213,9 @@ export const EN = {
   你: 'You',
   房主: 'Host',
   玩家: 'Player',
-  等待: 'Waiting',
-  发牌: 'Dealing',
-  翻牌前: 'Preflop',
   翻牌: 'Flop',
   转牌: 'Turn',
   河牌: 'River',
-  结算: 'Showdown',
 
   // ---- your side of it
   轮到你行动: 'Your turn',
@@ -515,6 +511,10 @@ const run = r => (r === '第一次 · ' ? 'Run 1 · ' : r === '第二次 · ' ? 
 const hands = (s, tx) => s.split(' / ').map(tx).join(' / ');
 export const EN_RULES = [
   [/^(.+) 赢得 ([\d,]+)，其他玩家弃牌$/, m => `${m[1]} wins ${m[2]}; everyone else folded`],
+  [
+    /^(.+) 赢得(边池\d+) ([\d,]+)，其他玩家弃牌$/,
+    m => `${m[1]} wins ${pot(m[2])}, ${m[3]}; everyone else folded`,
+  ],
   [
     /^(第一次 · |第二次 · )?(.+) (平分|赢得)(主池|底池|边池\d+) ([\d,]+) · (.+)$/,
     (m, tx) =>

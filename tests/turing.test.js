@@ -1,15 +1,15 @@
 // Turing at the 单挑 (heads-up) practice table, run headless with its real WebAssembly engine and blueprints
-// (js/turing/): you and Turing alone, Turing plays every one of its actions from the engine (never the bots' core),
+// (js/turing/): you and Turing alone, Turing plays every one of its actions from the engine (never what the other bots play by),
 // the actions are legal, chips are conserved, and each finished hand reaches Turing's opponent model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { runNextTimer } from '../tools/headless.js';
 const state = await import('../js/state.js');
-const { isTuring, loadTuringFrom, turingReady } = await import('../js/turing.js');
+const { isTuring, loadTuringFrom } = await import('../js/turing.js');
 const { enterHU } = await import('../js/modes.js');
-await import('../js/bots.js');
-const { castVote, doAction, proceed, startHand } = await import('../js/engine.js');
+const { botDecide } = await import('../js/bots.js');
+const { castVote, doAction, proceed, setBrain, startHand } = await import('../js/engine.js');
 const { BETTING } = await import('../js/config.js');
 const { myTurn } = await import('../js/table.js');
 
@@ -18,7 +18,6 @@ const read = f => fs.readFileSync(new URL('../js/turing/' + f, import.meta.url))
 test('Turing loads its engine and its eleven blueprints', async () => {
   // 20 ms per re-solve (the page gives it a second): the test plays 120 hands on its own clock
   assert.equal(await loadTuringFrom(read('turing.wasm'), read('blueprints.bin'), 20), 11);
-  assert.ok(turingReady());
 });
 
 test('单挑: you and Turing alone; Turing plays from its engine, legally, and chips are conserved', async () => {
@@ -32,9 +31,10 @@ test('单挑: you and Turing alone; Turing plays from its engine, legally, and c
     mine = 0,
     its = 0,
     raises = 0;
-  globalThis.__botTrace = p => {
-    if (isTuring(p)) core++;
-  }; // bots.js calls this for every core decision
+  setBrain((p, i) => {
+    core++;
+    return botDecide(p, i);
+  });
   S.seats[0].qBuy = 1;
   await startHand();
   const count = () => {
@@ -75,9 +75,8 @@ test('单挑: you and Turing alone; Turing plays from its engine, legally, and c
     }
     if (!runNextTimer()) break;
   }
-  delete globalThis.__botTrace;
   assert.ok(state.S.hand > 100, `played ${state.S.hand} hands`);
-  assert.equal(core, 0, "Turing never fell back to the bots' core");
+  assert.equal(core, 0, 'Turing never fell back to what the other bots play by');
   assert.ok(its > 100 && mine > 100, `Turing acted ${its} times, you ${mine}`);
   assert.ok(raises > 10, 'Turing raises too');
   const bought = Object.values(state.S.book).reduce((a, b) => a + b.in - b.out, 0);

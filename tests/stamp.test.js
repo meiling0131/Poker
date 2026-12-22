@@ -8,5 +8,5 @@ for (const page of PAGES)
     const html = readFileSync(new URL(`../${page}`, import.meta.url), 'utf8');
     assert.equal(stamped(html), html);
     // the bots' brain is fetched later, never with the page
-    assert.ok(!/modulepreload[^>]*gto-table/.test(html));
+    assert.ok(!/modulepreload[^>]*strategy-net/.test(html));
   });

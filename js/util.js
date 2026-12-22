@@ -11,10 +11,11 @@ export const esc = s =>
     /[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
+const KEPT = new Map(); // for this visit, what the browser would not keep
 export const store = {
   get(k) {
     try {
-      return localStorage.getItem(k);
+      return KEPT.has(k) ? KEPT.get(k) : localStorage.getItem(k);
     } catch (e) {
       return null;
     }
@@ -22,7 +23,10 @@ export const store = {
   set(k, v) {
     try {
       localStorage.setItem(k, v);
-    } catch (e) {}
+      KEPT.delete(k);
+    } catch (e) {
+      KEPT.set(k, String(v));
+    }
   },
 };
 

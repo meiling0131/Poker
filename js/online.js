@@ -71,7 +71,7 @@ export function reapplySeatDocs() {
   const cur = Object.entries(SEATDOCS);
   onSeatDocs({ docs: cur.map(([id, v]) => ({ id, data: () => v })) });
 }
-export function onSeatDocs(snap) {
+function onSeatDocs(snap) {
   setSEATDOCS({});
   snap.docs.forEach(d => {
     const v = d.data();
@@ -156,6 +156,7 @@ export function kick(uid) {
   if (!M.host || !S || S.mode !== 'online' || uid === M.me) return;
   S.kicked = S.kicked || {};
   S.kicked[uid] = Date.now();
+  if (SEATDOCS[uid]) SEATDOCS[uid].join = false;
   S.pending = (S.pending || []).filter(u => u !== uid);
   const p = S.seats.find(q => q.uid === uid);
   log(`房主将 ${who({ kind: 'human', uid })} 移出房间`, 'h');
@@ -172,21 +173,23 @@ export function unkick(uid) {
   log(`房主允许 ${who({ kind: 'human', uid })} 重新加入`, 'h');
   commit();
 }
-// your seat as it is first written: who you are, and whether you sit down
-const mySeatDoc = (join, buyN = 0) => ({
+// your seat as it is first written: who you are, and that you sit down
+const mySeatDoc = (buyN = 0) => ({
   name: M.nick,
   face: M.face,
-  join,
+  join: true,
   t: Date.now(),
   act: null,
   buyN,
   cashN: 0,
 });
 export async function joinTable() {
+  const { room } = M;
   setFLASH('');
   try {
-    await myRef.set(mySeatDoc(true, 1));
-    if (M.server) serverMoney(BUY);
+    await myRef.set(mySeatDoc(1));
+    await M.home; // chips on their way from another table count for this buy-in
+    if (M.server && M.room === room) serverMoney(BUY);
   } catch (e) {
     setFLASH(tr('入座失败，请检查网络'));
   }
@@ -202,7 +205,7 @@ export async function leaveTable() {
   view.render();
 }
 
-export const ROOM_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const normRoom = r =>
   String(r || '')
     .toUpperCase()
@@ -216,7 +219,7 @@ export function roomLink() {
     : `?room=${M.room}`;
 }
 // the server sends your own two cards with the table
-export function takeMine() {
+function takeMine() {
   if (S && S.mine && S.mine.h === S.hand && MYHOLE.hand !== S.hand) {
     setMYHOLE({ hand: S.hand, c: S.mine.c });
     view.render();
@@ -230,10 +233,11 @@ export async function startOnline() {
   try {
     const ms = await myRef.get();
     if (g !== SESSION) return;
-    if (!ms.exists) await myRef.set(mySeatDoc(M.solo));
-    else if (M.solo) await myRef.update({ name: M.nick, face: M.face, join: true });
-    else if (ms.data().name !== M.nick || (ms.data().face || '') !== M.face)
-      await myRef.update({ name: M.nick, face: M.face });
+    const had = ms.exists ? ms.data() : null,
+      mine = { name: M.nick, face: M.face };
+    if (M.solo) await (had ? myRef.update({ ...mine, join: true }) : myRef.set(mySeatDoc()));
+    // in a friends room only who you are: without an answer yet, a seat you have there is not ours to give up
+    else if (!had || had.name !== mine.name || (had.face || '') !== mine.face) await myRef.update(mine);
   } catch (e) {
     console.warn(e);
   }

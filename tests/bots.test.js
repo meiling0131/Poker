@@ -1,41 +1,30 @@
-// Bot decisions in set spots, run headless (see tools/headless.js): a pair on the board is everyone's, a
-// four-flush board scares a lone pair, a stack that is all but in calls an all-in, and the bigger stack's All in
-// stops at what the other player can call. Also the preflop charts parse to sane ranges, and the solver's table is
-// looked up with the same keys the solver writes (tools/solver/tree.py).
+// Bot decisions in set spots, run headless (see tools/headless.js): a pair on the board is everyone's, a four-flush
+// board scares a lone pair, a stack that is all but in calls an all-in, and the bigger stack's All in stops at what
+// the other player can call. Then a few hundred hands of all six: every action is legal, and each plays like itself.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import '../tools/headless.js';
+import { runNextTimer } from '../tools/headless.js';
 import { cards } from './helpers.js';
 const state = await import('../js/state.js');
 const { enterBots } = await import('../js/modes.js');
-const { botDecide, ownStrength, texture } = await import('../js/bots.js');
-const { doAction } = await import('../js/engine.js');
-const { handFields, maxRaiseTo, canRaise } = await import('../js/table.js');
+const { botDecide, kindOf } = await import('../js/bots.js');
+const { castVote, doAction, proceed, setBrain, startHand } = await import('../js/engine.js');
+const { handFields, maxRaiseTo, minRaiseTo, canRaise } = await import('../js/table.js');
 const { tidyTarget } = await import('../js/chips.js');
-const { RFI, VS_OPEN, VS_3BET, VS_4BET, range } = await import('../js/preflop.js');
+const { BETTING, BOT } = await import('../js/config.js');
 
-test('ownStrength: what the hole cards add to the board', () => {
-  const own = (h, b) => ownStrength(cards(h), cards(b));
-  assert.equal(own('Ah 7d', '9s 9d Kc 4h 2s'), 0, "the pair of nines is the board's: ace high");
-  assert.equal(own('Kh 7d', '9s 9d Kc 4h 2s'), 1, "kings and the board's nines: one pair of its own");
-  assert.equal(own('9h 7d', '9s 9d Kc 4h 2s'), 3, 'trips with a nine in hand');
-  assert.equal(own('Ah 7d', '9s 9d 9c 4h 2s'), 0, "trips on the board are everyone's");
-  assert.equal(own('4d 4c', '9s 9d 9c 4h 2s'), 6, 'a full house of its own');
-  assert.equal(own('Qh Jd', 'Ts 9d 8c 7h 6s'), 4, "a higher straight than the board's");
-  assert.equal(own('2h 3d', 'Ts 9d 8c 7h 6s'), 0, "playing the board's straight");
-  assert.equal(own('Ts 9s', 'Kh Th 6h 2h 3c'), 1, 'a pair on a four-flush board is still a pair');
-  assert.equal(own('Ah 7d', 'Kc Kd'), 0, 'before the flop: nothing');
-});
-
-test('texture: the straights and flushes the board itself threatens', () => {
-  const t = b => texture(cards(b));
-  assert.equal(t('Kh Th 6h 2h 3c').flush4, true);
-  assert.ok(t('Kh Th 6h 2h 3c').scary >= 2, 'four to a flush');
-  assert.equal(t('Ts 9d 8c 2h 2s').straight3, true);
-  assert.equal(t('Ts 9d 8c 7h 2s').straight4, true);
-  assert.equal(t('9s 9d Kc').paired, true);
-  assert.equal(t('Kd 7c 2s').scary, 0, 'a dry rainbow flop threatens nothing');
-});
+// The same cards and the same choices on every run (CHANCE=2 for others): no test here should depend on luck
+let seed = Number(process.env.CHANCE) || 1;
+Math.random = () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+  return ((x ^ (x >>> 14)) >>> 0) / 2 ** 32;
+};
+crypto.getRandomValues = a => {
+  for (let k = 0; k < a.length; k++) a[k] = Math.random() * 2 ** 32;
+  return a;
+};
 
 // Seat 0 (you) against one bot; everyone else is out. `you` and `bot` give each player's bet this round,
 // chips behind and total in the hand; the bot is the one to act.
@@ -99,10 +88,10 @@ test('a stack that is all but in calls an all-in: 20 behind against 2000', () =>
     me: { bet: 180, stack: 20, total: 180 },
     raises: 4,
     youHist: [
-      { s: 0, t: 'raise', r: 1, b: 6 },
-      { s: 0, t: 'raise', r: 3, b: 2000 },
+      { s: 0, t: 'raise', r: 1, to: 6 },
+      { s: 0, t: 'raise', r: 3, to: 2000 },
     ],
-    botHist: [{ s: 0, t: 'raise', r: 2, b: 180 }],
+    botHist: [{ s: 0, t: 'raise', r: 2, to: 180 }],
   };
   // on the flop: 100 each before it, the bot bet 80 of its last 100; you raise all in
   const flop = {
@@ -112,12 +101,12 @@ test('a stack that is all but in calls an all-in: 20 behind against 2000', () =>
     me: { bet: 80, stack: 20, total: 180 },
     raises: 2,
     youHist: [
-      { s: 0, t: 'raise', r: 1, b: 6 },
-      { s: 3, t: 'raise', r: 1, b: 2000 },
+      { s: 0, t: 'raise', r: 1, to: 6 },
+      { s: 3, t: 'raise', r: 1, to: 2000 },
     ],
     botHist: [
-      { s: 0, t: 'call', r: 2, b: 6 },
-      { s: 3, t: 'raise', r: 0, b: 80 },
+      { s: 0, t: 'call', r: 2, to: 6 },
+      { s: 3, t: 'raise', r: 0, to: 80 },
     ],
   };
   for (const { p, i } of bots()) {
@@ -144,15 +133,15 @@ test("a pair on the board is everyone's: ace high folds to a big river bet more 
     me: { bet: 0, stack: 900, total: 50 },
     raises: 1,
     youHist: [
-      { s: 0, t: 'raise', r: 1, b: 6 },
-      { s: 3, t: 'check', r: 0, b: 0 },
-      { s: 4, t: 'check', r: 0, b: 0 },
-      { s: 5, t: 'raise', r: 0, b: 100 },
+      { s: 0, t: 'raise', r: 1, to: 6 },
+      { s: 3, t: 'check', r: 0, to: 0 },
+      { s: 4, t: 'check', r: 0, to: 0 },
+      { s: 5, t: 'raise', r: 0, to: 100 },
     ],
     botHist: [
-      { s: 0, t: 'call', r: 2, b: 6 },
-      { s: 3, t: 'check', r: 0, b: 0 },
-      { s: 4, t: 'check', r: 0, b: 0 },
+      { s: 0, t: 'call', r: 2, to: 6 },
+      { s: 3, t: 'check', r: 0, to: 0 },
+      { s: 4, t: 'check', r: 0, to: 0 },
     ],
   });
   let ace = 0,
@@ -181,32 +170,32 @@ test('a lone pair on a four-flush board folds a big river bet more than on a dry
     me: { bet: 0, stack: 900, total: 50 },
     raises: 1,
     youHist: [
-      { s: 0, t: 'raise', r: 1, b: 6 },
-      { s: 3, t: 'raise', r: 0, b: 10 },
-      { s: 4, t: 'check', r: 0, b: 0 },
-      { s: 5, t: 'raise', r: 0, b: 100 },
+      { s: 0, t: 'raise', r: 1, to: 6 },
+      { s: 3, t: 'raise', r: 0, to: 10 },
+      { s: 4, t: 'check', r: 0, to: 0 },
+      { s: 5, t: 'raise', r: 0, to: 100 },
     ],
     botHist: [
-      { s: 0, t: 'call', r: 2, b: 6 },
-      { s: 3, t: 'call', r: 1, b: 10 },
-      { s: 4, t: 'check', r: 0, b: 0 },
+      { s: 0, t: 'call', r: 2, to: 6 },
+      { s: 3, t: 'call', r: 1, to: 10 },
+      { s: 4, t: 'check', r: 0, to: 0 },
     ],
   });
   let wet = 0,
     dry = 0,
     n = 0;
   for (const { i } of bots()) {
-    const w = tally(i, river('Kh Th 6h 2h 3c'), 15),
-      d = tally(i, river('Kd Tc 6s 2h 3c'), 15);
+    const w = tally(i, river('Kh Th 6h 2h 3c'), 60),
+      d = tally(i, river('Kd Tc 6s 2h 3c'), 60);
     wet += w.call + w.raise;
     dry += d.call + d.raise;
-    n += 15;
+    n += 60;
   }
   assert.ok(
-    wet / n < 0.4,
+    wet / n < 0.5,
     `second pair on a four-flush board calls a pot-sized river bet ${Math.round((wet / n) * 100)}% of the time`,
   );
-  assert.ok(dry > wet, `the same pair calls more on a dry board (${dry} vs ${wet} of ${n})`);
+  assert.ok(dry > 1.4 * wet, `the same pair calls more on a dry board (${dry} vs ${wet} of ${n})`);
 });
 
 test("All in from the bigger stack is the other player's whole stack", () => {
@@ -220,7 +209,7 @@ test("All in from the bigger stack is the other player's whole stack", () => {
     you: { bet: 2, stack: 2000, total: 2 },
     me: { bet: 180, stack: 20, total: 180 },
     raises: 2,
-    botHist: [{ s: 0, t: 'raise', r: 1, b: 180 }],
+    botHist: [{ s: 0, t: 'raise', r: 1, to: 180 }],
   });
   S.actor = 0;
   S.currentBet = 180;
@@ -240,209 +229,94 @@ test("All in from the bigger stack is the other player's whole stack", () => {
   assert.equal(canRaise(me), false);
 });
 
-test('preflop charts: every hand at most once, sane range sizes', () => {
-  const share = text => {
-    let n = 0;
-    for (const [h, f] of range(text)) n += f * (h.length === 2 ? 6 : h[2] === 's' ? 4 : 12);
-    return n / 1326;
-  };
-  const near = (x, lo, hi, what) => assert.ok(x >= lo && x <= hi, `${what}: ${(x * 100).toFixed(1)}%`);
-  near(share(RFI.UTG), 0.12, 0.2, 'UTG opens');
-  near(share(RFI.BTN), 0.38, 0.55, 'the button opens');
-  near(
-    share(VS_OPEN.BB.BTN.call) + share(VS_OPEN.BB.BTN.raise),
-    0.4,
-    0.65,
-    'the big blind defends against the button',
-  );
-  for (const t of [RFI.UTG, RFI.LJ, RFI.HJ, RFI.CO, RFI.BTN, RFI.SB, VS_3BET.ip.call, VS_4BET.call])
-    for (const [, f] of range(t)) assert.ok(f > 0 && f <= 1);
-  // a hand in both the 3-bet and the call range never adds up past 100%
-  for (const pos of Object.keys(VS_OPEN))
-    for (const [g, ch] of Object.entries(VS_OPEN[pos])) {
-      const r = range(ch.raise),
-        c = range(ch.call);
-      for (const [h, f] of r) assert.ok(f + (c.get(h) || 0) <= 1.0001, `${pos} vs ${g}: ${h}`);
+test('six bots at one table: legal actions only, two tight and four loose, each like itself', async () => {
+  state.setSPEED(0);
+  enterBots('practice');
+  const S = state.S,
+    n = {};
+  for (const p of S.seats)
+    n[p.id || 'you'] = { hands: 0, plays: 0, raises: 0, limps: 0, opens: 0, openTo: 0, acts: 0, bets: 0 };
+  setBrain((p, i) => {
+    const d = botDecide(p, i),
+      toCall = Math.max(0, S.currentBet - p.bet);
+    assert.ok(['fold', 'check', 'call', 'raise'].includes(d.type), d.type);
+    if (d.type === 'check') assert.equal(toCall, 0, 'a check only when there is nothing to call');
+    if (d.type === 'fold' || d.type === 'call') assert.ok(toCall > 0, `${d.type} with nothing to call`);
+    if (d.type === 'raise') {
+      assert.ok(canRaise(p), 'may raise');
+      assert.ok(
+        Number.isInteger(d.to) && d.to >= minRaiseTo(p),
+        `raises to ${d.to}, at least ${minRaiseTo(p)}`,
+      );
     }
+    if (S.board.length) {
+      n[p.id].acts++;
+      if (d.type === 'raise') n[p.id].bets++;
+    } else if (S.raises === 1 && toCall) {
+      if (d.type === 'call') n[p.id].limps++;
+      if (d.type === 'raise') {
+        n[p.id].opens++;
+        n[p.id].openTo += Math.min(d.to, maxRaiseTo(p)) / 2;
+      }
+    }
+    return d;
+  });
+  try {
+    for (let h = 0; h < 1000; h++) {
+      for (const p of S.seats) Object.assign(p, { stack: 200, chips: tidyTarget(200) });
+      await startHand();
+      for (let k = 0; S.street !== 'done'; k++) {
+        assert.ok(k < 2000, 'the hand ends');
+        const p = S.seats[0];
+        if (S.runout && S.runout.stage === 'vote') castVote(0, 1);
+        if (S.actor === 0 && BETTING.includes(S.street) && !p.folded && !p.allIn) {
+          doAction(p, p.bet < S.currentBet ? 'fold' : 'check');
+          proceed();
+        } else if (!runNextTimer()) break;
+      }
+      for (const p of S.seats) {
+        const c = n[p.id || 'you'];
+        c.hands++;
+        if (p.vp) c.plays++;
+        if (p.pr) c.raises++;
+      }
+    }
+  } finally {
+    setBrain(botDecide);
+  }
+  const plays = id => n[id].plays / n[id].hands,
+    raises = id => n[id].raises / n[id].hands,
+    open = id => n[id].openTo / n[id].opens,
+    bets = id => n[id].bets / n[id].acts,
+    says = JSON.stringify(n);
+  const { JOE, SC, ST, TURING, KMETSCH, DWAN } = BOT;
+  for (const id of [SC, KMETSCH]) assert.ok(plays(id) < 0.22, `tight: ${id} ${says}`);
+  for (const id of [JOE, ST, TURING, DWAN]) assert.ok(plays(id) > 0.21, `loose: ${id} ${says}`);
+  assert.ok(raises(SC) < 0.1 && n[SC].limps > 10, `sc limps and hardly ever raises: ${says}`);
+  assert.ok(raises(KMETSCH) > 0.6 * plays(KMETSCH), `Kmetsch raises most of what it plays: ${says}`);
+  assert.ok(plays(DWAN) > Math.max(plays(TURING), plays(KMETSCH), plays(SC)), `dwan plays the most: ${says}`);
+  for (const id of [ST, TURING, KMETSCH, DWAN]) assert.ok(open(JOE) > open(id), `Joe opens biggest: ${says}`);
+  for (const id of [JOE, DWAN]) assert.ok(bets(id) > 1.3 * bets(SC), `Joe and dwan bet, sc doesn't: ${says}`);
+  for (const id of [JOE, TURING, KMETSCH, DWAN])
+    assert.ok(n[id].limps < 0.03 * n[id].hands, `${id} doesn't limp: ${says}`);
 });
 
-test("the solver table: the bot finds its key, and the table's actions become its mix", async () => {
-  const { useTable, gtoMix, keyOf } = await import('../js/gto.js');
+test('reads: how a player has played so far decides what kind of player the bots see', () => {
   enterBots('practice');
   const S = state.S,
-    bot = bots()[0].i,
-    b64 = bytes => btoa(String.fromCharCode(...bytes));
-  const table = (key, row) => ({
-    v: 1,
-    nb: 10,
-    ehsBins: 5,
-    potT: 0.05,
-    scen: {
-      srp_ip: {
-        pot: 5.5,
-        stack: 97.5,
-        init: 1,
-        iters: 1,
-        edges: [
-          [0.3, 0.43, 0.55, 0.7],
-          [0.26, 0.41, 0.56, 0.75],
-          [0.1, 0.19, 0.3, 0.4, 0.49, 0.6, 0.71, 0.81, 0.91],
-        ],
-        keys: b64(new Uint8Array(new Uint16Array([key]).buffer)),
-        data: b64(Array(10).fill(row).flat()),
-      },
-    },
-  });
-  // the bot opened to 5 on the button and you called from the big blind; on Kd 7c 2s you bet 5 into 10
-  const setup = youBet => {
-    spot({
-      bot,
-      hole: 'Ah Qd',
-      board: 'Kd 7c 2s',
-      you: { bet: youBet, stack: 195 - youBet, total: 5 + youBet },
-      me: { bet: 0, stack: 195, total: 5 },
-      raises: youBet ? 1 : 0,
-      youHist: [
-        { s: 0, t: 'call', r: 2, b: 5 },
-        { s: 3, t: youBet ? 'raise' : 'check', r: 0, b: youBet },
-      ],
-      botHist: [{ s: 0, t: 'raise', r: 1, b: 5 }],
-    });
-    Object.assign(S, { dealer: bot, pfAgg: bot, prevAgg: -1 });
-    return {
-      i: bot,
-      p: S.seats[bot],
-      opp: 1,
-      opponents: [S.seats[0]],
-      pre: false,
-      toCall: youBet,
-      pot: 10 + youBet,
-      canR: true,
-      hole: cards('Ah Qd'),
+    you = S.seats[0],
+    read = st => {
+      S.stats = { [you.uid]: { h: 200, ...st } };
+      return kindOf(you);
     };
-  };
-  try {
-    // flop, in position, a dry board, SPR 19.5, a half-pot bet, one bet so far, the preflop raiser
-    const facing = keyOf(0, 1, 3, 3, 2, 1, 1);
-    useTable(table(facing, [51, 128, 77, 0, 0, 0]));
-    let m = gtoMix(setup(5));
-    assert.ok(m, 'the table has this spot');
-    assert.ok(Math.abs(m.fold - 0.2) < 0.01 && Math.abs(m.call - 0.5) < 0.01, JSON.stringify(m));
-    assert.deepEqual(
-      m.raise.map(r => [Math.round(r.w * 100), r.frac]),
-      [[30, 0.8]],
-      'a raise is 80% of the pot after the call',
-    );
-    useTable(table(facing + 1, [51, 128, 77, 0, 0, 0]));
-    assert.equal(gtoMix(setup(5)), null, "no row for the key: the bot's own rules play");
-    // checked to the bot: bet a third or three quarters of the pot, a quarter of the time each
-    useTable(table(keyOf(0, 1, 3, 3, 0, 0, 1), [0, 128, 64, 64, 0, 0]));
-    m = gtoMix(setup(0));
-    assert.deepEqual(
-      m.raise.map(r => [Math.round(r.w * 100), r.frac]),
-      [
-        [25, 0.33],
-        [25, 0.75],
-      ],
-    );
-    assert.equal(gtoMix({ ...setup(0), opp: 2 }), null, "more than one opponent: not the table's spot");
-    const limped = setup(0);
-    S.seats[bot].hist = [{ s: 0, t: 'call', r: 1, b: 2 }];
-    S.seats[0].hist = [
-      { s: 0, t: 'check', r: 1, b: 2 },
-      { s: 3, t: 'check', r: 0, b: 0 },
-    ];
-    assert.equal(gtoMix(limped), null, "a limped pot: not one of the solver's lines");
-  } finally {
-    useTable(undefined);
-  }
-});
-
-test('exact flop table: hand categories, board classes and decision points the batch writes (tools/flops)', async () => {
-  const { handCategory, boardClass, flopNode } = await import('../js/flops.js');
-  const cat = (h, b) => handCategory(cards(h), cards(b));
-  assert.equal(cat('Ah Ac', 'As Kd 7c'), 9, 'a set');
-  assert.equal(cat('Qh Jh', 'As Kd 7c'), 2, 'AKQJ: only a ten makes it, a gutshot');
-  assert.equal(cat('Qs Js', 'Ts 9d 2s'), 4, 'flush draw and open-ended: a combo draw');
-  assert.equal(cat('Ad Qc', 'As Kd 7c'), 7, 'top pair, queen kicker');
-  assert.equal(cat('Ad 5c', 'As Kd 7c'), 6, 'top pair, weak kicker');
-  assert.equal(cat('Kh 8h', 'As Kd 7c'), 5, 'second pair');
-  assert.equal(cat('Jh Jd', 'Ts 7d 2c'), 7, 'an overpair');
-  assert.equal(cat('8h 3h', '8s 8d 3c'), 11, 'a full house');
-  assert.equal(cat('9h 2d', '8s 8d 8c'), 0, "trips on the board are everyone's");
-  assert.equal(boardClass(cards('As Kd 7c')), 6, 'ace high, a second broadway card, rainbow, not connected');
-  assert.equal(boardClass(cards('8s 8d 3c')), 64, 'paired, nine or lower');
-  assert.deepEqual(
-    [
-      flopNode(0, 0, 0, 10),
-      flopNode(1, 0, 0, 10),
-      flopNode(1, 1, 3, 10),
-      flopNode(0, 1, 8, 10),
-      flopNode(0, 2, 3, 10),
-      flopNode(1, 2, 8, 10),
-      flopNode(1, 1, 15, 10),
-      flopNode(0, 3, 3, 10),
-    ],
-    ['', 'x', 'b33', 'xb75', 'b33r', 'xb75r', 'ba', null],
+  assert.equal(read({ h: 0 }), 0, 'nobody knows a new player');
+  assert.equal(read({ vp: 48, pr: 32, pa: 100, pb: 36, fbo: 60, fbf: 27 }), 0, 'an ordinary regular');
+  assert.equal(
+    read({ vp: 110, pr: 8, pa: 160, pb: 20, fbo: 90, fbf: 20 }),
+    1,
+    'plays everything, raises nothing',
   );
-});
-
-test("exact flop table: a cell becomes the bot's flop mix, ahead of the GPU table", async () => {
-  const { useFlops, boardClass } = await import('../js/flops.js');
-  const { gtoMix } = await import('../js/gto.js');
-  enterBots('practice');
-  const S = state.S,
-    bot = bots()[0].i,
-    b64 = bytes => btoa(String.fromCharCode(...bytes));
-  const cell = row => b64(Array.from({ length: 12 }, () => row).flat());
-  const cls = boardClass(cards('Kd 7c 2s'));
-  useFlops({
-    v: 1,
-    cats: 12,
-    lines: { srp_ip: { [`${cls}:b33`]: cell([51, 102, 102, 0]), [`${cls}:x`]: cell([128, 0, 128, 0]) } },
-  });
-  const setup = youBet => {
-    spot({
-      bot,
-      hole: 'Ah Qd',
-      board: 'Kd 7c 2s',
-      you: { bet: youBet, stack: 195 - youBet, total: 5 + youBet },
-      me: { bet: 0, stack: 195, total: 5 },
-      raises: youBet ? 1 : 0,
-      youHist: [
-        { s: 0, t: 'call', r: 2, b: 5 },
-        { s: 3, t: youBet ? 'raise' : 'check', r: 0, b: youBet },
-      ],
-      botHist: [{ s: 0, t: 'raise', r: 1, b: 5 }],
-    });
-    Object.assign(S, { dealer: bot, pfAgg: bot, prevAgg: -1 });
-    return {
-      i: bot,
-      p: S.seats[bot],
-      opp: 1,
-      opponents: [S.seats[0]],
-      pre: false,
-      toCall: youBet,
-      pot: 10 + youBet,
-      canR: true,
-      hole: cards('Ah Qd'),
-    };
-  };
-  try {
-    // you bet 3 into 10 (a third): fold a fifth, call two fifths, raise to three times the bet two fifths
-    let m = gtoMix(setup(3));
-    assert.ok(Math.abs(m.fold - 0.2) < 0.01 && Math.abs(m.call - 0.4) < 0.01, JSON.stringify(m));
-    assert.deepEqual(
-      m.raise.map(r => [Math.round(r.w * 100), r.to]),
-      [[40, 9]],
-    );
-    // checked to: check half, bet three quarters of the pot half
-    m = gtoMix(setup(0));
-    assert.deepEqual(
-      m.raise.map(r => [Math.round(r.w * 100), r.frac]),
-      [[50, 0.75]],
-    );
-  } finally {
-    useFlops(undefined);
-  }
+  assert.equal(read({ vp: 18, pr: 12, pa: 40, pb: 12, fbo: 30, fbf: 20 }), 2, 'waits for a very good hand');
+  assert.equal(read({ vp: 170, pr: 120, pa: 200, pb: 130, fbo: 60, fbf: 5 }), 3, 'bets everything');
+  assert.equal(read({ vp: 80, pr: 56, pa: 130, pb: 65, fbo: 60, fbf: 24 }), 4, 'loose and aggressive');
 });
