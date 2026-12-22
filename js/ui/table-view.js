@@ -1,520 +1,373 @@
-// The felt: seats, board, pot.
-import { SUITS, best5, cardTxt, rankOf, rankStr, suitOf } from '../cards.js';
-import { BOT_BLURB, STREET_CN } from '../config.js';
-import { H, M, MYHOLE, PROFILE, S, SUBMITTED } from '../state.js';
-import { N, bookKey, mySeat, nameOfUid, names, potTotal } from '../table.js';
-import { miniStack, miniStackC, pilesC, potStack, topChip } from './chips-view.js';
-import { avatarOf } from '../talk.js';
+// The felt: the board and the pot in the middle, the other players round it, and the bets in front of them.
+import { best5 } from '../cards.js';
+import { MYHOLE, H, M, S, SUBMITTED } from '../state.js';
+import { N, bookKey, isAway, mySeat, nameOfUid, names, potTotal } from '../table.js';
 import { $, cdSpan, esc, fmt } from '../util.js';
-import { GREW, after, dealCard, flipCard, sync } from './anim.js';
-import { morph, timeless } from './morph.js';
-import { statView, statsView } from './menu-view.js';
 import { tr, tx } from '../i18n.js';
+import { GREW, dealCard, flipCard, sync } from './anim.js';
+import { chipsHTML } from './chips-view.js';
+import { handText } from './hand-text.js';
+import { draw } from './morph.js';
+import { settle } from './notes.js';
+import { mugHTML } from './faces.js';
+import { cardHTML, plain } from './parts.js';
 
-// A speech bubble by a seat; it pops in when first drawn and stays (morph.js keeps it) until it runs out.
-function bubbleHTML(p, i, cls) {
-  if (!p.say || p.say.until <= Date.now()) return '';
-  return `<div class="bubble${cls ? ' ' + cls : ''}" data-seat="${i}" data-bubble-until="${p.say.until}">${esc(tx(p.say.t))}</div>`;
-}
-// Every change at the table redraws it. Drawing the same thing again is skipped (clocks and animation times
-// moving on don't count: they run by themselves); otherwise only what differs is changed (morph.js). Changes
-// are measured once, after both the table and your seat are written: settle() waits for the end of drawAll().
-export function draw(el, html) {
-  const key = timeless(html);
-  if (el._key === key && el.firstChild === el._first) return false;
-  const changed = morph(el, html);
-  el._key = key;
-  el._first = el.firstChild;
-  return changed;
-}
-let HOLD = 0,
-  OWED = false;
-export function settle() {
-  if (HOLD) OWED = true;
-  else {
-    placeNotes();
-    after();
-  }
-}
-export function drawAll(f) {
-  HOLD++;
-  try {
-    f();
-  } finally {
-    HOLD--;
-  }
-  if (!HOLD && OWED) {
-    OWED = false;
-    placeNotes();
-    after();
-  }
-}
-// After each redraw the notes on the felt are put where they hide least: first the hand's result, then the
-// bubbles. What they should leave visible, and how much it matters (per pixel covered); outside the table counts 6.
-const KEEP = [
-  ['.plate', 5],
-  ['.card.faceup', 5],
-  ['.result', 4],
-  ['.pot', 3],
-  ['.bet', 3],
-  ['.act', 1],
-  ['.card.back', 0.4],
-];
-const cover = (a, r) =>
-  Math.max(0, Math.min(a.r, r.right) - Math.max(a.l, r.left)) *
-  Math.max(0, Math.min(a.b, r.bottom) - Math.max(a.t, r.top));
-function cost(R, box, keep, skip) {
-  let c = 6 * ((R.r - R.l) * (R.b - R.t) - cover(R, box));
-  for (const g of keep) if (!skip(g)) c += g.w * cover(R, g.r);
-  return c;
-}
-// Everything is measured first and changed after: a measurement that follows a change lays the page out again.
-export function placeNotes() {
-  const stage = $('stage');
-  if (!stage) return;
-  const box = stage.getBoundingClientRect();
-  // A short table (a small phone, the bank open) can push the top seats over the header, more so when they
-  // show their cards, and the bottom ones off the felt: they are nudged back in (by: how far they will move).
-  const shift = new Map();
-  for (const seat of stage.querySelectorAll('.table .seat')) {
-    const r = seat.getBoundingClientRect(),
-      was = parseFloat(seat.style.marginTop) || 0,
-      top = r.top - was,
-      bottom = r.bottom - was;
-    const up = box.top + 2 - top,
-      down = bottom - box.bottom + 2;
-    const want = up > 0 ? Math.round(up) : down > 0 ? -Math.round(Math.min(down, top - box.top - 2)) : 0;
-    if (want !== was) shift.set(seat, { want, by: want - was });
-  }
-  const rect = el => {
-    const r = el.getBoundingClientRect(),
-      seat = el.closest('.table .seat'),
-      m = seat && shift.get(seat);
-    return m
-      ? {
-          left: r.left,
-          right: r.right,
-          top: r.top + m.by,
-          bottom: r.bottom + m.by,
-          width: r.width,
-          height: r.height,
-        }
-      : r;
-  };
-  let changes = [];
-  if (stage.querySelector('.bubble,.resultcard')) {
-    const keep = [];
-    for (const [sel, w] of KEEP)
-      for (const el of stage.querySelectorAll(sel)) {
-        const r = rect(el);
-        if (r.width && r.height && (el.classList.contains('card') || el.textContent.trim()))
-          keep.push({ el, r, w });
-      }
-    changes = [placeResult(stage, box, keep), ...placeBubbles(stage, box, keep, rect)];
-  }
-  for (const [seat, m] of shift) seat.style.marginTop = m.want ? m.want + 'px' : '';
-  for (const f of changes) if (f) f();
-}
-if (typeof window !== 'undefined') window.addEventListener('resize', () => placeNotes());
-// The hand's result sits under the board. If a small screen leaves it no room there, it is drawn over your
-// cards or a seat, and goes after a few seconds so what is under it shows again.
-function placeResult(stage, box, keep) {
-  const el = stage.querySelector('.table .result'),
-    card = el && el.querySelector('.resultcard');
-  if (!card) return null;
-  const center = el.parentElement.getBoundingClientRect(),
-    w = el.offsetWidth,
-    h = el.offsetHeight;
-  const R = {
-    l: center.left + el.offsetLeft,
-    t: center.top + el.offsetTop,
-    r: center.left + el.offsetLeft + w,
-    b: center.top + el.offsetTop + h,
-  };
-  const fade =
-    cost(R, box, keep, g => g.el === el || el.contains(g.el) || g.el.classList.contains('pot')) > 60;
-  return () => card.classList.toggle('fade', fade);
-}
-// A bubble goes above the seat, over the speaker's own face-down cards, below the seat or beside it (your own:
-// beside your cards, or above them), whichever covers least, and keeps its spot while that spot is no worse,
-// so it doesn't hop about as the table changes under it.
-const TAIL = 7,
-  SPOT = new Map();
-function placeBubbles(stage, box, keep, rect) {
-  const placed = [],
-    changes = [];
-  for (const b of stage.querySelectorAll('.talk .bubble')) {
-    const me = b.classList.contains('hero-bubble'),
-      seat = stage.querySelector(me ? '#meSeat .me' : `.table .seat[data-i="${b.dataset.seat}"]`);
-    if (!seat) {
-      changes.push(() => {
-        delete b.dataset.tail;
-      });
-      continue;
-    }
-    const s = rect(seat),
-      plate = seat.querySelector('.plate'),
-      p = plate ? rect(plate) : s;
-    const hand = seat.querySelector(me ? '.hc' : '.mc'),
-      c = hand && hand.children.length ? rect(hand) : p;
-    const w = b.offsetWidth,
-      h = b.offsetHeight,
-      cx = (p.left + p.right) / 2,
-      at = b.parentElement.getBoundingClientRect();
-    // above or below: centred on the speaker, or reaching out to one side with the tail still on them
-    const across = (y, t) => [cx - w / 2, p.left, p.right - w].map(x => ({ x, y, t, ax: cx }));
-    const spots = me
-      ? [
-          { x: c.right + TAIL, y: c.top, t: 'left', ay: c.top + 14 },
-          { x: c.left - TAIL - w, y: c.top, t: 'right', ay: c.top + 14 },
-          ...across(c.top - TAIL - h, 'down'),
-        ]
-      : [
-          ...across(s.top - TAIL - h, 'down'),
-          ...across(p.top - TAIL - h, 'down'),
-          ...across(s.bottom + TAIL, 'up'),
-          { x: s.right + TAIL, y: p.top - h / 2, t: 'left', ay: p.top },
-          { x: s.left - TAIL - w, y: p.top - h / 2, t: 'right', ay: p.top },
-        ];
-    // the speaker's own face-down cards may be covered, nothing else of theirs
-    const own = g => g.w < 1 && seat.contains(g.el);
-    for (const o of spots) {
-      // slide along the table's edge rather than over it
-      if (o.ax != null) o.x = Math.max(box.left + 2, Math.min(box.right - 2 - w, o.x));
-      else o.y = Math.max(box.top + 2, Math.min(box.bottom - 2 - h, o.y));
-      const R = { l: o.x, t: o.y, r: o.x + w, b: o.y + h };
-      o.cost = cost(R, box, keep, own);
-      for (const q of placed) o.cost += 5 * cover(R, q);
-    }
-    let k = 0;
-    spots.forEach((o, j) => {
-      if (o.cost < spots[k].cost) k = j;
-    });
-    const key = b.dataset.bubbleUntil + '|' + b.dataset.seat,
-      was = SPOT.get(key);
-    if (was != null && spots[was].cost <= spots[k].cost + 50) k = was;
-    SPOT.delete(key);
-    SPOT.set(key, k);
-    if (SPOT.size > 40) SPOT.delete(SPOT.keys().next().value);
-    const o = spots[k],
-      left = Math.round(o.x - at.left) + 'px',
-      top = Math.round(o.y - at.top) + 'px';
-    const tail =
-      o.ax != null
-        ? ['--tx', Math.round(Math.max(12, Math.min(w - 12, o.ax - o.x))) + 'px']
-        : ['--ty', Math.round(Math.max(10, Math.min(h - 10, o.ay - o.y))) + 'px'];
-    changes.push(() => {
-      b.style.left = left;
-      b.style.top = top;
-      b.dataset.tail = o.t;
-      b.style.setProperty(...tail);
-    });
-    placed.push({ left: o.x, top: o.y, right: o.x + w, bottom: o.y + h });
-  }
-  return changes;
-}
-export function cardHTML(c, size, attrs = '') {
-  if (c === undefined) return `<div class="card ${size} empty"></div>`;
-  if (c === null) return `<div class="card ${size} back"${attrs}></div>`;
-  const s = suitOf(c),
-    red = s === 1 || s === 2;
-  return `<div class="card faceup ${size}${red ? ' red' : ''}" role="img" aria-label="${cardTxt(c)}"${attrs}><span class="r" aria-hidden="true">${rankStr(rankOf(c))}</span><span class="s" aria-hidden="true">${SUITS[s]}</span></div>`;
-}
+export const seatName = p => plain(p.kind === 'bot' ? p.name : nameOfUid(p.uid));
 export function myHoleCards() {
   const m = mySeat();
   if (m < 0) return null;
   if (M.host) return H[m] && H[m].length ? H[m] : null;
   return MYHOLE.hand === S.hand ? MYHOLE.c : null;
 }
-export function seatName(p) {
-  return p.kind === 'bot' ? p.name : nameOfUid(p.uid);
-}
-export const betHTML = (a, c, i) =>
-  `<div class="bet${i != null && GREW.has(i) ? ' pop' : ''}"${i != null ? ` data-bet-seat="${i}"` : ''}>${c ? miniStackC(c) : miniStack(a)}${fmt(a)}</div>`;
-// The clock along the bottom of the plate of the player to act, draining across the time they have.
-export function ringHTML() {
-  if (!S.deadline || !S.actMs) return '';
-  const left = S.deadline - Date.now();
-  if (left <= 0) return '<i class="ring done"></i>';
-  const gone = Math.max(0, S.actMs - left);
-  return `<i class="ring" data-turn="${S.turn}" style="animation-duration:${S.actMs}ms;animation-delay:-${Math.round(gone)}ms"></i>`;
-}
-// The dealer button and the blinds by a name (heads up the button is the small blind: D says it).
-export function marksHTML(i) {
-  if (i === S.dealer) return `<i class="dbtn">D</i>${i === S.bbPos ? bigBlind() : ''}`;
-  if (i === S.sbPos) return `<i class="blind sb" title="${tr('小盲')}">S</i>`;
-  return i === S.bbPos ? bigBlind() : '';
-}
-const bigBlind = () => `<i class="blind bb" title="${tr('大盲')}">B</i>`;
-// Where the seats go, in % of the table, going clockwise from the seat on your left.
-// Wide screens: round an ellipse, leaving the bottom middle for your own seat.
-// Phones: rows along the top and down both sides, clear of the board in the middle.
-const PHONE = {
-  // sides sit above (22%) and below (70%) the board, never level with it
-  0: [],
-  1: [[50, 13]],
-  2: [
-    [28, 13],
-    [72, 13],
+
+// ---- where everyone sits ----
+// In % of the table, going clockwise from the player on your left, for one to nine others: on a phone, in a window, and
+// on a phone on its side. All go into the page as variables and the stylesheet picks one (css/table.css).
+const PHONE = [
+  [],
+  [[50, 10]],
+  [
+    [27, 11],
+    [73, 11],
   ],
-  3: [
-    [18, 14],
-    [50, 12],
-    [82, 14],
+  [
+    [13, 23],
+    [50, 9.5],
+    [87, 23],
   ],
-  4: [
-    [9, 24],
-    [32, 12],
-    [68, 12],
-    [91, 24],
+  [
+    [12, 25],
+    [34, 9.5],
+    [66, 9.5],
+    [88, 25],
   ],
-  5: [
-    [9, 25],
-    [24, 12],
-    [50, 12],
-    [76, 12],
-    [91, 25],
+  [
+    [12, 75],
+    [12, 23],
+    [50, 9.5],
+    [88, 23],
+    [88, 75],
   ],
-  6: [
-    [9, 70],
-    [9, 24],
-    [30, 12],
-    [70, 12],
-    [91, 24],
-    [91, 70],
+  [
+    [12, 75],
+    [12, 23],
+    [33, 9.5],
+    [67, 9.5],
+    [88, 23],
+    [88, 75],
   ],
-  7: [
-    [9, 70],
-    [9, 25],
+  [
+    [12, 75],
+    [12, 27],
+    [29, 7.6],
+    [50, 7.6],
+    [71, 7.6],
+    [88, 27],
+    [88, 75],
+  ],
+  [
+    [12, 75],
+    [11, 28],
+    [18, 7.6],
+    [39.5, 7.6],
+    [60.5, 7.6],
+    [82, 7.6],
+    [89, 28],
+    [88, 75],
+  ],
+  [
+    [12, 88],
+    [10, 69.5],
+    [10, 28],
+    [26, 7.6],
+    [50, 7.6],
+    [74, 7.6],
+    [90, 28],
+    [90, 69.5],
+    [88, 88],
+  ],
+];
+const WIDE = [
+  [],
+  [[50, 11.5]],
+  [
+    [24, 14],
+    [76, 14],
+  ],
+  [
+    [8, 45],
+    [50, 11.5],
+    [92, 45],
+  ],
+  [
+    [8, 62],
     [27, 12],
-    [50, 12],
     [73, 12],
-    [91, 25],
-    [91, 70],
+    [92, 62],
   ],
-  8: [
-    [9, 70],
-    [9, 27],
-    [22, 11],
-    [41, 11],
-    [59, 11],
-    [78, 11],
-    [91, 27],
-    [91, 70],
+  [
+    [13, 75],
+    [8, 34],
+    [50, 11.5],
+    [92, 34],
+    [87, 75],
   ],
-  9: [
-    [11, 89],
-    [9, 68],
-    [9, 27],
-    [25, 11],
-    [50, 11],
-    [75, 11],
-    [91, 27],
-    [91, 68],
-    [89, 89],
+  [
+    [17.5, 78],
+    [7, 41],
+    [29, 12],
+    [71, 12],
+    [93, 41],
+    [82.5, 78],
   ],
-};
-export function seatPositions(n, heroSeated) {
-  const out = [],
-    count = heroSeated ? n - 1 : n;
-  // not seated: nobody sits at the bottom middle, so one more seat goes there
-  const phone = heroSeated ? PHONE[count] : [[50, 88], ...(PHONE[count - 1] || [])];
-  const first = heroSeated ? 1 : 0;
-  for (let k = first; k < n; k++) {
-    const j = k - first,
-      t = heroSeated
-        ? count === 1
-          ? Math.PI * 1.5
-          : Math.PI / 2 + 0.72 + ((2 * Math.PI - 1.44) * j) / (count - 1)
-        : Math.PI / 2 + (2 * Math.PI * j) / n;
-    const m = phone[j] || [50, 50];
-    out[k] = { x: 50 + 44 * Math.cos(t), y: Math.max(15, 48 + 35 * Math.sin(t)), mx: m[0], my: m[1] };
-  }
-  return out;
+  [
+    [17.5, 79],
+    [6.5, 47],
+    [22, 14],
+    [50, 11.5],
+    [78, 14],
+    [93.5, 47],
+    [82.5, 79],
+  ],
+  [
+    [18, 80],
+    [6, 53],
+    [14.5, 21],
+    [37, 11],
+    [63, 11],
+    [85.5, 21],
+    [94, 53],
+    [82, 80],
+  ],
+  [
+    [20, 81],
+    [7, 60],
+    [9.5, 30],
+    [28, 12],
+    [50, 11.5],
+    [72, 12],
+    [90.5, 30],
+    [93, 60],
+    [80, 81],
+  ],
+];
+// on a phone on its side you sit at the right, so there is a row of them under the board and a row over it: [x, over it]
+function lowPlace(k, n) {
+  const under = n < 3 ? 0 : Math.floor(n / 2),
+    over = n - under;
+  return k < under ? [(100 * (under - k - 0.5)) / under, false] : [(100 * (k - under + 0.5)) / over, true];
 }
-// Another player's seat: their two cards (face down, or shown), their plate (tap it for their stats) and under
-// it their bet, or what they last did. pos: where the seat goes, wide screens (x, y) and phones (mx, my).
-export function seatHTML(i, pos, compact) {
+// where a seat's bet lies: towards the middle of the table from it
+const inPhone = ([x, y], n) => {
+  if (y < 20) return [x + (50 - x) * (n > 7 ? 0.15 : 0.12), y + (n > 7 ? 13.9 : n > 6 ? 14.2 : 15)];
+  // the one at the foot of a table you watch: under the line that says who won
+  if (x > 21 && x < 79) return [x, y - 11.5];
+  // beside them, under the bets of the row at the top and clear of the line in front of you
+  return [x < 50 ? x + 19.5 : x - 19.5, y < 40 ? y + (n > 6 ? 1.5 : 6) : y > 80 ? y - 8 : y];
+};
+const inWide = ([x, y]) => {
+  const way = x < 50 ? 1 : -1;
+  // the pot stands under the middle seat: its bet lies beside it
+  if (Math.abs(x - 50) < 8) return [x + 10, y + 2];
+  if (y < 25) return [x + (50 - x) * 0.06, y + 18.8];
+  if (y > 70) return [x + 9 * way, y - 10];
+  return [x + 12.5 * way, y + (46 - y) * 0.4];
+};
+// n players; seated: you are one of them, at the bottom, and are not drawn here
+export function seatPlaces(n, seated) {
+  const count = seated ? n - 1 : n,
+    // watching: nobody is at the bottom, so one of them sits there
+    round = seated ? count : count - 1,
+    pick = (rows, foot) => (seated ? [] : [foot]).concat(rows[round] || []);
+  const phone = pick(PHONE, [50, 88]),
+    wide = pick(WIDE, [50, 84]);
+  return Array.from({ length: count }, (_, k) => {
+    const p = phone[k] || [50, 50],
+      w = wide[k] || p,
+      [lx, over] = lowPlace(k, count),
+      r = q => +q.toFixed(2),
+      css = (a, b, low) =>
+        `--x:${r(a[0])}%;--y:${r(a[1])}%;--wx:${r(b[0])}%;--wy:${r(b[1])}%;--lx:${r(lx)}%;--ly:${low}rem`;
+    return {
+      side: p[0] > 76 ? 'right' : p[0] < 24 ? 'left' : !seated && !k ? 'top foot' : 'top',
+      seat: css(p, w, over ? 0.02 : 2.76),
+      spot: css(inPhone(p, round), inWide(w), over ? 0.93 : 2.62),
+    };
+  });
+}
+
+// ---- the cards that win ----
+// The five cards of each winner, on each board: lifted off the felt while every other card on it goes dim.
+let HOT = null;
+function winningCards() {
+  if (S.street !== 'done' || S.board.length < 5) return null;
+  const boards = S.board2 && S.board2.length === 5 ? [S.board, S.board2] : [S.board],
+    hot = boards.map(() => new Set()),
+    m = mySeat();
+  S.seats.forEach((p, i) => {
+    const hole = p.shown || (i === m ? myHoleCards() : null);
+    if (!p.win || !hole || hole.length !== 2) return;
+    boards.forEach((b, k) => {
+      if (boards.length < 2 || (p.wb && p.wb[k] > 0)) for (const c of best5(hole.concat(b))) hot[k].add(c);
+    });
+  });
+  return hot.some(s => s.size) ? hot : null;
+}
+export const heat = (c, board) => {
+  if (!HOT || c == null) return '';
+  const on = board == null ? HOT.some(s => s.has(c)) : HOT[board] && HOT[board].has(c);
+  return on ? 'hot' : 'cold';
+};
+
+// ---- the player to act ----
+// They sit in front of a pale disc, which is their clock: it empties over the time they have and turns red for the last
+// ten seconds. A bot's stays whole.
+export function clockStyle() {
+  if (!S.deadline || !S.actMs) return null;
+  const gone = S.actMs - (S.deadline - Date.now());
+  return `--ms:${S.actMs}ms;--d:${-Math.round(Math.min(S.actMs, Math.max(0, gone)))}ms`;
+}
+function pieHTML() {
+  const clock = clockStyle();
+  return `<svg class="pie${clock ? ' runs' : ''}" data-turn="${S.turn}" viewBox="0 0 40 40"${clock ? ` style="${clock}"` : ''}><circle cx="20" cy="20" r="10" pathLength="100"/></svg>`;
+}
+export const dealerHTML = i =>
+  i === S.dealer && S.street !== 'idle' ? `<i class="dealer" title="${tr('庄位')}">D</i>` : '';
+
+// ---- a player ----
+function seatHTML(i, at) {
   const p = S.seats[i],
-    live = p.inHand && S.street !== 'idle';
-  const cls = ['seat'];
-  if (compact) cls.push('compact');
+    live = p.inHand && S.street !== 'idle',
+    open = live && !!p.shown && !p.folded,
+    name = seatName(p);
+  const cls = ['seat', at.side];
+  if (p.folded || p.leaving || isAway(p) || (!p.inHand && S.street !== 'idle')) cls.push('out');
+  if (open) cls.push('open');
   if (S.actor === i) cls.push('turn');
-  if (p.folded || p.leaving || (!p.inHand && S.street !== 'idle')) cls.push('dim');
   if (p.win) cls.push('win');
-  if (p.shown) cls.push('show');
   const cards =
     live && !p.folded
       ? [0, 1]
-          .map(k => {
-            const c = p.shown ? p.shown[k] : null;
-            return cardHTML(c, 'mini' + (c != null && HOT.has(c) && p.win ? ' hot' : ''), dealCard(i, k));
-          })
+          .map(k => cardHTML(open ? p.shown[k] : null, open ? heat(p.shown[k]) : '', dealCard(i, k)))
           .join('')
       : '';
-  const name = seatName(p);
-  const nameCls = `nm${p.kind === 'human' ? ' human' : ''}${[...name].length > 5 ? ' long' : ''}`;
-  const place = `--x:${pos.x.toFixed(2)}%;--y:${pos.y.toFixed(2)}%;--px:${pos.mx}%;--py:${pos.my}%`;
-  return `<div class="${cls.join(' ')}" data-i="${i}" style="${place}">
+  return `<div class="${cls.join(' ')}" data-i="${i}" style="${at.seat}">
+    <div class="sits" aria-hidden="true">${S.actor === i ? pieHTML() : ''}</div>
     <div class="mc">${cards}</div>
-    <div class="plate" data-seat="${i}" role="button" tabindex="0" aria-label="${tr('{name} 的资料', { name: esc(name) })}">${S.actor === i ? ringHTML() : ''}
-      <div class="${nameCls}">${live ? marksHTML(i) : ''}<span>${esc(name)}</span></div>
-      <div class="stk">${topChip(p.stack)}<span class="num" data-n="${p.stack}">${fmt(p.stack)}</span></div>
-    </div>
-    ${seatNoteHTML(p, i)}
+    ${mugHTML(bookKey(p), {
+      attrs: ` data-seat="${i}" data-home="${i}" aria-label="${tr('{name} 的数据', { name: esc(name) })}"`,
+    })}${live ? dealerHTML(i) : ''}
+    <div class="nm">${esc(name)}</div>
+    <div class="stk"><span class="num" data-n="${p.stack}">${fmt(p.stack)}</span></div>
   </div>`;
 }
-// Under a seat: their run-it-twice vote, their clock while they think, their bet, or what they last did.
-function seatNoteHTML(p, i) {
+// In front of a player: their bet, or in a word where they stand.
+export const betHTML = (p, i) =>
+  `<div class="bet${GREW.has(i) ? ' pop' : ''}" data-bet-seat="${i}">${chipsHTML(p.betChips)}<span class="num">${fmt(p.bet)}</span></div>`;
+function spotHTML(i, at) {
+  const p = S.seats[i];
+  return `<div class="spot ${at.side}" style="${at.spot}">${p.bet > 0 ? betHTML(p, i) : `<span>${esc(standing(p, i))}</span>`}</div>`;
+}
+function standing(p, i) {
   const R = S.runout;
-  if (R && R.stage === 'vote' && R.voters.includes(i)) {
-    const v = R.votes[i];
-    return `<div class="act vote">${v ? (v === 2 ? tr('选：跑两次') : tr('选：跑一次')) : tr('选择中…')}</div>`;
-  }
-  if (S.actor === i && S.deadline && p.kind === 'human')
-    return `<div class="act">${tr('思考中')} ${cdSpan(S.deadline)}</div>`;
-  if (p.bet > 0 && !p.shown) return betHTML(p.bet, p.betChips, i);
-  const said = tx(p.shown ? p.handName : p.last) || (p.qBuy ? tr('买入待生效') : '');
-  return `<div class="act">${esc(said) || '&nbsp;'}</div>`;
+  if (R && R.stage === 'vote' && R.voters.includes(i))
+    return !R.votes[i] ? tr('正在选择') : R.votes[i] === 2 ? tr('发两次') : tr('发一次');
+  if (p.folded) return '';
+  // on two boards the lines under them say which hand won, and at a full table there is no room
+  if (S.street === 'done') return p.shown && !S.board2 && N() < 9 ? tx(p.handName) : '';
+  if (isAway(p)) return tr('离线');
+  if (p.inHand && p.allIn) return tr('全下');
+  if (p.qBuy) return tr('买入待生效');
+  return tx(p.last);
 }
-// The winners' best five cards at a showdown, lit up on the board and in their hands.
-export let HOT = new Set();
-function winningCards() {
-  const hot = new Set();
-  if (S.street !== 'done' || S.board.length < 5 || S.board2) return hot;
-  const m = mySeat();
-  S.seats.forEach((p, i) => {
-    if (!p.win) return;
-    const hole = p.shown || (i === m ? myHoleCards() : null);
-    if (hole && hole.length === 2) (best5(hole.concat(S.board)) || []).forEach(c => hot.add(c));
-  });
-  return hot;
-}
-// the result card pops up over the felt once per hand and stays until the next hand is dealt
-let RC_AT = 0,
-  RC_HAND = -1;
-export function resultCardHTML() {
-  if (!S.msg.length) return '';
-  if (RC_HAND !== S.hand) {
-    RC_HAND = S.hand;
-    RC_AT = Date.now();
-  }
-  const age = Date.now() - RC_AT;
-  const lines = S.msg.slice(0, 3).map(t => names(tx(t)));
-  return `<div class="resultcard" style="--age:-${age}ms">${lines[0]}${lines.length > 1 ? `<small>${lines.slice(1).join('<br>')}</small>` : ''}</div>`;
-}
+
+// ---- the middle ----
 export function renderTable() {
   sync();
   const m = mySeat(),
     seated = m >= 0,
     n = N(),
-    compact = n > 7;
-  const pos = seatPositions(Math.max(n, 1), seated);
-  const tb = $('table');
-  tb.classList.toggle('big', compact);
-  tb.classList.toggle('seated', seated);
-  // someone sits at the top middle (an odd number of others round the ellipse): the board moves down for their bets
-  tb.classList.toggle('topmid', seated && (n - 1) % 2 === 1);
+    places = seatPlaces(n, seated),
+    tb = $('table');
   HOT = winningCards();
+  tb.classList.toggle('many', n > 7);
+  // each seat keeps its place in the page whether it has something in front of it or not, so nothing moves up
   let seats = '';
-  for (let k = seated ? 1 : 0; k < n; k++) {
-    const i = seated ? (m + k) % n : k;
-    seats += seatHTML(i, pos[k], compact);
-  }
-  const talk = S.seats.map((p, i) => bubbleHTML(p, i, i === m ? 'hero-bubble' : '')).join('');
-  draw(tb, `${centerHTML(m)}${seats}<div class="talk">${talk}</div>`);
-  renderProfile();
+  places.forEach((at, k) => {
+    const i = seated ? (m + k + 1) % n : k;
+    seats += seatHTML(i, at) + spotHTML(i, at);
+  });
+  draw(
+    tb,
+    `${frontHTML(m)}${centerHTML(m)}${seats}<div class="talk">${S.seats.map((p, i) => bubbleHTML(p, i, i === m)).join('')}</div>`,
+  );
   settle();
 }
-// The middle of the table: the pot, the board (two boards when it is run twice) and under them a note on what
-// the table is waiting for, or the hand's result.
+// Your clock: a line along the edge of your side of the table, which is a round of paper (--round in css/tokens.css).
+function frontHTML(m) {
+  if (m < 0 || S.actor !== m) return '';
+  const clock = clockStyle(),
+    line = (cls, box, d) =>
+      `<svg class="front ${cls}${clock ? ' runs' : ''}" data-turn="${S.turn}" viewBox="${box}" aria-hidden="true"${clock ? ` style="${clock}"` : ''}><path pathLength="100" d="${d}"/></svg>`;
+  return (
+    line('phone', '-400 0 800 80', 'M-240 39.5A750 750 0 0 1 240 39.5') +
+    line('wide', '-500 0 1000 60', 'M-400 36.7A2200 2200 0 0 1 400 36.7') +
+    line('low', '0 -200 60 400', 'M26.7 177A600 600 0 0 1 26.7 -177')
+  );
+}
 function centerHTML(m) {
   const R = S.runout,
-    twice = R && R.times === 2 && R.stage !== 'vote';
-  const board = `<div class="board${twice ? ' one' : ''}${HOT.size ? ' showdown' : ''}">${twice ? '<span class="bl">1</span>' : ''}${boardCardsHTML(S.board, 'a', twice ? 'bd sm' : 'bd')}</div>`;
-  const board2 = twice
-    ? `<div class="board two"><span class="bl">2</span>${boardCardsHTML(S.board2 || R.base, 'b', 'bd sm')}</div>`
-    : '';
-  const result = `<div class="result${S.street === 'done' ? ' done' : ''}">${centerNote(m)}</div>`;
-  return `<div class="center${twice ? ' twice' : ''}">${potHTML(twice)}${board}${board2}${result}</div>`;
+    twice = !!R && R.times === 2 && R.stage !== 'vote',
+    // once it is over: what was won, without the bet nobody called
+    pot = S.street === 'done' ? S.seats.reduce((a, p) => a + (p.gw || 0), 0) : potTotal();
+  const row = (cards, key, k) =>
+    `<div class="board${twice ? (k ? ' two' : ' one') : ''}">${Array.from({ length: 5 }, (_, j) =>
+      cardHTML(cards[j], heat(cards[j], k), cards[j] != null ? flipCard(key, j) : ''),
+    ).join('')}</div>`;
+  return `<div class="center${twice ? ' twice' : ''}">
+    <div class="pot">${pot ? `<span>${tr('底池')}</span><span class="num" data-n="${pot}">${fmt(pot)}</span>` : ''}</div>
+    ${row(S.board, 'a', 0)}${twice ? row(S.board2 || R.base, 'b', 1) : ''}
+    <div class="note" role="status">${noteHTML(m)}</div>
+  </div>`;
 }
-function potHTML(twice) {
+// Under the board: what the table is waiting for, how the hand ended, or just the name printed on the felt.
+function noteHTML(m) {
   const R = S.runout;
-  const street =
-    R && R.stage !== 'vote' && R.stage
-      ? tr('全下') + ' · ' + (R.times === 2 ? tr('跑两次') : tr('跑一次'))
-      : tr(STREET_CN[S.street] || '');
-  const chips = twice ? '' : pilesC(S.potChips, { size: 13, max: 5 }) + potStack(S.potChips);
-  const pot = potTotal();
-  return `<div class="pot">${chips}<span>${street}</span>${tr('底池')} <b class="num" data-n="${pot}">${fmt(pot)}</b></div>`;
+  if (!M.ready) return tr('正在连接');
+  if (S.street === 'done' && S.msg.length) return resultHTML();
+  if (R && R.stage === 'vote')
+    return m >= 0 && R.voters.includes(m) && !R.votes[m]
+      ? tr('剩下的牌发几次？{s} 秒', { s: cdSpan(R.deadline) })
+      : tr('等待其他玩家选择');
+  if (S.street === 'idle' && S.mode === 'online') return tr('满两人后开始');
+  if (S.street === 'idle' && S.closing) return tr('今日已结束');
+  // your own action shows before the server has answered; when that takes long, say so
+  if (!M.host && SUBMITTED === S.turn && M.offline) return tr('恢复连接后会提交你的选择');
+  return '<span class="mark" aria-hidden="true">Surpr!se</span>';
 }
-// Five places on a board: its cards so far, turning over as they come (flipCard), the rest empty.
-function boardCardsHTML(cards, key, size) {
-  let out = '';
-  for (let k = 0; k < 5; k++) {
-    const c = cards[k];
-    out += cardHTML(c, size + (c != null && HOT.has(c) ? ' hot' : ''), c != null ? flipCard(key, k) : '');
-  }
-  return out;
+// How the hand ended: who won what, and with which cards. The dealer's lines are Chinese and name you by your id.
+function resultHTML() {
+  const lines = S.msg.slice(0, 4).map(t =>
+    names(tx(t.replaceAll(`@@${M.me}@@`, tr('你'))))
+      .replace(/\u{1F916}\uFE0F?\s*/gu, '')
+      .replace(/(^| · )You (win|take)s /, '$1You $2 ')
+      .replace(/(^| · |、)你 /, m => m.slice(0, -1)),
+  );
+  if (S.board2) return `<div class="won two">${lines.map(t => `<small>${t}</small>`).join('')}</div>`;
+  const [head, ...how] = lines[0].split(/ · |，|; /),
+    w = S.seats.find(p => p.win && p.shown);
+  // the winner's hand with its cards, where they were shown
+  const hand = w && S.board.length === 5 ? handText(w.shown.concat(S.board)) : how.join(' · ');
+  // the amount at the end of it in the figures of the table
+  const said = head.replace(/[\d,]+$/, n => `<span class="num">${n}</span>`);
+  return `<div class="won"><b>${said}</b>${[hand, ...lines.slice(1)]
+    .filter(Boolean)
+    .map(t => `<small>${t}</small>`)
+    .join('')}</div>`;
 }
-function centerNote(m) {
-  const R = S.runout;
-  if (!M.ready) return tr('正在等待连接...');
-  if (S.street === 'done') return resultCardHTML();
-  if (R && R.stage === 'vote') return tr('正在等待选择...');
-  if (!M.host && SUBMITTED >= 0 && SUBMITTED < S.turn) return ''; // your action, shown before the server has answered
-  if ((R && R.stage === 'deal') || (S.actor < 0 && S.street !== 'idle')) return tr('正在等待发牌…');
-  if (!M.host && SUBMITTED === S.turn) return M.server ? tr('提交中…') : tr('正在等待房主响应...');
-  if (S.street === 'idle') return S.mode === 'online' ? tr('正在等待玩家...') : tr('正在等待开局...');
-  if (m >= 0 && S.seats[m].inHand && !S.seats[m].folded && !myHoleCards()) return tr('正在等待发牌…');
-  return '';
-}
-// A player's card: tap a seat for the same stats popup as the lobby's 查看数据, without the name being tappable.
-// Regular tables and friend rooms read today's stats from the database (/stats); a practice table, which has no
-// database, shows this session's own counts. PVIEW: '' for the cards, or the card whose explanation is open.
-let PVIEW = '',
-  PDATA = { key: null, data: undefined };
-export function setProfileView(v) {
-  PVIEW = v || '';
-}
-export function setProfileData(key, data) {
-  PDATA = { key, data };
-}
-export const profileLive = () => !!(M.server && (M.solo || M.mode === 'online'));
-export function profileHTML() {
-  if (!PROFILE || !S) return '';
-  const p = S.seats.find(q => bookKey(q) === PROFILE);
-  if (!p) return '';
-  const live = profileLive(),
-    own = (S.stats || {})[PROFILE];
-  const data = live ? (PDATA.key === PROFILE ? PDATA.data : undefined) : own && own.hands ? own : null;
-  // a bot's card says how it plays, under its avatar
-  const about =
-    p.kind === 'bot' && BOT_BLURB[p.id]
-      ? `<p class="name-note bot-blurb"><span class="bot-av" aria-hidden="true">${avatarOf(p)}</span>${esc(tr(BOT_BLURB[p.id]))}</p>`
-      : '';
-  const inner = PVIEW
-    ? statView({
-        k: PVIEW,
-        data,
-        today: live,
-        foot: `<button type="button" class="go plain" data-pstat="">${tr('返回')}</button>`,
-      })
-    : statsView({
-        tag: `<span class="greet tag">${esc(seatName(p))}</span>`,
-        data,
-        today: live,
-        about,
-        card: k => `data-pstat="${k}"`,
-        foot: `<button type="button" class="go plain" data-profile-close="1">${tr('返回')}</button>`,
-      });
-  return `<button type="button" class="usernamePopup-bg" data-profile-close="1" aria-label="${tr('关闭')}"></button>
-    <div class="usernamePopup-card seatcard" role="dialog" aria-modal="true" aria-labelledby="usernamePopupTitle">${inner}</div>`;
-}
-export function renderProfile() {
-  const el = $('seatPopup');
-  if (!el) return;
-  const h = M.mode ? profileHTML() : '';
-  el.hidden = !h;
-  draw(el, h);
+
+// What a player says, by their seat. It pops in when first drawn and stays until it runs out (notes.js places it).
+function bubbleHTML(p, i, me) {
+  if (!p.say || p.say.until <= Date.now()) return '';
+  return `<div class="bubble${me ? ' mine' : ''}" data-seat-of="${i}" data-bubble-until="${p.say.until}">${esc(tx(p.say.t))}</div>`;
 }

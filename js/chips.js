@@ -1,30 +1,4 @@
 // Chips are the money: physical chip counts, exact payments, change and tidying. No DOM, no state.
-import { BUY, BUY_SET, DENOMS } from './config.js';
-
-const RACK = BUY_SET.reduce((s, [v, n]) => s + v * n, 0);
-export function chipBreakdown(a) {
-  a = Math.max(0, Math.floor(a));
-  const sets = Math.floor(a / RACK);
-  let rem = a - sets * RACK;
-  const out = { 25: 0, 10: 0, 5: 0, 1: 0 };
-  BUY_SET.forEach(([v, n]) => (out[v] += n * sets));
-  for (const [v] of DENOMS) {
-    const k = Math.floor(rem / v);
-    out[v] += k;
-    rem -= k * v;
-  }
-  return out;
-}
-export function greedy(a) {
-  const out = { 25: 0, 10: 0, 5: 0, 1: 0 };
-  for (const [v] of DENOMS) {
-    const k = Math.floor(a / v);
-    out[v] += k;
-    a -= k * v;
-  }
-  return out;
-}
-export const CCLS = { 1: 'w', 5: 'r', 10: 'b', 25: 'g' };
 export const DV = [25, 10, 5, 1];
 export const Z = () => ({ 1: 0, 5: 0, 10: 0, 25: 0 });
 export const csum = c => (c ? (c[1] || 0) + 5 * (c[5] || 0) + 10 * (c[10] || 0) + 25 * (c[25] || 0) : 0);
@@ -40,7 +14,6 @@ export function greedyC(x) {
   }
   return c;
 }
-export const BUY_CHIPS = () => chipBreakdown(BUY);
 // A top-up or a cash-out is paid in 25s (a first buy-in is the usual mix: addBought).
 export function chipsOf25(amt) {
   const out = Z();
@@ -101,20 +74,14 @@ export function payChips(p, amt, picked) {
   }
   return takeChips(c, amt);
 }
-export function giveChips(p, amt) {
-  p.stack += amt;
-  cadd(p.chips, greedyC(amt));
-}
 // pay a winner out of the pot's own chips: win ten 10s, keep ten 10s
 export function giveFromPot(p, amt, pool) {
   p.stack += amt;
   p.won = (p.won || 0) + amt;
   cadd(p.chips, takeChips(pool, amt));
 }
-// 整理筹码: rebuild a stack into the buy-in mix (白10 红6 蓝6 绿4 per 200) so it can be bet in small steps
-// 整理筹码: whatever the stack holds, rebuild it as 白10 红6 蓝6 first, the rest in 绿25;
-// a remainder too small for a 25 tops up the smaller chips. Small chips are merged upward and big
-// ones broken down as needed — only the total is kept.
+// 整理筹码: whatever the stack holds, rebuild it as 白10 红6 蓝6 first (small steps to bet in), the rest in 绿25; a
+// remainder too small for a 25 tops up the smaller chips. Only the total is kept.
 export const TIDY_KEEP = [
   [1, 10],
   [5, 6],

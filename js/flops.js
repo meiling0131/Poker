@@ -12,7 +12,6 @@ import { maxRaiseTo } from './table.js';
 // 0 air · 1 overcards or an ace · 2 gutshot · 3 flush draw or open-ended straight draw · 4 combo draw, or a pair with
 // a flush or open-ended draw · 5 a weak pair (middle, bottom, under the top card) · 6 top pair, kicker below a jack ·
 // 7 overpair, or top pair with a jack or better · 8 two pair · 9 set or trips · 10 straight or flush · 11 full house+
-export const CATS = 12;
 export function handCategory(hole, board) {
   const all = hole.concat(board),
     made = Math.floor(best7(all) / Math.pow(16, 5));
@@ -98,7 +97,6 @@ function decoded() {
   }
   return DEC;
 }
-export const hasFlops = () => !!decoded();
 
 // the decision on the flop, in the solver's terms: '' out of position first, 'x' checked to, 'b33' facing a bet,
 // 'xb33' facing a bet after checking, 'b33r' facing a raise over my bet, 'xb33r' facing a check-raise

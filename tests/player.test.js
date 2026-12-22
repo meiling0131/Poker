@@ -28,7 +28,10 @@ test('a new name writes a player at 1000, and the token has to match to read it 
   assert.deepEqual(made.player, { id: UID, name: '林', balance: 1000 });
   assert.notEqual(players(db)[0].token_hash, TOKEN);
   assert.equal(await getPlayer(db, UID, OTHER), null);
-  assert.deepEqual(await getPlayer(db, UID, TOKEN), { id: UID, name: '林', balance: 1000, old: false });
+  const row = { id: UID, name: '林', balance: 1000, table: 0, old: false };
+  assert.deepEqual(await getPlayer(db, UID, TOKEN), row);
+  db.sql.prepare('UPDATE players SET table_chips = 412').run(); // left on a table: the lobby offers the way back
+  assert.equal((await getPlayer(db, UID, TOKEN)).table, 412);
   setBalance(db, 800);
   const renamed = await setPlayer(db, UID, TOKEN, '梅');
   assert.equal(renamed.created, false);
@@ -37,6 +40,13 @@ test('a new name writes a player at 1000, and the token has to match to read it 
   assert.equal(players(db)[0].balance, 800);
   assert.equal((await setPlayer(db, UID, TOKEN, '周')).error, 'once');
   assert.equal(players(db)[0].name, '#梅');
+});
+
+test('a name has to be text', async () => {
+  const db = fakeD1();
+  for (const name of [{ a: 1 }, ['林'], 7, true, null, undefined])
+    assert.equal((await setPlayer(db, UID, TOKEN, name)).error, 'name');
+  assert.equal(players(db).length, 0);
 });
 
 test('a new player gets one completed 1,000 cash row from the bank', async () => {
@@ -118,6 +128,27 @@ test('the worker get and set routes talk to the database', async () => {
     6,
     'the first request of the day adds the bots',
   );
+});
+
+test('the player routes say so when the database does not answer, in a form the page can read', async () => {
+  const fail = async () => {
+    throw new Error('D1_ERROR');
+  };
+  const st = { bind: () => st, first: fail, all: fail, run: fail };
+  const env = { DB: { prepare: () => st, batch: fail } };
+  for (const [path, body] of [
+    ['/player/get', { uid: UID, token: TOKEN }],
+    ['/player/set', { uid: UID, token: TOKEN, name: '林' }],
+    ['/player/stats', { uid: UID, token: TOKEN }],
+  ]) {
+    const res = await worker.fetch(
+      new Request(`http://127.0.0.1${path}`, { method: 'POST', body: JSON.stringify(body) }),
+      env,
+    );
+    assert.equal(res.status, 503, path);
+    assert.deepEqual(await res.json(), { ok: false, error: 'database' });
+    assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  }
 });
 
 test('/d1 and /audit answer only on localhost with LOCAL_DEV=1 (.dev.vars); the live site gets a 404', async () => {

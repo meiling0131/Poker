@@ -1,47 +1,32 @@
-// Chip artwork as HTML strings.
-import { CCLS, DV, chipBreakdown, greedy } from '../chips.js';
-import { DENOMS } from '../config.js';
+// Chips: discs of cut paper (css/pieces.css), one lying over the other. The money they stand for is in chips.js.
+import { DV, greedyC } from '../chips.js';
+import { tr } from '../i18n.js';
 
-export const chipEl = (cls, size) => `<i class="chip-d ${cls}"${size ? ` style="--cs:${size}px"` : ''}></i>`;
-export function piles(amount, { size = 18, max = 8, mode = 'mix' } = {}) {
-  const b = mode === 'mix' ? chipBreakdown(amount) : greedy(amount);
-  return `<div class="piles">${DENOMS.filter(([v]) => b[v] > 0)
-    .map(([v, c]) => {
-      const n = b[v],
-        shown = Math.min(n, max);
-      return `<div class="pile" title="${v} × ${n}"><div class="col">${chipEl(c, size).repeat(shown)}</div><span class="n">×${n}</span></div>`;
-    })
-    .join('')}</div>`;
+const disc = (d, k) => `<i class="disc d${d}" style="--k:${k}"></i>`;
+
+// A bet on the felt: three of its chips at most, the big ones at the bottom.
+export function chipsHTML(c) {
+  const list = [];
+  for (const d of DV) for (let k = 0; k < Math.min((c && c[d]) || 0, 2) && list.length < 3; k++) list.push(d);
+  if (list.length === 2 && list[0] === list[1] && c[list[0]] > 2) list.push(list[0]);
+  return list.length
+    ? `<span class="chips" style="--k:${list.length - 1}">${list.map(disc).join('')}</span>`
+    : '';
 }
-export function miniStack(amount) {
-  const b = greedy(amount),
-    list = [];
-  for (const [v, c] of DENOMS) {
-    for (let k = 0; k < Math.min(b[v], 2) && list.length < 3; k++) list.push(c);
-  }
-  return `<span class="stackchips">${list.map(c => chipEl(c)).join('')}</span>`;
+export const amountChips = n => chipsHTML(greedyC(n));
+
+// How high a stack of n is drawn: it grows ever slower, so a big one still fits and a small one still shows.
+const height = (n, most) => Math.min(most, Math.max(1, Math.round(Math.sqrt(n) * 1.35)));
+// Your chips of one kind: tap to put one on the table.
+export function towerHTML(d, n, live) {
+  const m = n > 0 ? height(n, 5) : 0;
+  return `<button type="button" class="tower${m ? '' : ' none'}" data-push="${d}" style="--k:${Math.max(0, m - 1)}"${live && m ? '' : ' disabled'} aria-label="${tr('面值 {d}，{n} 枚', { d, n })}">${Array.from({ length: m }, (_, k) => disc(d, k)).join('')}<b>${d}</b><small>${m ? `×${n}` : ''}</small></button>`;
 }
-export function pilesC(c, { size = 16, max = 6, cls = '' } = {}) {
-  return `<div class="piles ${cls}">${DV.filter(d => c && c[d] > 0)
+// The chips you are putting in: tap one to take it back.
+export const pushedHTML = c =>
+  DV.filter(d => c[d] > 0)
     .map(
       d =>
-        `<div class="pile" title="${d} × ${c[d]}"><div class="col">${chipEl(CCLS[d], size).repeat(Math.min(c[d], max))}</div><span class="n">×${c[d]}</span></div>`,
+        `<button type="button" class="pushed" data-pull="${d}" style="--k:${height(c[d], 5) - 1}" aria-label="${tr('拿回一枚 {d}', { d })}">${Array.from({ length: height(c[d], 5) }, (_, k) => disc(d, k)).join('')}<b>${d}</b><small>${c[d] > 1 ? `×${c[d]}` : ''}</small></button>`,
     )
-    .join('')}</div>`;
-}
-export function miniStackC(c) {
-  const list = [];
-  for (const d of DV) {
-    for (let k = 0; k < Math.min((c && c[d]) || 0, 2) && list.length < 3; k++) list.push(CCLS[d]);
-  }
-  return `<span class="stackchips">${list.map(x => chipEl(x)).join('')}</span>`;
-}
-export function topChip(amount) {
-  for (const [v, c] of DENOMS) if (amount >= v) return chipEl(c);
-  return '';
-}
-// the pot seen from the side (phones, where the face-on piles have no room): a column of discs per denomination
-export function potStack(c) {
-  const cols = DV.filter(d => c && c[d] > 0);
-  return `<span class="potstack" aria-hidden="true">${cols.map(d => `<span class="pcol ${CCLS[d]}">${'<i class="disc"></i>'.repeat(Math.min(c[d], 8))}</span>`).join('')}</span>`;
-}
+    .join('');

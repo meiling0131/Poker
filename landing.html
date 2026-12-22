@@ -1,142 +1,127 @@
 <!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#061c18">
+<meta name="theme-color" content="#20694b">
+<title>Surpr!se Poker</title>
+<script>
+// an invite goes straight to its room
+if (/[?&](room|server)=/.test(location.search)) location.replace('./game' + location.search + location.hash);
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<script>
-const params = new URLSearchParams(location.search);
-if (params.has('room') || params.has('server')) {
-  location.replace('./game.html' + location.search + location.hash);
-}
-</script>
-<title>Surpr!se Poker · Texas Hold’em</title>
+<link rel="preload" href="fonts/figures-700.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="css/tokens.css?v=08838b10">
 <style>
+/* The same table as in the lobby (css/lobby.css), seen from further back: the name, the six over its edge, one button. */
 *{box-sizing:border-box}
-:root{color-scheme:dark;--gold:#f6d295;--paper:#fff9eb}
-body{margin:0;background:#041713;color:var(--paper);font:15px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
-main{min-height:100svh;display:flex;flex-direction:column;justify-content:space-between;isolation:isolate;position:relative;overflow:hidden;padding:0 6vw}
-.scene,.scene:after,.scene img{position:absolute;inset:0;height:100%;width:100%}
-.scene{z-index:-1;background:#073a2e}
-.scene img{opacity:0;transition:opacity .55s;object-fit:cover;object-position:72% center}
-.scene img.on{opacity:1}
-.scene:after{content:"";background:linear-gradient(90deg,#02120ffa 0%,#031c18da 21%,transparent 56%),linear-gradient(#01151291,transparent 23% 75%,#011512cb)}
-header,footer,nav,button,a,.tools{display:flex;align-items:center}
-header,footer{justify-content:space-between;min-height:96px}
-header{border-bottom:1px solid;border-image:linear-gradient(90deg,#fff3,transparent 53%) 1}
-.brand{font:700 21px Georgia,serif;letter-spacing:.04em}
-.gilt,.brand span{color:var(--gold)}
-button,a{color:inherit;cursor:pointer;border:0;font:inherit;text-decoration:none;background:none;justify-content:center;gap:9px;transition:.2s}
-button:hover{color:var(--gold);background:#ffffff12}
-button{min-height:44px;border-radius:28px}
-.tools{gap:24px}
-svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.hero{padding:4vh 0}
-.kicker{letter-spacing:.42em;color:var(--gold);font:18px Georgia;display:flex;align-items:center;gap:15px}
-.kicker:before{content:"";width:52px;height:1px;background:var(--gold)}
-h1{font:normal clamp(78px,9.2vw,165px)/.92 Georgia,serif;letter-spacing:-.065em;margin:24px 0 42px}
-h1 i{color:var(--gold);font-weight:400}
-a{width:212px;height:58px;background:linear-gradient(105deg,#ffe3ae,#e9b666);color:#261c0e;border-radius:30px;font-weight:700;font-size:17px;gap:32px;box-shadow:0 8px 32px #0003}
-a:hover{transform:translateY(-3px);filter:brightness(1.08)}
-footer{font:13px ui-monospace,monospace;letter-spacing:.11em}
-nav{gap:12px}
-.round{border:1px solid #fff5;width:46px;height:46px;background:#02181338}
-#view{margin-right:10px}
-meter{width:96px;height:2px;appearance:none;background:#ffffff40;border:0;vertical-align:middle;margin:0 14px}
-meter::-webkit-meter-bar{background:transparent;border:none}
-meter::-webkit-meter-optimum-value{background:var(--gold)}
-dialog{max-width:min(90vw,400px);background:#0d2d26;color:var(--paper);border:1px solid #ebcb8355;border-radius:20px;padding:26px;line-height:1.8}
-dialog::backdrop{background:#010e0bcc}
-dialog h2{margin:0;color:var(--gold)}
-dialog button{width:100%;background:#ffffff12}
-@media(min-aspect-ratio:19/10){.scene img{object-fit:contain;object-position:right}.scene:after{background:linear-gradient(90deg,#031a16 27%,transparent 64%)}}
-@media(max-aspect-ratio:6/5){
- .scene{height:65%;top:4%;background:none}
- .scene img{object-fit:cover;object-position:79% center}
- .scene:after{background:linear-gradient(#041713 0%,transparent 25% 60%,#041713 100%)}
- header,footer{min-height:72px}
- .hero{margin-top:auto;padding:33svh 0 2vh}
- h1{font-size:clamp(60px,11vw,94px);margin:16px 0 24px}
- .kicker{font-size:14px}
- .brand{font-size:17px}.tools{gap:8px;font-size:13px}
- .round{width:40px;height:40px;min-height:40px}
+html{background:var(--felt)}
+body{margin:0;color:var(--f-ink);font:var(--t)/1.5 var(--sans);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+main{position:fixed;inset:0;overflow:hidden;--at:calc(100*var(--vh) - 2.7rem);--m:1.32rem;--gap:.95rem;--round:7.5rem;--bend:.0602rem}
+button,a{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;text-decoration:none}
+:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:.06rem}
+#help{position:absolute;z-index:2;top:calc(var(--top) + .06rem);right:calc(var(--right) + .1rem);min-width:max(44px,.5rem);height:max(44px,.48rem);padding:0 .12rem;font-size:var(--t-l)}
+h1{position:absolute;left:0;right:0;top:0;height:calc(var(--at) - .72*var(--m));margin:0;display:grid;place-items:center;font:700 .96rem/1 var(--fig);letter-spacing:-.025em}
+.crowd{position:absolute;left:50%;top:var(--at)}
+.crowd>div{position:absolute;left:calc(var(--k)*var(--gap));top:calc(var(--k)*var(--k)*var(--bend));translate:-50% var(--up)}
+.mug{display:block;width:var(--m);height:var(--m);animation:rise .5s cubic-bezier(.2,.9,.3,1.12) calc(.12s + var(--i)*70ms) backwards}
+.mug svg{display:block;width:100%;height:100%;overflow:visible}
+.mug.free path{fill:none;stroke:var(--f-ink);stroke-opacity:.62;stroke-width:2.6;stroke-dasharray:6.5 6.5;stroke-linecap:round}
+.crowd .mug:active{--awake:none;--glad:inline}
+@keyframes rise{from{translate:0 80%}}
+.hill{position:absolute;left:50%;top:var(--at);width:calc(2*var(--round));height:calc(2*var(--round));margin-left:calc(-1*var(--round));border-radius:50%;background:var(--page)}
+.foot{position:absolute;left:0;right:0;top:calc(var(--at) + .62rem);display:grid;justify-items:center;gap:.16rem;color:var(--p-ink-2);text-align:center}
+.foot p{margin:0;font-size:max(12px,.145rem)}
+.foot a{width:min(3.46rem,100% - .44rem);height:.62rem;display:grid;place-items:center;border-radius:var(--r);background:var(--p-ink);color:var(--p-on-ink);font-size:max(15px,.18rem);font-weight:600}
+.foot a:active{scale:.985}
+dialog{width:min(4.6rem,100vw);max-width:none;margin:auto auto 0;padding:.26rem .24rem calc(max(var(--bottom),.12rem) + .12rem);border:0;border-radius:.24rem .24rem 0 0;background:var(--paper);color:var(--text);font-size:max(14px,.155rem);line-height:1.65}
+dialog::backdrop{background:rgb(12 22 17/.5)}
+dialog h2{margin:0 0 .12rem;font-size:max(18px,.22rem);line-height:1.3}
+dialog p{margin:0 0 .12rem;color:var(--text-2)}
+dialog button{width:100%;height:max(44px,.54rem);margin-top:.08rem;border-radius:var(--r);background:var(--text);color:var(--paper);font-weight:600}
+@media (hover:hover){.crowd .mug:hover{--awake:none;--glad:inline}}
+@media (min-width:900px) and (min-height:501px){
+  main{--at:calc(100*var(--vh) - 2.86rem);--m:2.5rem;--gap:1.8rem;--round:28rem;--bend:.0579rem}
+  h1{font-size:2.5rem}
+  .foot{top:calc(var(--at) + .72rem);gap:.2rem}
+  .foot a{width:3.4rem;height:.7rem;font-size:.2rem}
+  .foot p{font-size:.16rem}
+  #help{right:.3rem;top:.2rem}
+  dialog{margin:auto;padding:.32rem;border-radius:.24rem}
 }
-@media(max-width:600px){
- .scene{height:min(51svh,102vw);top:9%}
- .scene img{object-position:84% center}.scene img:nth-child(2){object-position:79% center}
- .hero{padding-top:34svh}
- h1{font-size:clamp(57px,16.5vw,82px)}
- a{width:100%;height:52px}
- meter{width:52px;margin:0 8px}
- nav{gap:8px}#view{margin-right:3px}
- #full{display:none}
+@media (max-height:500px) and (min-aspect-ratio:1/1){
+  main{--at:calc(100*var(--vh) - 1.42rem);--m:1.06rem;--gap:.86rem;--round:28rem;--bend:.0132rem}
+  h1{font-size:1.02rem}
+  .foot{top:calc(var(--at) + .3rem);gap:.08rem}
+  .foot a{width:3rem;height:.5rem}
+  dialog{margin:auto;border-radius:.2rem}
 }
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){.mug{animation:none}}
 </style>
+</head>
+<body>
 <main>
-<div class="scene" aria-hidden="true"><img class="on" src="icons/view0.webp" alt=""><img src="icons/view1.webp" alt=""><img src="icons/view2.webp" alt=""></div>
-<header>
-<div class="brand"><span>♠</span> SURPR!SE <span>POKER</span></div>
-<div class="tools">
-<button id="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3h.01"/></svg><span>玩法</span></button>
-<button id="full" aria-label="切换全屏"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
-</div>
-</header>
-<section class="hero">
-<div class="kicker" aria-hidden="true">♠ ♥ ♦ ♣</div>
-<h1>Texas<br><i>Hold’em</i></h1>
-<a href="./game.html"><span>进入大厅</span> <svg viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></svg></a>
-</section>
-<footer>
-<div><span id="num" class="gilt">01</span><meter min="0" max="3" value="1" aria-label="当前视角"></meter>03</div>
-<nav aria-label="切换视角"><span id="view" aria-live="polite">牌桌视角</span>
-<button class="round" aria-label="上一视角"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
-<button class="round" aria-label="下一视角"><svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button>
-</nav>
-</footer>
+<button type="button" id="help">规则</button>
+<h1>Surpr!se</h1>
+<div class="crowd" aria-hidden="true"></div>
+<div class="hill"></div>
+<div class="foot"><a href="./game">进入</a><p>无限注德州扑克</p></div>
 </main>
-<dialog><h2>德州扑克玩法</h2><p>每人拿两张底牌，桌面依次翻出五张公共牌。用这七张牌中的任意五张组成最强牌型。</p><p>每轮可以根据牌局选择过牌、跟注、加注或弃牌。其他人都弃牌，或摊牌时你的牌最大，就能赢得底池。</p><p>初次体验可以在大厅选择练习模式。</p><form method="dialog"><button>知道了</button></form></dialog>
+<dialog aria-labelledby="how"><h2 id="how">规则</h2><p>每人两张底牌，桌上依次翻开五张公共牌，从七张牌里选出最大的五张。</p><p>轮到你时，可以过牌、跟注、加注或弃牌。其他玩家都弃牌，或摊牌时你的牌最大，就赢得底池。</p><p>第一次玩，可以从“练习”开始。</p><form method="dialog"><button>关闭</button></form></dialog>
 <script>
-const $=s=>document.querySelector(s), shots=document.querySelectorAll('.scene img'), names=['牌桌视角','侧面视角','俯视视角'];
-let language;
-try { language = localStorage.getItem('poker.lang'); } catch {}
-if (language === 'en' || (!language && navigator.language && !/^zh/i.test(navigator.language))) {
-  document.documentElement.lang = 'en';
-  names.splice(0, 3, 'Table', 'Side', 'Overhead');
-  $('#view').textContent = names[0];
-  $('#help span').textContent = 'How to play';
-  $('a span').textContent = 'Enter lobby';
-  $('dialog h2').textContent = 'Texas Hold’em';
-  const rules = [
-    'Each player gets two private cards. Five community cards are dealt in stages. Make your best five-card hand from the seven cards.',
-    'Check, call, raise or fold as the action allows. Win the pot by holding the best hand at showdown or when everyone else folds.',
-    'New to the game? Try Practice in the lobby.'
-  ];
-  document.querySelectorAll('dialog p').forEach((p,i) => p.textContent = rules[i]);
-  $('dialog button').textContent = 'Got it';
-  for (const [selector, label] of Object.entries({
-    '#full':'Toggle fullscreen', meter:'Current view', nav:'Camera views',
-    'nav button:first-of-type':'Previous view', 'nav button:last-of-type':'Next view'
-  })) $(selector).setAttribute('aria-label', label);
+// the language chosen in the game, or the browser's
+{
+  let lang;
+  try { lang = localStorage.getItem('poker.lang'); } catch {}
+  if (lang === 'en' || (!lang && navigator.language && !/^zh/i.test(navigator.language))) {
+    document.documentElement.lang = 'en';
+    const EN = {
+      '#help': 'Rules',
+      '.foot a': 'Enter',
+      '.foot p': 'No-limit Texas Hold’em',
+      'dialog h2': 'Rules',
+      'dialog p:nth-of-type(1)': 'Two cards each, then five shared cards turned up in stages. Your hand is the best five of the seven.',
+      'dialog p:nth-of-type(2)': 'On your turn, check, call, raise or fold. The pot is yours when everyone else folds, or when your hand is best at the showdown.',
+      'dialog p:nth-of-type(3)': 'New to the game? Begin with Practice.',
+      'dialog button': 'Close',
+    };
+    for (const [where, text] of Object.entries(EN)) document.querySelector(where).textContent = text;
+  }
 }
-let current=0;
-function step(direction){
- current=(current+direction+shots.length)%shots.length;
- shots.forEach((shot,i)=>shot.classList.toggle('on',i===current));
- $('#num').textContent='0'+(current+1);
- $('meter').value=current+1;
- $('#view').textContent=names[current];
-}
-document.querySelectorAll('nav button').forEach((el,i)=>el.onclick=()=>step(i?1:-1));
-document.onkeydown=e=>{
- if($('dialog').open)return;
- if(e.key==='ArrowRight')step(1);
- if(e.key==='ArrowLeft')step(-1);
-};
-$('#help').onclick=()=>$('dialog').showModal();
-if(!document.fullscreenEnabled)$('#full').remove();
-else $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+document.getElementById('help').onclick = () => document.querySelector('dialog').showModal();
+document.querySelector('dialog').onclick = e => e.target === e.currentTarget && e.target.close();
 </script>
+<script type="importmap">
+{
+  "imports": {
+    "./js/config.js": "./js/config.js?v=ddf0e5bb",
+    "./js/i18n.js": "./js/i18n.js?v=6e8cacd5",
+    "./js/lang-en.js": "./js/lang-en.js?v=874f7be1",
+    "./js/ui/faces.js": "./js/ui/faces.js?v=80aec900",
+    "./js/util.js": "./js/util.js?v=aba9dd0c"
+  }
+}
+</script>
+<link rel="modulepreload" href="js/config.js?v=ddf0e5bb">
+<link rel="modulepreload" href="js/i18n.js?v=6e8cacd5">
+<link rel="modulepreload" href="js/lang-en.js?v=874f7be1">
+<link rel="modulepreload" href="js/util.js?v=aba9dd0c">
+<link rel="modulepreload" href="js/ui/faces.js?v=80aec900">
+<script type="module">
+import { BOT } from './js/config.js';
+import { emptyMug, faceDefs, mugHTML } from './js/ui/faces.js';
+// who sits where, how far each head stands over the edge, and the place in the middle that is free
+const SEATS = [[BOT.DWAN, 72], [BOT.KMETSCH, 78], [BOT.TURING, 70], [null, 74], [BOT.SC, 77], [BOT.ST, 71], [BOT.JOE, 74]];
+document.querySelector('.crowd').innerHTML =
+  `<svg width="0" height="0"><defs>${faceDefs()}</defs></svg>` +
+  SEATS.map(([id, up], i) => `<div style="--k:${i - 3};--up:-${up}%;--i:${Math.abs(i - 3)}">${id ? mugHTML(id) : emptyMug()}</div>`).join('');
+// the lobby's files, fetched while this page is being looked at, so it opens at once
+addEventListener('load', async () => {
+  const html = await fetch('./game').then(r => r.text(), () => '');
+  for (const [, url] of html.matchAll(/="((?:js|css)\/[^"]+)"/g)) fetch(url, { priority: 'low' }).catch(() => {});
+});
+</script>
+</body>
 </html>

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNextTimer } from '../tools/headless.js';
 const { enterBots } = await import('../js/modes.js');
+await import('../js/bots.js');
 const { doAction, proceed, startHand } = await import('../js/engine.js');
 const state = await import('../js/state.js');
 const { BETTING } = await import('../js/config.js');

@@ -1,0 +1,45 @@
+/* What moves: cards dealt and turned, chips on their way (js/ui/anim.js). A resting tilt is rotate/translate, so that
+   transform is free for these. */
+.card[data-deal]{animation:deal .38s cubic-bezier(.2,.75,.3,1) var(--d,0ms) both}
+.card[data-deal]::after{display:none}
+@keyframes deal{
+  from{transform:translate(var(--dx,0px),var(--dy,0px)) rotate(-30deg) scale(.5);opacity:0}
+  15%{opacity:1}
+  55%{transform:translate(calc(var(--dx,0px)*.4),calc(var(--dy,0px)*.4 - 22px)) rotate(-10deg) scale(1.08)}
+  to{transform:none;opacity:1}
+}
+/* yours arrive face down and are turned over */
+.me .card[data-deal]{animation:deal-me .76s cubic-bezier(.3,.6,.4,1) var(--d,0ms) both}
+.me .card[data-deal]::after,.card[data-flip]::after{display:block;inset:0;z-index:2;border-radius:inherit;border:calc(var(--w)*.065) solid var(--card);background-clip:padding-box;background-origin:padding-box}
+.me .card[data-deal]::after{animation:back-me .76s linear var(--d,0ms) both}
+@keyframes deal-me{
+  from{transform:translate(var(--dx,0px),var(--dy,0px)) rotate(-30deg) scale(.5);opacity:0}
+  8%{opacity:1}
+  30%{transform:translate(calc(var(--dx,0px)*.4),calc(var(--dy,0px)*.4 - 30px)) rotate(-10deg) scale(1.06)}
+  50%{transform:perspective(500px) rotateY(0)}
+  72%{transform:perspective(500px) rotateY(-90deg)}
+  to{transform:perspective(500px) rotateY(0);opacity:1}
+}
+@keyframes back-me{0%,71.9%{opacity:1}72%,to{opacity:0}}
+.card[data-flip]{animation:flip .44s ease-in-out var(--d,0ms) both}
+.card[data-flip]::after{animation:back .44s linear var(--d,0ms) both}
+@keyframes flip{
+  from{transform:perspective(500px) translateY(-8px) rotateY(0);opacity:0}
+  8%{opacity:1}
+  50%{transform:perspective(500px) translateY(-10px) rotateY(90deg)}
+  to{transform:perspective(500px) rotateY(0);opacity:1}
+}
+@keyframes back{0%,49.9%{opacity:1}50%,to{opacity:0}}
+.bet.pop{animation:bet .34s cubic-bezier(.3,1.4,.6,1) both}
+@keyframes bet{from{transform:translateY(-14px) scale(.5);opacity:0}}
+.fx{position:fixed;inset:0;z-index:15;overflow:hidden;pointer-events:none}
+.fly{position:absolute;color:var(--ink)}
+.fly .seat{position:static;width:auto;margin:0}
+.fly .mc{position:static;margin:0!important}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
+  .me .card[data-deal]::after,.card[data-flip]::after{display:none}
+  /* a clock is not decoration */
+  .pie.runs circle{animation-duration:var(--ms),1ms!important;animation-delay:var(--d),calc(var(--d) + var(--ms) - 10s)!important}
+  .front.runs path{animation-duration:var(--ms),1ms!important;animation-delay:var(--d),calc(var(--d) + var(--ms) - 10s)!important}
+}

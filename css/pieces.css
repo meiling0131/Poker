@@ -1,0 +1,73 @@
+/* The things on the table: cards, chips, the players' faces, buttons. */
+
+/* cards: --w is the width, everything else follows from it */
+.card{--w:var(--cw);position:relative;flex:none;width:var(--w);height:calc(var(--w)*1.4);border-radius:calc(var(--w)*.085);background:var(--card);color:var(--card-ink);box-shadow:var(--edge)}
+.card.red{color:var(--card-red)}
+.card .r{position:absolute;left:8%;top:4%;font:700 calc(var(--w)*.54)/1 var(--fig);letter-spacing:-.05em}
+.card .r.two{left:5%;letter-spacing:-.09em}
+.card svg{position:absolute;fill:currentColor}
+.card .s{left:9.5%;top:44%;width:24%;aspect-ratio:1}
+.card .p{right:8%;bottom:7%;width:54%;aspect-ratio:1}
+.card.back::before,.card[data-deal]::after,.card[data-flip]::after{content:"";position:absolute;inset:6.5%;border-radius:calc(var(--w)*.05);background:var(--back) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 56'%3E%3Cpath d='M15.2 11.5 25.6 10.6 22.6 34.2 18 34.4zM20.2 38.4c2.4-.1 4.2 1.6 4.2 3.9s-1.8 4.1-4.2 4.1-4.2-1.7-4.2-4 1.8-3.9 4.2-4z' fill='%23f5eedf'/%3E%3C/svg%3E") 50% 50%/100% 100%}
+.card.empty{background:none;box-shadow:inset 0 0 0 1px var(--print)}
+.card.hot{box-shadow:var(--over)}
+.card.cold::before{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit;background:color-mix(in srgb,var(--felt) 62%,transparent)}
+
+/* a player: their face, and in front of it whether they are awake (js/ui/faces.js) */
+.mug{--m:.54rem;position:relative;display:block;flex:none;width:var(--m);height:var(--m);color:inherit}
+.mug>svg:last-child{position:relative;display:block;width:100%;height:100%;overflow:visible}
+.dealer{width:.18rem;height:.18rem;border-radius:50%;background:var(--paper);color:var(--text);font:700 .11rem/.18rem var(--fig);text-align:center;box-shadow:var(--edge)}
+
+/* chips: discs of the same paper as the faces, seen from above like the cards, each lying over the one before it.
+   --d is how wide they are, --s how much of each shows under the next, --k which one it is, --foot the room below */
+.disc{position:absolute;left:0;bottom:calc(var(--foot,0rem) + var(--k,0)*var(--s,0rem));width:var(--d);height:var(--d);background:50%/100% no-repeat}
+.disc:nth-of-type(3n+2){rotate:31deg}.disc:nth-of-type(3n){rotate:-17deg}
+.d1{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 2.4C62.6 2.4 74.1 8.6 82.7 17.3C91.4 25.9 98.3 37.2 98.3 50C98.3 62.8 91.8 74.3 83 83C74.3 91.8 62.7 98 50 98C37.3 98 26 91.2 17.4 82.6C8.8 74 1.6 62.8 1.6 50C1.6 37.2 8 25.6 16.8 16.8C25.6 8 37.4 2.4 50 2.4Z' fill='%23f5eedf' stroke='%23b3a581' stroke-width='3.2'/%3E%3Cpath d='M43.2 4.4L51.6 3.1 60 4.9 57.9 18.4 44.2 17.1ZM85.1 20.1L91 27.3 94 36 82.2 40.5 75.7 27.2ZM93.6 64.9L91 72.7 85.8 79.2 74.3 71 81.4 59.7ZM57.3 95.5L48.4 96.9 39.6 95 41.7 82.1 56.2 83.3ZM15.4 80.5L9.8 74.2 6.7 66.2 19.2 60.6 25.6 72.8ZM6.6 34.5L9.8 25.8 15.9 18.9 25.7 26.8 17.4 39.2Z' fill='%238cb6e2'/%3E%3C/svg%3E")}
+.d5{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 2.4C62.6 2.4 74.1 8.6 82.7 17.3C91.4 25.9 98.3 37.2 98.3 50C98.3 62.8 91.8 74.3 83 83C74.3 91.8 62.7 98 50 98C37.3 98 26 91.2 17.4 82.6C8.8 74 1.6 62.8 1.6 50C1.6 37.2 8 25.6 16.8 16.8C25.6 8 37.4 2.4 50 2.4Z' fill='%23e2603f' stroke='%23963a22' stroke-width='3.2'/%3E%3Cpath d='M43.2 4.4L51.6 3.1 60 4.9 57.9 18.4 44.2 17.1ZM85.1 20.1L91 27.3 94 36 82.2 40.5 75.7 27.2ZM93.6 64.9L91 72.7 85.8 79.2 74.3 71 81.4 59.7ZM57.3 95.5L48.4 96.9 39.6 95 41.7 82.1 56.2 83.3ZM15.4 80.5L9.8 74.2 6.7 66.2 19.2 60.6 25.6 72.8ZM6.6 34.5L9.8 25.8 15.9 18.9 25.7 26.8 17.4 39.2Z' fill='%23f5eedf'/%3E%3C/svg%3E")}
+.d10{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 2.4C62.6 2.4 74.1 8.6 82.7 17.3C91.4 25.9 98.3 37.2 98.3 50C98.3 62.8 91.8 74.3 83 83C74.3 91.8 62.7 98 50 98C37.3 98 26 91.2 17.4 82.6C8.8 74 1.6 62.8 1.6 50C1.6 37.2 8 25.6 16.8 16.8C25.6 8 37.4 2.4 50 2.4Z' fill='%238cb6e2' stroke='%234a74a3' stroke-width='3.2'/%3E%3Cpath d='M43.2 4.4L51.6 3.1 60 4.9 57.9 18.4 44.2 17.1ZM85.1 20.1L91 27.3 94 36 82.2 40.5 75.7 27.2ZM93.6 64.9L91 72.7 85.8 79.2 74.3 71 81.4 59.7ZM57.3 95.5L48.4 96.9 39.6 95 41.7 82.1 56.2 83.3ZM15.4 80.5L9.8 74.2 6.7 66.2 19.2 60.6 25.6 72.8ZM6.6 34.5L9.8 25.8 15.9 18.9 25.7 26.8 17.4 39.2Z' fill='%23f5eedf'/%3E%3C/svg%3E")}
+.d25{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 2.4C62.6 2.4 74.1 8.6 82.7 17.3C91.4 25.9 98.3 37.2 98.3 50C98.3 62.8 91.8 74.3 83 83C74.3 91.8 62.7 98 50 98C37.3 98 26 91.2 17.4 82.6C8.8 74 1.6 62.8 1.6 50C1.6 37.2 8 25.6 16.8 16.8C25.6 8 37.4 2.4 50 2.4Z' fill='%239ad2b9' stroke='%23437d64' stroke-width='3.2'/%3E%3Cpath d='M43.2 4.4L51.6 3.1 60 4.9 57.9 18.4 44.2 17.1ZM85.1 20.1L91 27.3 94 36 82.2 40.5 75.7 27.2ZM93.6 64.9L91 72.7 85.8 79.2 74.3 71 81.4 59.7ZM57.3 95.5L48.4 96.9 39.6 95 41.7 82.1 56.2 83.3ZM15.4 80.5L9.8 74.2 6.7 66.2 19.2 60.6 25.6 72.8ZM6.6 34.5L9.8 25.8 15.9 18.9 25.7 26.8 17.4 39.2Z' fill='%23f5eedf'/%3E%3C/svg%3E")}
+.chips{--d:.2rem;--s:.036rem;position:relative;display:inline-block;flex:none;width:var(--d);height:calc(var(--d) + var(--k)*var(--s))}
+.tower,.pushed{--d:.4rem;--s:.045rem;--foot:.14rem;position:relative;flex:none;width:var(--d);height:.7rem}
+.tower b,.pushed b{position:absolute;left:0;bottom:calc(var(--foot) + var(--k)*var(--s));width:var(--d);text-align:center;font:700 .155rem/var(--d) var(--fig);color:#17201b}
+.tower small,.pushed small{position:absolute;left:0;right:0;bottom:-.02rem;text-align:center;font-size:max(9px,.105rem);color:var(--ink-3)}
+.tower.none b{display:none}
+
+/* buttons: the one that matters is ink, the others are a shade of what they lie on */
+.act,.btn{position:relative;border-radius:var(--r);font-size:var(--t-l);font-weight:600;white-space:nowrap;transition:background .12s}
+.act{flex:1 1 0;min-width:0;height:var(--acts);display:inline-flex;align-items:center;justify-content:center;background:var(--well)}
+.act:disabled{color:var(--ink-3)}
+.act.main,.btn.ink{background:var(--ink);color:var(--on-ink)}
+.act.main .num{font-size:.21rem;line-height:1;margin-left:.05rem}
+.act.main.red{background:var(--red);color:var(--on-red)}
+.act.main:disabled,.btn.ink:disabled{background:var(--well);color:var(--ink-3)}
+.act.stacked{flex-direction:column;font-size:max(11px,.125rem);line-height:1.2}
+.act.stacked .num{font-size:.22rem;margin:0;line-height:1.05}
+.act:active:not(:disabled),.btn:active:not(:disabled){scale:.975}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.08rem;min-height:max(42px,.48rem);padding:0 .2rem}
+.btn.plain{font-weight:400;font-size:var(--t);color:var(--ink-2)}
+.btn.plain:disabled{opacity:.5}
+/* and on a sheet of paper */
+.btn.main{background:var(--text);color:var(--paper)}
+.btn.main:disabled{background:var(--paper-3);color:var(--text-3)}
+.btn.quiet{background:var(--paper-2);color:var(--text)}
+.btn.quiet:disabled{color:var(--text-3)}
+.btn.danger{background:var(--red);color:var(--on-red)}
+.btn .num{font-size:1.18em}
+
+/* a slider: a chip on a track */
+.track{position:relative;flex:1;min-width:0;height:.56rem;touch-action:none;cursor:pointer;--in:.15rem;--on:var(--ink);--off:var(--print);--say:var(--ink-2)}
+.track .stops{position:absolute;left:var(--in);right:var(--in);top:.02rem;height:.16rem}
+.track .stops span{position:absolute;left:calc(var(--at)*100%);transform:translateX(-50%);font-size:var(--t-s);line-height:.16rem;color:var(--say);white-space:nowrap}
+.track .stops .on{color:var(--on);font-weight:600}
+.track .rail{position:absolute;left:var(--in);right:var(--in);bottom:.16rem;height:.03rem;border-radius:.02rem;background:var(--off)}
+.track .rail i{position:absolute;left:calc(var(--at)*100%);top:0;width:.03rem;height:.03rem;margin-left:-.015rem;border-radius:50%;background:var(--say)}
+.track .rail b{position:absolute;inset:0 auto 0 0;width:calc(var(--val)*100%);border-radius:.02rem;background:var(--on)}
+.track .grip{--d:.36rem;left:calc(var(--in) + var(--val)*(100% - 2*var(--in)));bottom:-.005rem;margin-left:-.18rem;transition:translate .12s}
+.track.held .grip{translate:0 -.05rem}
+.track input{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+.track:has(input:focus-visible){outline:2px solid currentColor;outline-offset:2px;border-radius:.06rem}
+@media (hover:hover){
+  .act:hover:not(:disabled):not(.main){background:color-mix(in srgb,var(--well),var(--ink) 7%)}
+  .btn.plain:hover:not(:disabled){color:var(--ink)}
+  .btn.quiet:hover:not(:disabled){background:var(--paper-3)}
+}

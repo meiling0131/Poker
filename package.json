@@ -7,7 +7,7 @@
     "lint": "npx -y eslint@10 .",
     "stamp": "node tools/stamp.js",
     "check": "npm run lint && npm test",
-    "build": "mkdir -p dist && rm -rf dist/* && mkdir -p dist/sounds && cp landing.html dist/index.html && cp index.html dist/game.html && cp -r css js manifest.webmanifest icons dist/ && cp sounds/*.mp3 dist/sounds/",
+    "build": "mkdir -p dist && rm -rf dist/* && mkdir -p dist/sounds && cp landing.html dist/index.html && cp index.html dist/game.html && cp -r css js fonts icons manifest.webmanifest _headers dist/ && cp sounds/*.mp3 dist/sounds/",
     "dev": "npm run build && wrangler dev --test-scheduled",
     "db:migrate": "wrangler d1 migrations apply verve --remote",
     "deploy": "npm run check && npm run build && wrangler deploy",

@@ -36,11 +36,6 @@ const browser = Object.fromEntries(
     'Worker',
     'self',
     'ResizeObserver',
-    'devicePixelRatio',
-    'getComputedStyle',
-    'cancelAnimationFrame',
-    'Event',
-    'WebGLRenderingContext',
   ].map(n => [n, 'readonly']),
 );
 const node = Object.fromEntries(
@@ -61,7 +56,6 @@ const worker = Object.fromEntries(
 );
 
 export default [
-  { ignores: ['js/vendor/**'] }, // three.js, bundled by tools/three/build.sh
   {
     files: ['js/**/*.js'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: browser },

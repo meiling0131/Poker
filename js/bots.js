@@ -21,6 +21,7 @@ import { N, bookKey, canAct, canRaise, live, maxRaiseTo, minRaiseTo, potTotal } 
 import { botSay } from './talk.js';
 import { RFI, VS_3BET, VS_4BET, VS_OPEN, handClass, openerGroup, range, shareOf } from './preflop.js';
 import { gtoMix } from './gto.js';
+import { setBrain } from './engine.js';
 
 // ---- reads: the table stats everyone can see, shrunk toward typical values until there is history ----
 // af: raises before the flop · vp: plays a hand · agg: bets or raises after the flop · steal: raises when it is
@@ -1265,3 +1266,4 @@ export function botDecide(p, i) {
   if (globalThis.__botTrace) globalThis.__botTrace(p, d, CTX); // tools/simulate.js --behaviour
   return d;
 }
+setBrain(botDecide);

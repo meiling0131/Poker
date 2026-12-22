@@ -8,6 +8,7 @@ import { runNextTimer } from '../tools/headless.js';
 const state = await import('../js/state.js');
 const { isTuring, loadTuringFrom, turingReady } = await import('../js/turing.js');
 const { enterHU } = await import('../js/modes.js');
+await import('../js/bots.js');
 const { castVote, doAction, proceed, startHand } = await import('../js/engine.js');
 const { BETTING } = await import('../js/config.js');
 const { myTurn } = await import('../js/table.js');

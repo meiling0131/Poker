@@ -3,23 +3,31 @@
 // running animations, and the browser styles, lays out and paints only what changed.
 //
 // Some elements animate from a start time written into their style as a negative animation delay: a card being
-// dealt or turned over, the clock along a seat's plate, a speech bubble, the hand's result, a bet popping out.
+// dealt or turned over, the clock round the player to act, a speech bubble, a bet popping out.
 // Each redraw writes a later time for the same animation. Those elements are left as they are while nothing but
 // that time has changed, and replaced (so their animation starts afresh) when anything else has.
 
 // A drawing without what changes by itself between redraws: animation times, and seconds left on a countdown.
 export const timeless = html =>
-  html
-    .replace(/(--d:|--age:|animation-delay:)\s*-?\d+(?:\.\d+)?ms/g, '$1')
-    .replace(/(data-until="\d+">)\d+s</g, '$1<')
-    .replace(/\(\d+s\)/g, '');
+  html.replace(/(--d:)\s*-?\d+(?:\.\d+)?ms/g, '$1').replace(/(data-until="\d+">)\d+</g, '$1<');
 
-const ANIMATED = '[data-deal],[data-flip],.ring,.bubble,.resultcard,.pop';
+const ANIMATED = '[data-deal],[data-flip],.ring,.bubble,.pop';
 const animated = node => node.nodeType === 1 && node.matches(ANIMATED);
 const source = el => timeless(el.outerHTML);
 
 // Elements whose number is counting to a new amount (anim.js): the count owns their text until it is done.
 export const COUNTING = new WeakSet();
+
+// Every change redraws its part of the page. Drawing the same thing again is skipped (clocks and animation times moving
+// on don't count: they run by themselves); otherwise only what differs is changed. True if anything was.
+export function draw(el, html) {
+  const key = timeless(html);
+  if (el._key === key && el.firstChild === el._first) return false;
+  const did = morph(el, html);
+  el._key = key;
+  el._first = el.firstChild;
+  return did;
+}
 
 let changed = false;
 

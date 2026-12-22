@@ -17,8 +17,6 @@ import {
   UNSUBS,
   myRef,
   setFLASH,
-  setLOCAL_B,
-  setLOCAL_C,
   setMYDOC,
   setMYHOLE,
   setS,
@@ -53,7 +51,7 @@ export function syncDoc(p) {
     const first = p.seenB === 0 && !((S.book[p.uid] || {}).in > 0) ? 1 : 0;
     ok = first;
     p.askB = (p.askB || 0) + nb - first;
-    if (nb - first > 0) log(`${who(p)} 申请买一手（等房主同意）`, 'h');
+    if (nb - first > 0) log(`${who(p)} 申请买入，等待房主同意`, 'h');
   }
   p.qBuy += ok;
   p.qCash += nc;
@@ -143,31 +141,18 @@ export function approveBuy(uid, yes) {
   if (yes) {
     p.qBuy++;
     applyMoney(p);
-    log(`房主同意 ${who(p)} 买一手`, 'h');
+    log(`房主同意了 ${who(p)} 的买入`, 'h');
   } else log(`房主拒绝了 ${who(p)} 的买入`, 'h');
   commit();
   maybeStart();
 }
-export let CONFIRM_KICK = null;
 export function kick(uid) {
   if (!M.host || !S || S.mode !== 'online' || uid === M.me) return;
-  if (CONFIRM_KICK !== uid) {
-    CONFIRM_KICK = uid;
-    view.render();
-    setTimeout(() => {
-      if (CONFIRM_KICK === uid) {
-        CONFIRM_KICK = null;
-        if (M.mode) view.render();
-      }
-    }, 4000);
-    return;
-  }
-  CONFIRM_KICK = null;
   S.kicked = S.kicked || {};
   S.kicked[uid] = Date.now();
   S.pending = (S.pending || []).filter(u => u !== uid);
   const p = S.seats.find(q => q.uid === uid);
-  log(`房主请 ${who({ kind: 'human', uid })} 离开了房间`, 'h');
+  log(`房主将 ${who({ kind: 'human', uid })} 移出房间`, 'h');
   if (p) {
     p.leaving = true;
     p.askB = 0;
@@ -183,13 +168,11 @@ export function unkick(uid) {
 }
 export async function joinTable() {
   setFLASH('');
-  setLOCAL_B(1);
-  setLOCAL_C(0);
   try {
     await myRef.set({ name: M.nick, join: true, t: Date.now(), act: null, buyN: 1, cashN: 0 });
     if (M.server) serverMoney(BUY);
   } catch (e) {
-    setFLASH(tr('加入失败，请检查网络后再试一次。'));
+    setFLASH(tr('入座失败，请检查网络'));
   }
   view.render();
 }
@@ -198,7 +181,7 @@ export async function leaveTable() {
   try {
     await myRef.update({ join: false });
   } catch (e) {
-    setFLASH(tr('操作失败，请再试一次。'));
+    setFLASH(tr('操作失败，请重试'));
   }
   view.render();
 }

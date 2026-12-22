@@ -50,8 +50,7 @@ export async function fetchBotNames() {
   const data = res.ok ? await res.json().catch(() => null) : null;
   if (data && data.ok && Array.isArray(data.bots)) setBotNames(data.bots);
 }
-// player: null without a row. old: the row is the closing day's. closing: 23:55 until the new day opens.
-// 查看数据: the player's stats row for today (null before their first hand)
+// 今日数据: the player's stats row for today (null before their first hand)
 export async function fetchStats(uid, token) {
   const { res, data } = await post('/player/stats', { uid, token });
   if (!res.ok || !data || !data.ok) throw new Error('stats');
@@ -70,12 +69,17 @@ export async function fetchBoard() {
   const data = res.ok ? await res.json().catch(() => null) : null;
   return data && data.ok && data.board ? data.board : null;
 }
+// The player this browser holds: null without a row; old: the row is the closing day's; closing: 23:55 until the new day
+// opens. Throws when the server can't be reached or can't read its database. That is not the same as having no player: the
+// lobby must not ask for a name then (saving one over an existing player would use up their only rename).
 export async function fetchPlayer(uid, token) {
   const { res, data } = await post('/player/get', { uid, token });
-  const p = res.ok && data && data.player,
-    closing = !!(data && data.closing);
+  if (!res.ok || !data || !data.ok) throw new Error('player ' + res.status);
+  const p = data.player,
+    closing = !!data.closing;
   if (!p || typeof p.name !== 'string' || !Number.isInteger(p.balance)) return { player: null, closing };
-  return { player: { name: p.name, balance: p.balance, old: !!p.old }, closing };
+  // table: chips still on a table (js/modes.js tableLeft)
+  return { player: { name: p.name, balance: p.balance, table: p.table || 0, old: !!p.old }, closing };
 }
 // The day is over for this browser's player once the new day opens: forget the id and start as a new visitor.
 export function forgetIdentity() {
@@ -89,5 +93,5 @@ export async function savePlayer(uid, token, name) {
   const p = res.ok && data && data.ok && data.player;
   if (!p || typeof p.name !== 'string' || !Number.isInteger(p.balance))
     return { error: (data && data.error) || 'save' };
-  return { created: !!data.created, player: { name: p.name, balance: p.balance } };
+  return { created: !!data.created, player: { name: p.name, balance: p.balance, table: 0 } };
 }

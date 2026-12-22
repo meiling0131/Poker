@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNextTimer } from '../tools/headless.js';
 const { enterBots } = await import('../js/modes.js');
+await import('../js/bots.js');
 const { doAction, proceed, startHand, castVote } = await import('../js/engine.js');
 const state = await import('../js/state.js');
 const { myTurn } = await import('../js/table.js');
@@ -151,6 +152,41 @@ test('重置: every bot back to one buy-in, your stack untouched; mid-hand it wa
     S()
       .log.map(l => l.t)
       .join('\n'),
-    new RegExp(`机器人回到 ${BUY}`),
+    new RegExp(`机器人重置为 ${BUY}`),
   );
+});
+
+test('everyone folds to a bet: the pot won does not count the part of it nobody called', async () => {
+  state.setSPEED(0);
+  enterBots('practice');
+  state.S.seats[0].qBuy = 1;
+  await startHand();
+  let checked = 0,
+    last = 0;
+  for (let guard = 0; checked < 15 && guard < 2e5; guard++) {
+    await null;
+    const S = state.S,
+      me = S.seats[0];
+    if (S.street === 'done' && last !== S.hand) {
+      last = S.hand;
+      const said = /赢得 ([\d,]+)，其他玩家弃牌/.exec(S.msg[0] || '');
+      if (said) {
+        checked++;
+        const w = S.seats.find(p => p.win),
+          others = S.seats.filter(p => p !== w).map(p => p.total),
+          put = others.reduce((a, b) => a + b, 0) + Math.min(w.total, Math.max(...others));
+        assert.equal(Number(said[1].replace(/,/g, '')), put, `hand ${S.hand}`);
+      }
+    }
+    if (S.runout && S.runout.stage === 'vote' && S.runout.voters.includes(0) && !S.runout.votes[0])
+      castVote(0, 1);
+    else if (myTurn()) {
+      doAction(me, 'raise', S.currentBet + 40);
+      proceed();
+    } else if (S.street === 'done' || S.street === 'idle') {
+      if (me.stack === 0) me.qBuy = 1;
+      await startHand();
+    } else if (!runNextTimer()) break;
+  }
+  assert.equal(checked, 15);
 });

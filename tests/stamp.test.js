@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stamped } from '../tools/stamp.js';
+import { PAGES, stamped } from '../tools/stamp.js';
 
-test('index.html import map matches the current modules (run `node tools/stamp.js`)', () => {
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.equal(stamped(html), html);
-});
+for (const page of PAGES)
+  test(`${page} names the current scripts and styles (run \`node tools/stamp.js\`)`, () => {
+    const html = readFileSync(new URL(`../${page}`, import.meta.url), 'utf8');
+    assert.equal(stamped(html), html);
+    // the bots' brain is fetched later, never with the page
+    assert.ok(!/modulepreload[^>]*gto-table/.test(html));
+  });

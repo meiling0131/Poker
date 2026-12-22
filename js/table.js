@@ -26,6 +26,8 @@ export const potTotal = () => (S ? S.seats.reduce((a, p) => a + p.total, 0) : 0)
 export const isRemote = p => p.kind === 'human' && p.uid !== M.me;
 export const who = p => (p.kind === 'bot' ? p.name : `@@${p.uid}@@`);
 export const isKicked = u => !!(S && S.kicked && S.kicked[u]);
+// the player's connection has dropped (server/room.js): the seat waits for them, but no hand is dealt to it
+export const isAway = p => !!(S && S.away && p.uid && S.away[p.uid]);
 export const bookKey = p => (p.kind === 'bot' ? p.id : p.uid);
 // your own name as players holds it ('#' marks a used rename); 你 when there is no saved name
 export function myName() {
@@ -76,8 +78,9 @@ export function handFields() {
     chop: false,
     wh: '',
     wb: [0, 0],
+    gone: false,
   };
-} // so/st steal spot and steal, tb 3-bet, sd showdown, pots/gw/chop/wh what this seat won (games table)
+} // so/st steal spot and steal, tb 3-bet, sd showdown, pots/gw/chop/wh what this seat won (games table), gone: engine.js
 export function freshBot(i) {
   const id = BOT_PLAYERS[i - 1].id;
   return Object.assign(
@@ -123,10 +126,6 @@ export function put(p, amt, picked) {
   if (p.stack === 0) p.allIn = true;
   return amt;
 }
-export function raiseWord() {
-  return 'Raise';
-}
-export const nextRaiseWord = () => raiseWord((S.raises || 0) + 1, S.street === 'preflop');
 // A raise needs someone who can still put in more than the current bet.
 export function canRaise(p) {
   if (!canAct(p)) return false;
@@ -168,7 +167,7 @@ export function ledger(p, kind, amt) {
   else b.out += amt;
   S.ledger.unshift({ t: Date.now(), k, kind, amt });
   if (S.ledger.length > 300) S.ledger.length = 300;
-  log(`${who(p)} ${kind === 'buy' ? '买一手' : kind === 'cash' ? '退一手' : '离桌带走'} ${fmt(amt)}`, 'h');
+  log(`${who(p)} ${kind === 'buy' ? '买入' : kind === 'cash' ? '取出' : '离桌带走'} ${fmt(amt)}`, 'h');
 }
 // Chips still in the stack go home. Chips already bet this hand stay in the pot.
 let ON_CASHOUT = null;
@@ -260,9 +259,9 @@ export function upgradeBots(T) {
   return T;
 }
 export const heroReady = () =>
-  S.mode !== 'bots' || S.seats.some(p => p.kind === 'human' && (p.stack > 0 || p.qBuy > 0));
+  S.mode !== 'bots' || S.seats.some(p => p.kind === 'human' && (p.stack > 0 || p.qBuy > 0) && !isAway(p));
 export function eligibleCount() {
-  return S.seats.filter(p => p.kind === 'bot' || p.stack > 0 || p.qBuy > 0).length;
+  return S.seats.filter(p => (p.kind === 'bot' || p.stack > 0 || p.qBuy > 0) && !isAway(p)).length;
 }
 export const mySeat = () => (S ? S.seats.findIndex(p => p.uid === M.me) : -1);
 // the room's owner (房主): the browser running the game, or with the server, the player who opened it

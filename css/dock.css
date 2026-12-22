@@ -1,0 +1,99 @@
+/* Your side: your cards, your chips and the row of buttons. js/ui/hero-view.js */
+.me{position:absolute;inset:0 0 .14rem}
+.hc{position:absolute;left:.18rem;bottom:.1rem;width:1.6rem;height:1.32rem}
+.hc .card{--w:.9rem;position:absolute;left:0;bottom:0;rotate:-4deg;transform-origin:50% 60%}
+.hc .card+.card{left:.56rem;rotate:5deg}
+.hc .card.empty+.card.empty{box-shadow:inset 0 0 0 1px var(--print)}
+.me.out .hc{opacity:.45}
+.me.win .hc .card.hot{translate:0 -.05rem}
+.hc .card.cold::before{background:color-mix(in srgb,var(--page) 66%,transparent)}
+.holdings{position:absolute;left:1.9rem;right:.16rem;top:.13rem;bottom:0;display:flex;flex-direction:column}
+.purse{display:flex;align-items:center;gap:.08rem;height:.36rem}
+.purse .stk{display:inline-flex;align-items:center;gap:.06rem;height:max(40px,.44rem);margin:-.04rem 0}
+.purse .stk>.num{font-size:.33rem;line-height:1;color:var(--ink)}
+.purse .stk .plus{width:.18rem;height:.18rem;padding:.02rem;border-radius:50%;background:var(--well);color:var(--ink-2);stroke-width:2.2}
+.purse .mug{--m:.5rem;margin:-.08rem -.02rem -.06rem auto;transition:scale .12s}
+.purse .mug:active{scale:.92}
+.me.out .mug{--awake:none;--shut:inline}
+.me.win .mug{--awake:none;--glad:inline}
+.what{height:.2rem;margin-top:.02rem;font-size:max(11.5px,.13rem);line-height:.2rem;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.towers{margin-top:auto;display:flex;justify-content:space-between}
+.tower .disc:last-of-type,.tower b{transition:translate .12s}
+.tower:not(:disabled):active :is(.disc:last-of-type,b){translate:0 -.06rem}
+/* your bet, and the chips you are adding to it */
+.spot.own{left:50%;top:-.24rem;pointer-events:auto;display:flex;align-items:center;gap:.1rem;z-index:3}
+.pushed{--d:.32rem;--s:.036rem;--foot:0rem;height:.42rem}
+.pushed b{font-size:.125rem}
+.pushed small{left:100%;right:auto;bottom:.03rem;margin-left:.02rem;color:var(--ink-2)}
+.pushed:has(small:not(:empty)){margin-right:.14rem}
+/* the ten faces */
+.emopick{position:absolute;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);width:1.86rem;padding:.05rem;border-radius:.12rem;background:var(--paper);box-shadow:var(--over);animation:pop .16s ease-out both}
+.emopick button{height:max(36px,.42rem);font-size:.21rem;line-height:1;border-radius:.08rem}
+.emopick button:active{background:var(--paper-3)}
+
+/* ---- the row ---- */
+.acts{display:flex;gap:.1rem;height:var(--acts)}
+.act.main{flex-grow:1.65}
+.one .act.main,.two .act.main{flex-grow:1}
+.sure-fold .act.main{flex-grow:1}.sure-fold .act:last-child{flex-grow:2.65}
+.sure-raise .act.main{flex-grow:1}.sure-raise .act:first-child{flex-grow:2.65}
+.sure-call .act{flex-grow:1}
+.sizing{gap:.08rem}
+.sizing .x{flex:0 0 .4rem;background:none;color:var(--ink-2)}
+.sizing .main{flex:0 0 1.18rem}
+.track-none{flex:1;align-self:center;text-align:center;color:var(--ink-2)}
+.buy .act:last-child{flex:0 0 1.1rem;font-weight:400;font-size:var(--t)}
+.pre{gap:0}
+.pre .act{background:none;gap:.07rem;font-weight:400;font-size:var(--t);color:var(--ink-2)}
+.pre .act i{width:.17rem;height:.17rem;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink-3);display:grid;place-items:center}
+.pre .act[aria-checked="true"]{color:var(--ink);font-weight:600}
+.pre .act[aria-checked="true"] i{background:var(--ink);box-shadow:none}
+.pre .act[aria-checked="true"] i::after{content:"";width:.07rem;height:.07rem;border-radius:50%;background:var(--on-ink)}
+.say{align-items:center;justify-content:center;gap:.14rem;color:var(--ink-2)}
+.say p{text-align:center;text-wrap:balance}
+.say.more p{flex:1;text-align:left}
+.say .act{flex:0 0 1.2rem}
+/* a line said once, and a friend asking for chips: slips of paper over the row */
+.toast{position:absolute;left:var(--pad);right:var(--pad);bottom:calc(100% + .08rem);z-index:7;min-height:.42rem;padding:.08rem .14rem;border-radius:var(--r);background:var(--paper);color:var(--text);font-size:max(12px,.135rem);text-align:left;box-shadow:var(--over);animation:slip .24s cubic-bezier(.2,.9,.3,1) both}
+.toast.ask{display:flex;align-items:center;gap:.04rem;padding:0 .04rem 0 .14rem}
+.toast.ask span{flex:1;min-width:0}
+.toast.ask button{height:.42rem;padding:0 .12rem;color:var(--text-2)}
+.toast.ask button:last-child{color:var(--green);font-weight:600}
+.toast.ask+.toast.ask{bottom:calc(100% + .56rem)}
+@keyframes slip{from{opacity:0;translate:0 .1rem}}
+
+@media (min-width:900px) and (min-height:501px){
+  .me{inset:0;pointer-events:none}
+  .me button,.holdings .emopick{pointer-events:auto}
+  .hc{left:50%;bottom:0;width:2rem;height:1.7rem;margin-left:-.98rem}
+  .hc .card{--w:1.18rem}
+  .hc .card+.card{left:.78rem}
+  /* in one row: who you are, what you have, your chips */
+  .holdings{left:calc(50% - 5.76rem);right:auto;width:4.4rem;top:auto;bottom:.16rem;display:grid;grid-template:"mug stk chips" auto "mug what chips" auto/auto 1fr auto;column-gap:.16rem;align-items:center}
+  .purse{display:contents}
+  .purse .mug{grid-area:mug;--m:.86rem;margin:0}
+  .purse .stk{grid-area:stk;height:.44rem;margin:0;justify-self:start;align-self:end}
+  .purse .stk>.num{font-size:.42rem}
+  .purse .stk .plus{width:.22rem;height:.22rem}
+  .purse .dealer{grid-area:mug;align-self:end;justify-self:start;z-index:2;width:.23rem;height:.23rem;font-size:.14rem;line-height:.23rem;margin-left:-.06rem}
+  /* two lines of room, for the longer names of hands in English */
+  .what{grid-area:what;margin:0;font-size:.15rem;height:.36rem;line-height:.18rem;white-space:normal;text-wrap:balance;align-self:start}
+  .towers{grid-area:chips;margin:0;gap:.08rem}
+  .tower{--d:.44rem;--s:.05rem}.tower b{font-size:.17rem}
+  .spot.own{top:-.42rem}
+  .pushed{--d:.38rem}.pushed b{font-size:.15rem}
+  .emopick{right:auto;left:0;bottom:1rem;width:2.3rem}
+  .act{font-size:.17rem}
+  .toast{left:0;right:0}
+}
+@media (max-height:500px) and (min-aspect-ratio:1/1){
+  .me{inset:0}
+  .hc{left:0}
+  .holdings{left:1.66rem;right:0}
+  .towers{gap:.02rem}
+  .tower{--d:.34rem}.tower b{font-size:.135rem}
+  .purse{gap:.04rem}.purse .stk>.num{font-size:.29rem}.purse .mug{--m:.44rem}
+  .spot.own{left:2.38rem;top:-.32rem;--ink:var(--p-ink);--ink-2:var(--p-ink-2)}
+  .spot.own:has(.pushed){left:auto;right:0;transform:translateY(-50%)}
+  .toast{left:0;right:0}
+}

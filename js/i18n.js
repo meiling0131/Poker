@@ -1,11 +1,10 @@
 // Languages. The game is written in Chinese; lang-en.js has its English. A player picks one the first time the
 // page opens (and can change it in 设置); the choice is kept on this device.
-//   tr('退出牌桌'), tr('盲注 {sb}/{bb}',{sb,bb})  the text in the player's language, {name} filled in from params;
-//              a key can end in §context where one Chinese text needs two Englishes (玩家§section: Players)
+//   tr('离开牌桌'), tr('带入 {n}',{n})  the text in the player's language, {name} filled in from params;
+//              a key can end in §context where one Chinese text needs two Englishes (买入§in: In)
 //   tx(text)   text from the table's state in the player's language: the results, the log, a seat's last action,
 //              hand names, a bot's line. Whichever machine deals writes it in Chinese (the server, for players of
 //              either language), so each browser translates it when it shows it.
-//   sub('加注')  the Chinese line under an English button label (Raise / 加注); English shows the label alone
 //   N_('…')    marks a Chinese label kept in a list and put through tr() when it is shown
 import { EN, EN_ACTS, EN_RULES } from './lang-en.js';
 import { store } from './util.js';
@@ -26,7 +25,11 @@ export function setLang(l) {
   LANG = l === 'en' ? 'en' : 'zh';
   LANG_CHOSEN = true;
   store.set('poker.lang', LANG);
-  applyStatic();
+  applyLang();
+}
+// for the browser, and for the styles that differ (css: [lang="en"])
+export function applyLang() {
+  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
 }
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const fill = (s, params) =>
@@ -37,18 +40,6 @@ export function tr(zh, params) {
   return fill(cut < 0 ? zh : zh.slice(0, cut), params);
 }
 export const N_ = zh => zh;
-export const sub = zh => (LANG === 'zh' ? `<small>${zh}</small>` : '');
-
-// the page's own text (index.html): data-i18n is the Chinese of the element's text, data-i18n-title and
-// data-i18n-aria of its title and aria-label
-export function applyStatic() {
-  if (typeof document === 'undefined' || !document.documentElement) return;
-  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
-  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = tr(el.dataset.i18n);
-  for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = tr(el.dataset.i18nTitle);
-  for (const el of document.querySelectorAll('[data-i18n-aria]'))
-    el.setAttribute('aria-label', tr(el.dataset.i18nAria));
-}
 
 // a seat's last action ('跟注 20', '弃牌（超时）'): its short English, and the verb for a log line ('calls 20')
 function act(s) {

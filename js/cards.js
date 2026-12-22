@@ -33,11 +33,6 @@ export function shuffledDeck() {
 // between hands of that category (2–14, most important first) as base-16 digits. Categories: 0 high card,
 // 1 pair, 2 two pair, 3 three of a kind, 4 straight, 5 flush, 6 full house, 7 four of a kind, 8 straight flush.
 // A straight or straight flush is valued by its top card (5 for the wheel, A-2-3-4-5).
-export function enc(cat, ks) {
-  let s = cat;
-  for (let i = 0; i < 5; i++) s = s * 16 + (ks[i] || 0);
-  return s;
-}
 const value = (cat, a = 0, b = 0, c = 0, d = 0, e = 0) =>
   ((((cat * 16 + a) * 16 + b) * 16 + c) * 16 + d) * 16 + e;
 
@@ -168,11 +163,6 @@ export function handName(s) {
     case 8:
       return d[1] === 14 ? '皇家同花顺' : '同花顺';
   }
-}
-export function describe(hole, board) {
-  if (board.length >= 3) return handName(best7(hole.concat(board)));
-  if (rankOf(hole[0]) === rankOf(hole[1])) return '一对';
-  return suitOf(hole[0]) === suitOf(hole[1]) ? '同花' : '高牌';
 }
 export function equity(hole, board, nOpp, iters) {
   if (nOpp <= 0) return 1;

@@ -2,11 +2,10 @@
 
 export const $ = id => document.getElementById(id);
 export const fmt = n => Number(n).toLocaleString('en-US');
-export const secsLeft = until => Math.max(0, Math.ceil((+until - Date.now()) / 1000)) + 's';
-export const cdSpan = (until, cls = 'cd') =>
-  `<span class="${cls}" data-until="${until}">${secsLeft(until)}</span>`;
+// seconds left until a time, and the same as a number on the page that counts down by itself (ui/render.js tick)
+export const secsLeft = until => String(Math.max(0, Math.ceil((+until - Date.now()) / 1000)));
+export const cdSpan = until => `<span class="num" data-until="${until}">${secsLeft(until)}</span>`;
 export const sgn = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
-export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const esc = s =>
   String(s).replace(
     /[&<>"']/g,

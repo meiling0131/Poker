@@ -3,69 +3,13 @@
 import './clock.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runNextTimer } from '../tools/headless.js';
-
-class FakeSocket {
-  constructor() {
-    this.msgs = [];
-  }
-  send(m) {
-    this.msgs.push(JSON.parse(m));
-  }
-  accept() {}
-  close() {
-    this.closed = true;
-  }
-  last(t) {
-    for (let i = this.msgs.length - 1; i >= 0; i--) if (this.msgs[i].t === t) return this.msgs[i];
-    return null;
-  }
-}
-let lastPair = null;
-globalThis.WebSocketPair = class {
-  constructor() {
-    return (lastPair = [new FakeSocket(), new FakeSocket()]);
-  }
-};
-globalThis.Response = class {
-  constructor(body, init = {}) {
-    this.body = body;
-    this.status = init.status || 200;
-    this.webSocket = init.webSocket;
-  }
-  json() {
-    return JSON.parse(this.body);
-  }
-};
+import { advance, runNextTimer } from '../tools/headless.js';
+import { fakeCtx, lastSocket, settle, tokenOf } from './fake-room.js';
 
 const { Room } = await import('../server/room.js');
 const { Lobby } = await import('../server/lobby.js');
 const { BETTING } = await import('../js/config.js');
 
-function fakeCtx(store = new Map()) {
-  const sockets = [];
-  return {
-    store,
-    storage: {
-      get: async keys =>
-        Array.isArray(keys)
-          ? new Map(keys.filter(k => store.has(k)).map(k => [k, structuredClone(store.get(k))]))
-          : structuredClone(store.get(keys)),
-      put: async (k, v) => {
-        if (typeof k === 'object') for (const [a, b] of Object.entries(k)) store.set(a, structuredClone(b));
-        else store.set(k, structuredClone(v));
-      },
-      deleteAll: async () => store.clear(),
-    },
-    blockConcurrencyWhile: fn => fn(),
-    acceptWebSocket: (ws, tags) => {
-      ws.tags = tags;
-      sockets.push(ws);
-    },
-    getWebSockets: () => sockets,
-    getTags: ws => ws.tags,
-  };
-}
 async function connect(room, code, uid, create, pw = '') {
   const q = `uid=${uid}&token=${uid}-secret-token-xyz${create ? '&create=1&sb=1&bb=2' : ''}${pw ? `&pw=${pw}` : ''}`;
   const res = await room.fetch({ url: `https://verve.test/room/${code}?${q}` });
@@ -151,13 +95,15 @@ test('only the owner can send owner commands', async () => {
   assert.ok(r.c.S.kicked.guest01);
 });
 
-// a refused browser gets a socket that says why and hangs up
+// a refused browser gets a socket that says why; it hangs up by itself, or is hung up on a second later
 async function refused(room, url) {
   const before = room.ctx.getWebSockets().length;
   const res = await room.fetch({ url });
   assert.equal(room.ctx.getWebSockets().length, before, 'not let in');
-  assert.ok(lastPair[1].closed);
-  return res.status === 101 && lastPair[1].last('error')?.code;
+  assert.ok(!lastSocket().closed, 'time to read why');
+  advance(1000);
+  assert.ok(lastSocket().closed);
+  return res.status === 101 && lastSocket().last('error')?.code;
 }
 
 test('a seat cannot be taken over with another token', async () => {
@@ -186,7 +132,7 @@ test('rooms: a password is asked once, codes are not shared, unknown rooms say s
     url: 'https://verve.test/room/PWROOM?uid=guest03&token=guest03-secret-token-xyz',
   });
   assert.equal(res.status, 101);
-  assert.equal(lastPair[1].last('error'), null);
+  assert.equal(lastSocket().last('error'), null);
   // someone else cannot create a room under a code that is in use; its owner just comes back in
   assert.equal(
     await refused(r, 'https://verve.test/room/PWROOM?uid=other03&token=other03-secret-token-xyz&create=1'),
@@ -253,8 +199,7 @@ test('leaving folds at once and returns the stack, not the chips already in the 
   const who = r.c.S.seats.find(p => p.inHand && p.total > 0);
   assert.ok(who, 'someone has chips in the pot');
   const { uid, stack, total } = who;
-  r.webSocketClose(players.find(p => p.uid === uid).ws);
-  for (let i = 0; i < 40 && !r.c.S.seats.find(p => p.uid === uid)?.folded; i++) if (!runNextTimer()) break;
+  players.find(p => p.uid === uid).send({ t: 'leave' });
   const seat = r.c.S.seats.find(p => p.uid === uid);
   const book = r.c.S.book[uid];
   assert.ok(seat, 'seat stays until the hand ends');
@@ -374,14 +319,6 @@ test('a regular table deals on its own once the player has chips; there is no sp
 // ---- real money: the room checks every buy-in and cash-out against D1 ----
 const { fakeD1 } = await import('./fake-d1.js');
 const { setPlayer } = await import('../server/player.js');
-// lets every queued database step finish
-const settle = async r => {
-  for (let i = 0; i < 8; i++) {
-    await r.money;
-    await new Promise(res => setImmediate(res));
-  }
-};
-const tokenOf = uid => (uid.slice(1) + 'x'.repeat(32)).slice(0, 32);
 async function realPlayer(db, uid) {
   await setPlayer(db, uid, tokenOf(uid), uid.slice(1, 5));
 }
@@ -582,7 +519,7 @@ test('real money: an online player who leaves takes the stack home to the balanc
     [400, 400],
   );
   assert.equal(balance(db, a), 600);
-  r.webSocketClose(pb.ws);
+  pb.send({ t: 'leave' });
   for (let i = 0; i < 400 && r.c.S.seats.some(p => p.uid === b); i++) {
     if (!playTurns([pa])) if (!runNextTimer()) break;
   }
@@ -708,7 +645,7 @@ test('real money: a regular table saved without its stakes takes them from its c
   assert.equal(r.c.S.seats.find(p => p.uid === uid).stack, 500);
 });
 
-test('real money: 退出牌桌 folds a player still in the hand and takes the rest of the stack home', async () => {
+test('real money: 离开牌桌 folds a player still in the hand and takes the rest of the stack home', async () => {
   const uid = 'ureal00000000007';
   const t = await realSolo(uid);
   await t.money(400);
@@ -1092,7 +1029,7 @@ test('a regular table: once the player has left, the bots play the hand out on t
   }
 });
 
-test('a regular table waits at 继续游戏 after a hand: no clock, no new hand, not after a restart or a buy-in', async () => {
+test('a regular table waits at 下一手 after a hand: no clock, no new hand, not after a restart or a buy-in', async () => {
   const uid = 'ureal0000000000g';
   const t = await realSolo(uid);
   await t.money(400);
@@ -1125,7 +1062,7 @@ test('a regular table waits at 继续游戏 after a hand: no clock, no new hand,
   assert.equal(r2.c.S.street, 'done');
   assert.equal(r2.c.S.hand, hand, 'a restart does not deal');
   assert.ok(!r2.c.S.nextAt, 'and shows no countdown');
-  // broke at the end of the hand, then buying back in: still waits for 继续游戏
+  // broke at the end of the hand, then buying back in: still waits for 下一手
   await r2.fetch({
     url: `https://verve.test/solo?uid=${uid}&token=${tokenOf(uid)}&create=1&bots=1&sb=1&bb=2`,
   });
@@ -1141,7 +1078,7 @@ test('a regular table waits at 继续游戏 after a hand: no clock, no new hand,
   idle();
   assert.equal(r2.c.S.hand, hand, 'a buy-in does not deal');
   send({ t: 'cmd', name: 'next', args: [] });
-  assert.equal(r2.c.S.hand, hand + 1, '继续游戏 deals');
+  assert.equal(r2.c.S.hand, hand + 1, '下一手 deals');
 });
 
 test('stakes: a 2/5 regular table takes 500 buy-ins, its bots rebuy 500, and a stake outside the lobby falls back to 1/2', async () => {

@@ -54,8 +54,8 @@ The day closes over ten minutes. The Worker's scheduled job (`server/day.js`, ev
 
 | Eastern | Tables | Database | Lobby |
 | --- | --- | --- | --- |
-| 23:55 | No new hands, regular or online. A table between hands cashes everyone out and sends them to the lobby. A table mid-hand shows only 退出牌桌 and does the same when the hand ends. Buy-ins and cash-outs still work until then. | Every row is marked `is_previous_day = 1`, except bots' `players` rows. `staging` starts with the best balance. Names and new tables are refused. | The balance becomes a 5-minute MM:SS countdown, with 正在清理牌桌, plus `· 今日余额 N` for a named player. The name pill reads "-" and is disabled. 进入游戏, 好友模式 and the stakes are disabled. |
-| 00:00 | A hand still running from 23:55 is overtime. Everyone at that table sees 超时牌桌: 该牌桌将在 12:05AM 被强制结束。届时您将会被弃牌，但下注的筹码将被退回。, with 确认. | The new day opens: names and new tables are allowed, and new rows are `0`. | A browser whose row is marked starts a new id and asks for a name. |
+| 23:55 | No new hands, regular or online. A table between hands cashes everyone out and sends them to the lobby. A table mid-hand plays it out and does the same when the hand ends. Buy-ins and cash-outs still work until then. | Every row is marked `is_previous_day = 1`, except bots' `players` rows. `staging` starts with the best balance. Names and new tables are refused. | The headline is 今日已结束, with an MM:SS countdown to the new day. The name, 入座 and 好友 are disabled. |
+| 00:00 | A hand still running from 23:55 is overtime. Everyone at that table is told once: 这手牌最晚打到 00:05 (今日已结束。到时还没打完，这手牌作废，下注全额退回。), with 确定. | The new day opens: names and new tables are allowed, and new rows are `0`. | A browser whose row is marked starts a new id and asks for a name. |
 | 00:00–00:05 | An overtime hand that ends counts for the closed day. Its players are cashed out and sent to the lobby. A friend room then reopens for the new day. | — | — |
 | 00:05 | An overtime hand still running is called off: every chip anyone put in goes back to them, and it writes no `games` or `stats` rows. Everyone is cashed out and sent to the lobby. | — | — |
 | 00:06 | — | `/audit`, then the leaderboard from `staging` (昨日最佳, then week, month, all time), then every row marked `1` is deleted, `staging` is cleared, and `day_state.finished_day` is set. | — |
@@ -149,7 +149,9 @@ The room saves pending operations in `MONEY` alongside changed table keys. Each 
 
 Worker logs with `service=poker` include `settlement.retry` for failures and `settlement.hand` for successful hand writes. The `hand` duration includes player decisions. The counters cover room activity between reports, including D1 statement counts and table frame bytes. Request logs sample 1% of routine traffic and record slow requests (500 ms or more) and D1 failures.
 
-Pending requests run in the order they were made, as each player stops playing. A player who leaves has any pending buy cancelled, and their whole stack is cashed out as two completed rows with `remarks` "Left the table.". Cash paid by an online player still waiting for a seat goes back the same way if they leave or are removed before sitting down. 退出牌桌 does the same: a player still in the hand folds first, then the whole stack is cashed out, on regular tables too.
+Pending requests run in the order they were made, as each player stops playing. A player who leaves has any pending buy cancelled, and their whole stack is cashed out as two completed rows with `remarks` "Left the table.". Cash paid by an online player still waiting for a seat goes back the same way if they leave or are removed before sitting down. 离开牌桌 does the same: a player still in the hand folds first, then the whole stack is cashed out, on regular tables too.
+
+Losing the connection or closing the page is not leaving: the seat and its chips stay, at a regular table until the day closes and in a friends room for 5 minutes (`AWAY_MS` in `server/room.js`). Meanwhile the clock checks or folds for the player, and they are not dealt in. 取回筹码 in the lobby leaves the table from outside, with the same two rows; so does sitting down at another table, because a player sits at one at a time.
 
 A refused request is answered with a code and the balance and stack the Worker holds, so the browser shows the real figures: `funds` (not enough cash), `chips` (not enough chips on the table), `amount` (not a multiple of the minimum buy-in), `identity` (no player row for this browser), `left`, `offline` (no database), `server` (the write failed).
 
@@ -215,7 +217,7 @@ One row per player for the open day, summed from that player's `games` rows. Pri
 
 Each hand is added to the row in the same batch that writes its `games` rows, so `stats` always matches `games`. The first hand of the day creates the row. A hand written twice is not added twice. `games` is the source: `/audit` rebuilds any row that differs from it. `day` is the Eastern date the row's hands belong to: the day each hand started (see The day).
 
-The lobby's 查看数据 reads a player's own row through `POST /player/stats` (their `poker.uid` and `poker.token`) and shows the six ratios as percentages. Tapping a seat at a regular or online table shows the same popup for that player, read through `GET /stats?id=<player id>`, which anyone may call. A bot's row there adds up all of its tables today. A practice table has no database, so its cards show that session's counts, kept in the browser.
+The lobby's 今日数据 reads a player's own row through `POST /player/stats` (their `poker.uid` and `poker.token`) and shows the seven ratios as percentages. Tapping a face at a regular or online table shows the same page for that player, read through `GET /stats?id=<player id>`, which anyone may call. A bot's row there adds up all of its tables today. A practice table has no database, so its cards show that session's counts, kept in the browser.
 
 | Column | Holds |
 | --- | --- |

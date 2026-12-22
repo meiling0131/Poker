@@ -43,8 +43,15 @@ async function playerRoute(req, env, pathname) {
   } catch (e) {
     return playerJson({ ok: false, error: 'body' }, 400);
   }
-  const uid = body && body.uid,
-    token = body && body.token;
+  try {
+    return await playerAnswer(env, pathname, body || {});
+  } catch (e) {
+    // the page keeps what it knows and tries again (js/player.js); an uncaught error would reach it without a body
+    report('player.error', { path: pathname });
+    return playerJson({ ok: false, error: 'database' }, 503);
+  }
+}
+async function playerAnswer(env, pathname, { uid, token, name }) {
   try {
     await seedBotsToday(env.DB, env.source);
   } catch (e) {
@@ -57,7 +64,7 @@ async function playerRoute(req, env, pathname) {
       player: await getPlayer(env.DB, uid, token),
       closing: !(await isDayOpen(env.DB)),
     });
-  // 查看数据: this player's own stats row for their day (only with their token)
+  // 今日数据: this player's own stats row for their day (only with their token)
   if (pathname === '/player/stats') {
     const player = await getPlayer(env.DB, uid, token);
     if (!player) return playerJson({ ok: false, error: 'identity' }, 401);
@@ -66,7 +73,7 @@ async function playerRoute(req, env, pathname) {
       .first();
     return playerJson({ ok: true, stats: stats || null });
   }
-  const result = await setPlayer(env.DB, uid, token, body && body.name);
+  const result = await setPlayer(env.DB, uid, token, name);
   if (result.error)
     return playerJson(
       { ok: false, error: result.error },

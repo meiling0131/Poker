@@ -1,6 +1,5 @@
 // The dealer: dealing, betting rounds, run-outs, showdown and payouts. Practice runs in the browser.
 // A regular game and an online room both run here on the Verve server (M.host).
-import { botDecide } from './bots.js';
 import {
   isTuring,
   streetOf,
@@ -46,6 +45,7 @@ import {
   handFields,
   handLive,
   heroReady,
+  isAway,
   isKicked,
   isRemote,
   later,
@@ -55,7 +55,6 @@ import {
   maxRaiseTo,
   minRaiseTo,
   needToStart,
-  nextRaiseWord,
   nextSeat,
   potTotal,
   put,
@@ -111,7 +110,6 @@ export function newBotsTable() {
   setS(baseTable('bots'));
   S.seats.push(freshHuman('local'));
   for (let i = 1; i < 7; i++) S.seats.push(freshBot(i));
-  S.msg = [`买一手 +${BUY} 就开始发牌`];
   const mine = loadMyStats();
   if (mine) S.stats = { local: mine };
 }
@@ -121,7 +119,6 @@ export function newHuTable() {
   S.hu = true;
   S.seats.push(freshHuman('local'));
   S.seats.push(freshBot(BOT_PLAYERS.findIndex(b => b.id === BOT.TURING) + 1));
-  S.msg = [`买一手 +${BUY} 就开始发牌`];
   const mine = loadMyStats();
   if (mine) S.stats = { local: mine };
 }
@@ -143,7 +140,7 @@ export function applySeatChanges() {
   S.seats.forEach(p => {
     if (p.leaving) {
       cashOutStack(p);
-      log(`${who(p)} 离开了座位`);
+      log(`${who(p)} 离座`);
       changed = true;
     } else keep.push(p);
   });
@@ -219,7 +216,7 @@ function resetBots() {
   }
   if (S.ledger.length > 300) S.ledger.length = 300;
   S.resetBots = false;
-  log(`机器人回到 ${fmt(BUY)}`, 'h');
+  log(`机器人重置为 ${fmt(BUY)}`, 'h');
 }
 export async function startHandInner() {
   setGEN(GEN + 1);
@@ -244,7 +241,8 @@ export async function startHandInner() {
       if (n > 1) botSay(p, 'rebuy', 1);
     }
   });
-  const elig = P.map((p, i) => i).filter(i => P[i].stack > 0);
+  const plays = p => p.stack > 0 && !(S.mode === 'bots' && p.leaving) && !isAway(p);
+  const elig = P.map((p, i) => i).filter(i => plays(P[i]));
   S.board = [];
   S.board2 = null;
   S.runout = null;
@@ -255,22 +253,10 @@ export async function startHandInner() {
   S.potChips = Z();
   S.msg = [];
   P.forEach(p => {
-    p.inHand = p.stack > 0 && !(S.mode === 'bots' && p.leaving);
-    if (!p.inHand && p.kind === 'human') p.last = '未买入';
+    p.inHand = plays(p);
+    if (!p.stack && p.kind === 'human') p.last = '未买入';
   });
-  const need = needToStart();
-  if (!heroReady()) {
-    S.msg = [`买一手 +${BUY} 就开始发牌`];
-    S.sbPos = S.bbPos = -1;
-    commit();
-    return;
-  }
-  if (elig.length < need) {
-    S.msg = [
-      S.mode === 'online'
-        ? `等待玩家：已有 ${elig.length} 人买入，满 ${need} 人自动开局`
-        : '至少需要两位有筹码的玩家才能开局',
-    ];
+  if (!heroReady() || elig.length < needToStart()) {
     S.sbPos = S.bbPos = -1;
     commit();
     return;
@@ -406,7 +392,7 @@ export function proceed() {
       if (S.mode !== 'bots') cashOutStack(p);
       return proceed();
     }
-    thinkFor(ACT_MS);
+    thinkFor(isAway(p) && p.gone ? GONE_MS : ACT_MS);
     armTimer();
   } else if (p.kind === 'human' && p.leaving) {
     doAction(p, 'fold');
@@ -424,7 +410,7 @@ export function proceed() {
 // bots think for SPEED, and never before the cards just dealt have finished flying in
 const botDelay = () => Math.max(SPEED, (S.animUntil || 0) - Date.now());
 export function resumeTurn() {
-  // a bot table waits at 继续游戏 for the player; only an online room deals the next hand by itself
+  // a bot table waits at 下一手 for the player; only an online room deals the next hand by itself
   if (S.street === 'done' && S.mode === 'bots') {
     S.nextAt = 0;
     S.deadline = 0;
@@ -489,6 +475,16 @@ function thinkFor(ms) {
   S.actMs = ACT_MS;
   S.deadline = Date.now() + ms;
 }
+// An away player (table.js isAway) gets one whole clock in case they are on their way back. Once it has run out
+// (gone) the rest of the hand passes them by at once, so the others don't wait 45 seconds on every street.
+const GONE_MS = 1500;
+export function welcomeBack(p) {
+  if (!p.gone) return;
+  p.gone = false;
+  if (!BETTING.includes(S.street) || S.seats[S.actor] !== p || !canAct(p)) return;
+  thinkFor(ACT_MS);
+  armTimer();
+}
 function armRunout(ms) {
   clearTimeout(RT);
   RT = setTimeout(() => {
@@ -504,6 +500,7 @@ export function armTimer() {
         if (!S || S.turn !== turn || !BETTING.includes(S.street)) return;
         const p = S.seats[S.actor];
         if (!isRemote(p)) return;
+        p.gone = isAway(p);
         doAction(p, S.currentBet > p.bet ? 'fold' : 'check');
         p.last += '（超时）';
         proceed();
@@ -572,8 +569,7 @@ export function doAction(p, type, to, picked) {
   } else {
     const maxTo = maxRaiseTo(p);
     to = Math.min(Math.max(Math.round(to) || 0, minRaiseTo(p)), maxTo);
-    const prev = S.currentBet,
-      word = nextRaiseWord();
+    const prev = S.currentBet;
     const a = put(p, to - p.bet, picked);
     chipMove(p.allIn ? 'allin' : 'raise', p, a);
     const inc = p.bet - prev;
@@ -586,8 +582,11 @@ export function doAction(p, type, to, picked) {
     S.seats.forEach(q => {
       if (q !== p && canAct(q) && q.bet < S.currentBet) q.acted = false;
     });
-    const w = p.bet > prev ? `${word} 到 ${fmt(p.bet)}` : `跟注 ${fmt(p.bet)}`;
-    p.last = allInBet(p) ? `全下 ${fmt(p.bet)}${p.bet > prev ? `（${word}）` : ''}` : w; // all in, or every chip the others can call
+    const n = fmt(p.bet),
+      up = p.bet > prev;
+    // all in: the whole stack, or every chip the others can call
+    if (allInBet(p)) p.last = `全下 ${n}${up && prev ? '（加注）' : ''}`;
+    else p.last = up ? (prev ? `加注到 ${n}` : `下注 ${n}`) : `跟注 ${n}`;
   }
   p.acted = true;
   p.actedStreet = true;
@@ -697,7 +696,7 @@ export function startRunout() {
     times: 1,
     base: S.board.slice(),
   };
-  log('全下！亮牌，选择跑一次还是跑两次', 'h');
+  log('全下亮牌，选择发一次或两次', 'h');
   voters.forEach(i => {
     if (S.seats[i].kind === 'bot') S.runout.votes[i] = botRunoutVote(S.seats[i]);
   });
@@ -733,7 +732,7 @@ export function decideRunout() {
   R.times = R.voters.every(i => R.votes[i] === 2) ? 2 : 1;
   R.stage = 'deal';
   S.deadline = 0;
-  log(R.times === 2 ? '所有人同意，跑两次' : '跑一次', 'h');
+  log(R.times === 2 ? '全员同意，发两次' : '发一次', 'h');
   commit();
   later(runoutStep, 900);
 }
@@ -774,7 +773,7 @@ export function winByFold() {
   w.win = true;
   S.potChips = Z();
   botSay(w, 'win', 0.7);
-  S.msg = [`${who(w)} 赢得 ${fmt(amt)}，其他人都弃牌了`];
+  S.msg = [`${who(w)} 赢得 ${fmt(amt - back)}，其他玩家弃牌`]; // the bet nobody called was never at stake
   log(S.msg[0], 'w');
   finish();
 }
@@ -806,7 +805,7 @@ export function showdown() {
       const w = S.seats[pot.elig[0]];
       giveFromPot(w, pot.amount, pool);
       chipMove('back', w, pot.amount);
-      back.push(`${who(w)} 收回未被跟的 ${fmt(pot.amount)}`);
+      back.push(`${who(w)} 收回未跟注的 ${fmt(pot.amount)}`);
       return;
     }
     const label = contested > 1 ? (c === 0 ? '主池' : `边池${c}`) : '底池',
@@ -876,6 +875,13 @@ export function finish() {
   } else S.nextAt = 0;
   commit();
 }
+// Who decides for the bots: bots.js, which hands itself over here once it is loaded. With the solver's tables it is half
+// of the game's code, so the page fetches it only for a game it deals itself (js/modes.js); the server always has it.
+let BRAIN = null;
+export function setBrain(f) {
+  BRAIN = f;
+}
+export const hasBrain = () => !!BRAIN;
 export function botTurn(i) {
   if (!BETTING.includes(S.street) || S.actor !== i) return;
   const p = S.seats[i];
@@ -895,13 +901,13 @@ export function botTurn(i) {
         !BETTING.includes(S.street)
       )
         return;
-      const d = a || botDecide(p, i);
+      const d = a || BRAIN(p, i);
       doAction(p, d.type, d.to);
       proceed();
     });
     return;
   }
-  const d = (S.hu && isTuring(p) && turingDecide(p, i)) || botDecide(p, i);
+  const d = (S.hu && isTuring(p) && turingDecide(p, i)) || BRAIN(p, i);
   doAction(p, d.type, d.to);
   proceed();
 }

@@ -1,0 +1,58 @@
+/* Flat colour, cut paper and ink. Every surface is one colour from edge to edge: no gradients, no gloss, no shadows that
+   pretend to be thickness. What has colour is what matters: the players, the cards, the chips.
+   There are two grounds. The felt carries light ink; your side of the table, the lobby and a window's surroundings are
+   the page and carry dark ink. The page is unbleached paper: nothing large is ever white or near it, which tires the
+   eyes. The lightest things there are, are the cards. The page's ink is set where the page is (css/base.css), so the rules use --ink on both.
+   1rem is 100 px of the design, which is drawn for a phone of 390 × 800 and a window of 1240 × 880; everything grows and
+   shrinks with it. (Chinese Chrome never makes text under 12px, so a rem of a few px would break the page.) */
+@font-face{font-family:"Surprise Figures";src:url(../fonts/figures-600.woff) format("woff");font-weight:400 650;font-display:block}
+@font-face{font-family:"Surprise Figures";src:url(../fonts/figures-700.woff) format("woff");font-weight:651 900;font-display:block}
+:root{
+  --vh:1vh;
+  --u:clamp(.7px,min(100vw/390,100*var(--vh)/800),1.25px);
+  font-size:calc(100*var(--u));
+
+  --felt:#20694b;--felt-2:#185640;
+  --ink:#f3ecdc;--ink-2:rgb(243 236 220/.8);--ink-3:rgb(243 236 220/.58);--print:rgb(243 236 220/.22);--well:var(--felt-2);--on-ink:#17201b;
+  --f-ink:var(--ink);--f-ink-2:var(--ink-2);
+  --page:#dacdb2;
+  --p-ink:#17201b;--p-ink-2:#524e3f;--p-ink-3:#766d56;--p-print:#c2b495;--p-well:#ccbe9f;--p-on-ink:#f3ecdc;
+
+  --paper:#e5dac4;--paper-2:#d8cbb0;--paper-3:#c5b798;       /* sheets, and what is said */
+  --text:#17201b;--text-2:#524e3f;--text-3:#766d56;
+  --green:#1c5c42;--red:#ae2f22;--on-red:#f8efe0;
+  --card:#f5eedf;--card-ink:#17201b;--card-red:#bf3627;--back:#c03d2c;
+
+  --fig:"Surprise Figures","STIX Two Text",Georgia,"Songti SC",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --t-s:max(10.5px,.115rem);--t:max(12px,.14rem);--t-l:max(13px,.16rem);
+
+  --edge:0 0 0 .5px rgb(23 32 27/.16),0 1px 2px rgb(23 32 27/.16);      /* paper lying on something */
+  --over:0 0 0 .5px rgb(23 32 27/.12),0 .06rem .2rem rgb(23 32 27/.2);  /* paper held over it */
+  --r:.12rem;
+
+  --bar:max(40px,.44rem);--hand:1.48rem;--acts:.56rem;--pad:.16rem;
+  /* your side of the table is a round of paper: how high it rises, and its radius (js/ui/table-view.js draws along it) */
+  --rise:calc(var(--hand) + var(--acts) + max(var(--bottom),.12rem) + .17rem);--round:7.5rem;
+  --cw:min(15.9vw,9.6*var(--vh),.82rem);
+  --top:env(safe-area-inset-top);--bottom:env(safe-area-inset-bottom);
+  --left:env(safe-area-inset-left);--right:env(safe-area-inset-right);
+}
+@supports (height:1dvh){:root{--vh:1dvh}}
+/* a window */
+@media (min-width:900px) and (min-height:501px){
+  :root{--u:clamp(.72px,min(100vw/1240,100*var(--vh)/880),1.5px);--bar:.56rem;--hand:1.72rem;--acts:.62rem;--cw:1.08rem;--rise:2.06rem;--round:22rem}
+}
+/* a phone on its side */
+@media (max-height:500px) and (min-aspect-ratio:1/1){
+  /* --panel: your side of the table; --edge-at: how far from the right its edge comes at the middle */
+  :root{--u:clamp(.76px,100*var(--vh)/400,1.1px);--bar:.4rem;--cw:.6rem;--panel:calc(3.24rem + max(var(--right),.1rem));--edge-at:calc(var(--panel) + .1rem)}
+}
+/* at night: a table of grey cloth in a dark room */
+[data-skin="f2"]{
+  --felt:#575d62;--felt-2:#474c51;--page:#231e1b;--on-ink:#1b1614;
+  --p-ink:#efe6d6;--p-ink-2:rgb(239 230 214/.74);--p-ink-3:rgb(239 230 214/.52);--p-print:rgb(239 230 214/.17);--p-well:rgb(239 230 214/.1);--p-on-ink:#1b1614;
+  --paper:#322b27;--paper-2:#3f3732;--paper-3:#544a43;
+  --text:#efe6d6;--text-2:#bdb2a2;--text-3:#93887a;--green:#8fc7a8;--red:#ef8570;--on-red:#1b1614;
+  --back:#2f5d94;
+}

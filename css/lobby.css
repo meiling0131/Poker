@@ -1,0 +1,105 @@
+/* The lobby: the table with everyone at it, seen over its edge; under it the page, with one large line and one dark
+   button. js/ui/lobby-view.js */
+.lobby{position:relative;min-height:100%;margin:0 auto;padding:calc(var(--at) + .43rem) 0 calc(max(var(--bottom),.12rem) + .1rem);display:flex;flex-direction:column;background:var(--page);overflow:hidden;--at:calc(var(--top) + clamp(1.84rem,100*var(--vh) - 6.44rem,2.5rem))}
+.lobby-main,.lobby-side{position:relative;width:100%;max-width:4.8rem;margin:0 auto;padding:0 .22rem}
+.lobby-head{position:absolute;left:.22rem;right:.11rem;top:var(--top);height:.52rem;display:flex;align-items:center;justify-content:space-between;color:var(--f-ink)}
+.word{font:700 .23rem/1 var(--fig);letter-spacing:-.01em}
+/* the felt, the faces, and the page rising in front of them (--at: how far down its top is) */
+.over{position:absolute;left:0;right:0;top:0;height:calc(var(--at) + 1.2rem);overflow:hidden;background:linear-gradient(var(--felt) calc(100% - .1rem),var(--page) 0)}
+.over::after{content:"";position:absolute;left:50%;top:var(--at);width:15rem;height:15rem;margin-left:-7.5rem;border-radius:50%;background:var(--page)}
+.crowd{position:absolute;left:50%;top:var(--at);--m:.8rem;--gap:.555rem;--bend:.0205rem}
+.crowd>div{position:absolute;left:calc(var(--k)*var(--gap));top:calc(var(--k)*var(--k)*var(--bend));translate:-50% -74%}
+.crowd .mug{--m:inherit}
+.crowd>div:nth-child(2){translate:-50% -80%}
+.crowd>div:nth-child(3){translate:-50% -70%}
+.crowd>div:nth-child(5){translate:-50% -77%}
+.crowd>div:nth-child(6){translate:-50% -71%}
+.mug.free path{fill:none;stroke:var(--f-ink);stroke-opacity:.62;stroke-width:2.6;stroke-dasharray:6.5 6.5;stroke-linecap:round}
+
+.name{margin-left:-.03em;font:700 .84rem/.92 var(--fig);letter-spacing:-.025em;white-space:nowrap}
+.call{font-size:.36rem;line-height:1.2;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+[lang="en"] .call{font-size:.3rem}
+.purse-row{margin-top:.15rem;display:flex;align-items:center;justify-content:space-between;gap:.12rem}
+.who{display:inline-flex;align-items:center;gap:.03rem;min-height:.26rem;font-size:max(14px,.16rem);font-weight:600}
+.who .ic{width:.16rem;height:.16rem;color:var(--ink-3)}
+.when{margin-top:.01rem;font-size:max(11.5px,.13rem);color:var(--ink-2)}
+.when .num{font-size:1.08em}
+.amt{font-size:.42rem;line-height:1;letter-spacing:-.015em}
+
+.lay{margin-top:.16rem;display:grid;grid-template-columns:repeat(3,1fr);gap:.08rem}
+.lay button{height:.74rem;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:var(--r);background:var(--well);color:var(--ink-2);transition:background .16s,color .16s}
+.lay b{font-size:.24rem;line-height:1;color:var(--ink)}
+.lay small{margin-top:.06rem;font-size:max(11px,.12rem)}
+.lay [aria-checked="true"]{background:var(--felt);color:var(--f-ink)}
+.lay [aria-checked="true"] b{color:inherit}
+
+.sit{margin-top:.08rem;display:grid;gap:.02rem}
+.sit .ink{width:100%;height:.58rem;font-size:max(15px,.17rem)}
+.sit .ink small{font-weight:400;font-size:max(11.5px,.13rem);opacity:.72}
+.sit .hint{padding-top:.08rem;font-size:max(11.5px,.13rem);color:var(--ink-2)}
+.lobby .why{font-size:max(12px,.135rem);color:var(--red);text-wrap:balance}
+.lobby .why:not(:empty){margin-top:.1rem}
+
+.lobby-side{flex:1;display:flex;flex-direction:column;margin-top:.08rem}
+.ways button{width:100%;min-height:.52rem;display:flex;align-items:center;gap:.12rem;text-align:left;border-bottom:1px solid var(--print)}
+.ways button:last-child{border:0}
+.ways b{width:.52rem;flex:none;font-size:max(14px,.16rem);font-weight:600}
+[lang="en"] .ways b{width:.86rem}
+.ways span{flex:1;font-size:max(12px,.135rem);color:var(--ink-2)}
+.ways .ic{width:.16rem;height:.16rem;color:var(--ink-3)}
+.ways button:disabled{opacity:.42}
+.best{margin-top:auto;padding-top:.2rem}
+.best dl{display:grid;gap:.06rem;font-size:max(12px,.13rem)}
+.best dl>div{display:grid;grid-template-columns:.62rem 1fr auto;align-items:baseline;gap:.12rem}
+[lang="en"] .best dl>div{grid-template-columns:.9rem 1fr auto}
+.best dt{color:var(--ink-2)}
+.best dd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.best .num{font-size:.155rem}
+@media (hover:hover){
+  .ways button:hover:not(:disabled) .ic,.ways button:hover:not(:disabled) span{color:var(--ink)}
+  .lay button:hover:not([aria-checked="true"]){background:color-mix(in srgb,var(--well),var(--ink) 7%)}
+}
+@media (min-width:900px) and (min-height:501px){
+  .lobby{height:100%;min-height:7rem;padding:4.56rem 0 0;--at:3.78rem;display:grid;grid-template-columns:4.8rem 4rem;justify-content:center;align-items:start;gap:0 1.3rem}
+  .lobby-main,.lobby-side{max-width:none;margin:0;padding:0}
+  .lobby-head{left:.44rem;right:.32rem;height:.92rem}
+  .word{font-size:.28rem}
+  .over{height:calc(var(--at) + 2.6rem)}
+  .over::after{width:56rem;height:56rem;margin-left:-28rem}
+  .crowd{--m:2.2rem;--gap:1.58rem;--bend:.0446rem}
+  .name{font-size:1.1rem}
+  .call,[lang="en"] .call{font-size:.5rem}
+  .purse-row{margin-top:.16rem}
+  .who{font-size:.18rem}
+  .when{font-size:.145rem;margin-top:.03rem}
+  .amt{font-size:.56rem}
+  .lay{margin-top:.24rem;gap:.1rem}
+  .lay button{height:.92rem}
+  .lay b{font-size:.29rem}.lay small{font-size:.135rem}
+  .sit{margin-top:.1rem}
+  .sit .ink{height:.64rem;font-size:.18rem}
+  .lobby-side{margin-top:.02rem;gap:.36rem}
+  .ways button{min-height:.66rem;gap:.16rem}
+  .ways b{font-size:.18rem;width:.6rem}
+  .ways span{font-size:.145rem}
+  .best{margin:0;padding:0}
+  .best dl{gap:.1rem;font-size:.145rem}
+  .best dl>div{grid-template-columns:.76rem 1fr auto}
+  .best .num{font-size:.18rem}
+}
+@media (max-height:500px) and (min-aspect-ratio:1/1){
+  .lobby{--at:calc(var(--top) + 1.12rem);padding-top:calc(var(--at) + .36rem);display:grid;grid-template-columns:1.15fr 1fr;align-items:start;gap:0 .4rem;padding-left:max(var(--left),.24rem);padding-right:max(var(--right),.24rem)}
+  .lobby-head{height:.48rem;left:max(var(--left),.24rem);right:max(var(--right),.13rem)}
+  .lobby-main,.lobby-side{max-width:none;padding:0;margin:0}
+  .over::after{width:56rem;height:56rem;margin-left:-28rem}
+  .crowd{--m:.8rem;--gap:.66rem;--bend:.0078rem}
+  .name{font-size:.4rem}
+  .call,[lang="en"] .call{font-size:.27rem}
+  .purse-row{margin-top:.04rem}
+  .amt{font-size:.34rem}
+  .lay{margin-top:.08rem}
+  .lay button{height:.56rem}
+  .lay b{font-size:.2rem}.lay small{margin-top:.03rem}
+  .sit .ink{height:.48rem}
+  .ways button{min-height:.44rem}
+}

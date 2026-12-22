@@ -1,84 +1,70 @@
-// Table talk: avatars, bot banter, emoji reactions.
+// Table talk: the bots' banter and emoji reactions.
 import { commit } from './online.js';
 import { M, MYDOC, S, myRef, setFLASH, view } from './state.js';
 import { later, mySeat } from './table.js';
 import { BOT } from './config.js';
 import { tr } from './i18n.js';
 
-export const BOT_AV = {
-  [BOT.JOE]: '🐯',
-  [BOT.SC]: '🐰',
-  [BOT.ST]: '🐺',
-  [BOT.TURING]: '🧠',
-  [BOT.KMETSCH]: '🐻',
-  [BOT.DWAN]: '🦈',
-};
-export const HUMAN_AV = ['🐼', '🐨', '🐸', '🐵', '🐧', '🦁', '🐷', '🐮', '🐔', '🦄', '🐙', '🦉', '🐶', '🐹'];
-export function avatarOf(p) {
-  if (p.kind === 'bot') return BOT_AV[p.id] || '🤖';
-  let h = 0;
-  for (const c of String(p.uid)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return HUMAN_AV[h % HUMAN_AV.length];
-}
+// Few words each: they are playing, not chatting.
 export const LINES = {
-  fold: ['这牌我都不好意思看', '溜了溜了', '你们玩，我看戏', '手气留给下一把', '打扰了', '算你狠'],
-  check: ['过～', '我先看看', '让一让', '稳住'],
-  call: ['跟就跟，谁怕谁', '我就看一眼', '不信你有', '来都来了', '我是来交朋友的'],
-  raise: ['加点料', '你敢跟吗？', '我牌很大（真的）', '今天手热', '不服来战'],
-  allin: ['梭哈！', '全部家当都在这了', '不装了，摊牌了', '要么吃肉要么回家', '信我一次'],
-  win: ['谢谢老板', '承让承让', '这就是实力', '晚饭有着落了', '运气也是实力'],
-  bust: ['我的筹码…', '重来重来', '今天不宜打牌', '我去充个值', '这不科学'],
-  reply: ['😂', '🙄', '你别得意', '🐟', '👍', '😏', '就这？', '下把见真章'],
+  fold: ['不跟', '下一手', '让给你', '算了'],
+  check: ['过', '看看', '不急'],
+  call: ['跟', '看一眼', '值得一看'],
+  raise: ['再加一点', '考虑一下', '涨价了'],
+  allin: ['全下', '全在这了', '到你了'],
+  win: ['承让', '多谢', '收下了'],
+  bust: ['再来', '到此为止', '运气不好'],
+  reply: ['😏', '🙄', '👍', '🐟', '嗯', '是吗'],
 };
 // lines that only one bot says (fall back to LINES)
 export const PERSONA_LINES = {
   [BOT.TURING]: {
-    call: ['赔率够，跟', '防守到位'],
+    call: ['赔率合适', '在防守范围内'],
     check: ['过牌也是策略'],
-    raise: ['按均衡频率加注', '这个尺度是算出来的'],
-    fold: ['不在我的范围里', '这手按策略弃掉'],
-    allin: ['全下，期望值为正'],
-    win: ['长期来看就是这样', '期望值兑现了'],
-    bust: ['方差而已', '样本还不够大'],
+    raise: ['按频率加注', '尺度算过了'],
+    fold: ['不在范围内', '期望值为负'],
+    allin: ['期望值为正'],
+    win: ['正常发挥', '期望值而已'],
+    bust: ['方差而已', '样本太小'],
   },
   [BOT.JOE]: {
-    fold: ['这牌不打', '下一把再来'],
-    allin: ['要么不玩，要么玩大的', '全下，来吧'],
-    win: ['按计划来', '打的就是这种池子'],
-    call: ['跟，看你下一枪'],
-    raise: ['加倍！', '翻前就是要加倍', '牌好，下大注', '不让你便宜看牌', '把池子做大'],
+    fold: ['这手不打', '等下一手'],
+    allin: ['要玩就玩大的', '全下'],
+    win: ['按计划', '这才像个底池'],
+    call: ['等你下一枪'],
+    raise: ['加倍', '底池太小了', '看牌要付钱', '再大一点'],
   },
   [BOT.SC]: {
-    fold: ['其实我能赢'],
+    fold: ['本来能赢'],
     call: ['看看', '先看一张'],
-    check: ['看牌'],
-    raise: ['加一点点', '小加一手'],
-    win: ['我早就看穿你了', '这就是读牌'],
-    bust: ['要不是运气，我每把都赢', '这种牌你也跟？'],
+    check: ['过'],
+    raise: ['加一点', '不多'],
+    win: ['早看穿了', '这叫读牌'],
+    bust: ['输给运气', '这也能跟？'],
   },
   [BOT.KMETSCH]: {
-    raise: ['这把是真的', '我有牌'],
-    call: ['跟一下', '慢慢来'],
-    allin: ['全下', '等你很久了'],
-    bluff: ['信我，我有', '这把我认真的', '你敢跟吗？', '我从不诈唬'],
-    win: ['我说了我有', '嘿嘿'],
-    fold: ['这次算你赢'],
+    raise: ['这次是真的', '有牌'],
+    call: ['跟', '慢慢来'],
+    allin: ['全下', '等很久了'],
+    bluff: ['信我', '考虑清楚', '我从不诈唬'],
+    win: ['早说过了', '嗯'],
+    fold: ['这次让你'],
   },
   [BOT.ST]: {
-    call: ['先 limp 一下', '我看看', '你在偷吧？跟'],
+    call: ['先进来看看', '你在偷'],
     check: ['过'],
-    raise: ['打大一点', '这个池子我要了'],
+    raise: ['打大一点', '这个底池我要了'],
     allin: ['全下，开牌吧'],
-    win: ['运气好', '大池子就是要赢'],
-    bust: ['再来一个买入'],
+    win: ['运气而已', '底池越大越好'],
+    bust: ['再买一次'],
   },
   [BOT.DWAN]: {
-    raise: ['你没那么强', '加注，你怎么办？', '再来一枪'],
-    call: ['我觉得你在诈唬', '跟，我不信'],
-    allin: ['全下，你敢跟吗？'],
-    fold: ['这把让你'],
+    raise: ['你没那么强', '怎么办？', '再来一枪'],
+    call: ['你在诈唬', '不信'],
+    allin: ['敢跟吗？'],
+    fold: ['让你一次'],
     win: ['durrrr', '承让'],
-    bust: ['下一手再来'],
+    bust: ['下一手'],
   },
 };
 // a bot that always says its line for a given action

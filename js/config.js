@@ -31,18 +31,6 @@ export const FLOP_MS = 1000,
 export const DEAL_STEP = 200,
   DEAL_FLY = 400;
 export const dealTime = players => Math.max(0, 2 * players - 1) * DEAL_STEP + DEAL_FLY;
-export const BUY_SET = [
-  [25, 4],
-  [10, 6],
-  [5, 6],
-  [1, 10],
-];
-export const DENOMS = [
-  [25, 'g'],
-  [10, 'b'],
-  [5, 'r'],
-  [1, 'w'],
-];
 // Bot styles (BOT_PLAYERS below), each after a well-known player:
 // type 'xuan' (Joe, after Tan Xuan): loose and aggressive — opens big (12.5BB, 25 / 37.5BB with a good hand),
 //   steals from late position and doubles a raise; bets more and bigger after the flop, keeps barrelling
@@ -73,42 +61,42 @@ export const BOT_PLAYERS = [
     name: '🤖 Joe',
     table: 'Joe',
     style: { loose: 0.55, aggr: 0.9, type: 'xuan' },
-    blurb: N_('松凶，出手大。'),
+    blurb: N_('松凶，下注偏大'),
   },
   {
     id: 'ubot0000000000sc',
     name: '🤖 sc',
     table: 'sc',
     style: { loose: 0.35, aggr: 0.15, type: 'hellmuth' },
-    blurb: N_('偏紧，求稳。'),
+    blurb: N_('偏紧，求稳'),
   },
   {
     id: 'ubot00000laozhou',
     name: '🤖 ST',
     table: '老周',
     style: { loose: 0.7, aggr: 0.7, type: 'st' },
-    blurb: N_('凶，难以捉摸。'),
+    blurb: N_('激进，难以捉摸'),
   },
   {
     id: 'ubot00000nailong',
     name: '🤖 Turing',
     table: '奶龙',
     style: { loose: 0.5, aggr: 0.6, type: 'turing' },
-    blurb: N_('训练出来的单挑高手。'),
+    blurb: N_('专为单挑训练'),
   },
   {
     id: 'ubot00000kmetsch',
     name: '🤖 Kmetsch',
     table: 'Kmetsch',
     style: { loose: 0.35, aggr: 0.6, type: 'wangye' },
-    blurb: N_('稳健，深藏不露。'),
+    blurb: N_('稳健，很少犯错'),
   },
   {
     id: 'ubot0000000afang',
     name: '🤖 dwan',
     table: '阿芳',
     style: { loose: 0.9, aggr: 0.9, type: 'dwan' },
-    blurb: N_('超松超凶。'),
+    blurb: N_('非常松，非常凶'),
   },
 ];
 // ST, dwan and Turing were 老周, 阿芳 and 奶龙: a bot keeps its id (and so its history) when it is renamed

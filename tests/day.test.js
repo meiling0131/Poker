@@ -4,36 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNextTimer } from '../tools/headless.js';
-
-class FakeSocket {
-  constructor() {
-    this.msgs = [];
-  }
-  send(m) {
-    this.msgs.push(JSON.parse(m));
-  }
-  accept() {}
-  close() {
-    this.closed = true;
-  }
-  last(t) {
-    for (let i = this.msgs.length - 1; i >= 0; i--) if (this.msgs[i].t === t) return this.msgs[i];
-    return null;
-  }
-}
-let lastPair = null;
-globalThis.WebSocketPair = class {
-  constructor() {
-    return (lastPair = [new FakeSocket(), new FakeSocket()]);
-  }
-};
-globalThis.Response = class {
-  constructor(body, init = {}) {
-    this.body = body;
-    this.status = init.status || 200;
-    this.webSocket = init.webSocket;
-  }
-};
+import { fakeCtx, lastSocket, settle, tokenOf } from './fake-room.js';
 
 // the clock: Date.now() is whatever the test says; ET(...) is an Eastern wall time during daylight saving
 let NOW = Date.parse('2026-10-15T12:00:00-04:00');
@@ -48,40 +19,6 @@ const { seedBots } = await import('../server/bots.js');
 const { dayTick, dayOpen, stage } = await import('../server/day.js');
 const { dayPhase } = await import('../js/util.js');
 
-function fakeCtx(store = new Map()) {
-  const sockets = [];
-  return {
-    store,
-    storage: {
-      get: async keys =>
-        Array.isArray(keys)
-          ? new Map(keys.filter(k => store.has(k)).map(k => [k, structuredClone(store.get(k))]))
-          : structuredClone(store.get(keys)),
-      put: async (k, v) => {
-        if (typeof k === 'object') for (const [a, b] of Object.entries(k)) store.set(a, structuredClone(b));
-        else store.set(k, structuredClone(v));
-      },
-      deleteAll: async () => store.clear(),
-      setAlarm: async t => {
-        store.alarm = t;
-      },
-    },
-    blockConcurrencyWhile: fn => fn(),
-    acceptWebSocket: (ws, tags) => {
-      ws.tags = tags;
-      sockets.push(ws);
-    },
-    getWebSockets: () => sockets,
-    getTags: ws => ws.tags,
-  };
-}
-const settle = async r => {
-  for (let i = 0; i < 8; i++) {
-    await r.money;
-    await new Promise(res => setImmediate(res));
-  }
-};
-const tokenOf = uid => (uid.slice(1) + 'x'.repeat(32)).slice(0, 32);
 const balance = (db, uid) => db.sql.prepare('SELECT balance FROM players WHERE id = ?').get(uid)?.balance;
 const rows = (db, q) => db.rows(q).map(r => ({ ...r }));
 
@@ -225,7 +162,7 @@ test('a night: tables close at 23:55, an overtime hand that finishes counts, one
   );
   const late = new Room(fakeCtx(), { DB: db });
   await late.fetch({ url: `https://verve.test/solo?uid=${I}&token=${tokenOf(I)}&create=1&bots=1&sb=1&bb=2` });
-  assert.equal(lastPair[1].last('error').code, 'closing', 'no new tables while the day closes');
+  assert.equal(lastSocket().last('error').code, 'closing', 'no new tables while the day closes');
 
   // 00:00: both still playing, so both are overtime. The new day opens.
   NOW = ET('2026-10-16T00:00:30');
@@ -355,7 +292,7 @@ test('the next day, a browser that kept its id comes back to its regular table: 
   );
   assert.ok((await setPlayer(db, U, tokenOf(U), 'back')).player, "a new day's row");
   await t.r.fetch({ url: `https://verve.test/solo?uid=${U}&token=${tokenOf(U)}&create=1&bots=1&sb=1&bb=2` });
-  assert.equal(lastPair[1].last('error'), null, 'not turned away with "closing"');
+  assert.equal(lastSocket().last('error'), null, 'not turned away with "closing"');
   assert.ok(t.r.c.S && !t.r.c.S.closed && !t.r.c.S.closing, 'a fresh table');
   assert.equal(
     t.r.c.S.seats.find(p => p.uid === U).stack,

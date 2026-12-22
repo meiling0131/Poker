@@ -1,15 +1,13 @@
 // Table animations: hole cards dealt from the middle, board cards flipping in, bets sliding into the
-// pot, the pot sliding to the winner — and the sounds that go with them (sfx in fx.js).
+// pot, the pot sliding to the winner, and the sounds that go with them (sfx in fx.js).
 // The table is redrawn on every change, so an animation is a start time, not a DOM node: a card that is
 // still mid-flight when it is redrawn gets a negative animation-delay and carries on where it was.
 // Chips that move between redraws (a bet that is now in the pot) fly as copies in a fixed overlay.
-// When the table is drawn in 3D (table3d.js, its sink), that draws the board, your cards and the chips itself:
-// it is told what moved. The other seats' cards stay HTML, animated here.
 import { BETTING, DEAL_STEP } from '../config.js';
 import { sfx } from '../fx.js';
 import { S } from '../state.js';
 import { potTotal } from '../table.js';
-import { miniStack } from './chips-view.js';
+import { amountChips } from './chips-view.js';
 import { fmt } from '../util.js';
 import { COUNTING } from './morph.js';
 
@@ -27,18 +25,6 @@ const reduced = () => {
     return false;
   }
 };
-export const DUR = {
-  deal: DEAL_DUR,
-  me: ME_DUR,
-  flip: FLIP_DUR,
-  collect: COLLECT,
-  toWinner: TO_WINNER,
-  muck: MUCK,
-};
-let SINK = null; // the 3D table while it draws: after each redraw it gets what changed, and moves it itself
-export function setSink(f) {
-  SINK = f;
-}
 
 let prev = null; // the table as last drawn: values copied (S is changed in place) plus where things were
 let deal = { hand: -1 }; // {hand,t0,start:Map(seat -> [ms, ms])}
@@ -86,7 +72,7 @@ export function sync() {
   const lone = ended && winners.length === 1 ? winners[0] : null;
   let collected = false;
   S.seats.forEach((p, i) => {
-    if (prev.bets[i] > 0 && !(p.bet > 0) && (prev.betAt[i] || SINK)) {
+    if (prev.bets[i] > 0 && !(p.bet > 0) && prev.betAt[i]) {
       collected = true;
       queue.push({ kind: 'bet', i, from: prev.betAt[i], html: prev.betHTML[i], to: lone });
     }
@@ -228,39 +214,34 @@ export function after() {
   const deck = document.querySelector('#table .board'),
     d = deck && mid(deck.getBoundingClientRect());
   // the flight keyframe only scales and turns: the centre is right
-  const sink = SINK;
   const aim = d
-    ? [...document.querySelectorAll(sink ? '#table .mc [data-deal]' : '[data-deal]')]
+    ? [...document.querySelectorAll('[data-deal]')]
         .filter(el => !el.style.getPropertyValue('--dx'))
         .map(el => [el, mid(el.getBoundingClientRect())])
     : [];
   const pot = document.querySelector('#table .pot'),
-    flights = [],
-    moved = queue;
+    flights = [];
   if (queue.length && pot && !reduced()) {
     const to = mid(pot.getBoundingClientRect());
-    const plateAt = i => {
-      const plate =
-        document.querySelector(`.seat[data-i="${i}"] .plate`) ||
-        document.querySelector(`#meSeat .me[data-i="${i}"] .plate`);
-      return plate ? mid(plate.getBoundingClientRect()) : null;
+    const homeOf = i => {
+      const el = document.querySelector(`[data-home="${i}"]`);
+      return el ? mid(el.getBoundingClientRect()) : null;
     };
     for (const q of queue) {
-      if (sink && q.kind !== 'muck') continue; // the 3D table moves the chips
       if (q.kind === 'bet')
         flights.push([
           q.html,
           q.from,
-          (q.to != null && plateAt(q.to)) || to,
+          (q.to != null && homeOf(q.to)) || to,
           0,
           q.to != null ? TO_WINNER : COLLECT,
         ]);
       else if (q.kind === 'muck') flights.push([q.html, q.from, to, 0, MUCK, true]);
       else {
-        const at = plateAt(q.to);
+        const at = homeOf(q.to);
         if (at)
           flights.push([
-            `<div class="bet win">${miniStack(q.amount)}${fmt(q.amount)}</div>`,
+            `<div class="bet">${amountChips(q.amount)}<span class="num">${fmt(q.amount)}</span></div>`,
             to,
             at,
             q.delay,
@@ -286,7 +267,7 @@ export function after() {
     if (!r.width || !el.children.length) return;
     const i = el.closest('.seat').dataset.i;
     cardAt[i] = mid(r);
-    cardHTML[i] = el.outerHTML.replace(/ data-deal="1" style="[^"]*"/g, '');
+    cardHTML[i] = `<div class="seat">${el.outerHTML.replace(/ data-deal="1" style="[^"]*"/g, '')}</div>`;
   });
   prev = {
     t: Date.now(),
@@ -311,7 +292,6 @@ export function after() {
   }
   for (const f of flights) fly(...f);
   for (const r of rolls.splice(0)) roll(...r);
-  if (sink) sink({ deal, flips, flights: moved, grew: new Set(GREW) });
 }
 let layer = null;
 function fly(html, from, to, delay, dur, fade) {

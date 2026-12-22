@@ -1,0 +1,16 @@
+Surprise Figures (figures-600.woff, figures-700.woff)
+
+The numbers, card ranks, initials and wordmark of the game. A subset of STIX Two Text at two weights, renamed as
+the SIL Open Font License asks of modified versions.
+
+Copyright 2001-2021 The STIX Fonts Project Authors (https://github.com/stipub/stixfonts)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+The license is available with a FAQ at: https://openfontlicense.org
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study,
+copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software, subject to
+the conditions of that license: the fonts may not be sold by themselves, any redistribution must carry this notice
+and the license, modified versions may not use a Reserved Font Name, the names of the copyright holders may not be
+used to promote a modified version, and the Font Software must stay under this license.
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.

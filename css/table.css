@@ -1,0 +1,182 @@
+/* The felt: the board in the middle, the players round it, what lies in front of each. js/ui/table-view.js */
+
+/* your clock: a line of ink along the edge of your side of the table */
+.front{position:absolute;left:50%;top:calc(100% - .03rem);width:8rem;height:.8rem;margin-left:-4rem;overflow:visible;pointer-events:none}
+.front.wide,.front.low{display:none}
+.front path{fill:none;stroke:var(--p-ink);stroke-width:4.5;stroke-linecap:round;stroke-dasharray:76 100;stroke-dashoffset:-12}
+.front.runs path{animation:front-clock var(--ms) steps(240) var(--d) both,late 1ms linear calc(var(--d) + var(--ms) - 10s) forwards}
+@keyframes front-clock{from{stroke-dasharray:76 100;stroke-dashoffset:-12}to{stroke-dasharray:0 100;stroke-dashoffset:-50}}
+@keyframes clock{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}
+@keyframes late{to{stroke:#f0593c}}
+
+/* ---- the middle ---- */
+.center{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%)}
+.board{display:flex;justify-content:center;gap:calc(var(--cw)*.11)}
+.board .card{transition:translate .28s cubic-bezier(.3,1.2,.5,1)}
+.board .card.hot{translate:0 -.07rem}
+.pot{position:absolute;left:0;right:0;bottom:calc(100% + .12rem);display:flex;justify-content:center;align-items:center;gap:.08rem;color:var(--ink-2);font-size:max(11px,.125rem);white-space:nowrap}
+.pot .num{font-size:.27rem;line-height:1;color:var(--ink)}
+.note{position:absolute;left:.16rem;right:.16rem;top:calc(100% + .13rem);text-align:center;font-size:max(11.5px,.13rem);color:var(--ink-2)}
+.note .num{color:var(--ink)}
+.mark{font:700 .21rem/1 var(--fig);color:var(--ink);opacity:.16}
+.won{color:var(--ink);animation:said .3s ease-out both}
+.won b{display:block;font-size:.17rem;font-weight:600}
+.won small{display:block;margin-top:.02rem;font-size:max(11px,.125rem);color:var(--ink-2)}
+@keyframes said{from{opacity:0;transform:translateY(4px)}}
+/* run twice: the two boards one over the other */
+.twice{--cw:min(13.4vw,5.9*var(--vh),.68rem)}
+.many .twice{--cw:min(10.8vw,5.9*var(--vh),.62rem)}
+/* between the two players at the sides */
+.won.two{max-width:1.95rem;margin:0 auto;text-wrap:balance}
+.won.two small+small{margin-top:.06rem}
+.many .won b{font-size:.155rem}
+.twice .board.two{margin-top:.08rem}
+
+/* ---- a player ---- */
+.seat{position:absolute;left:var(--x);top:var(--y);width:.88rem;margin:-.27rem 0 0 -.44rem;text-align:center}
+.seat .mug{z-index:1;margin:0 auto;transition:translate .24s cubic-bezier(.3,1.2,.5,1),scale .24s cubic-bezier(.3,1.2,.5,1),opacity .25s}
+.seat .nm{font-size:var(--t-s);line-height:1.22;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seat .stk{font-size:.165rem;line-height:1.14;color:var(--ink)}
+.seat>*{transition:opacity .25s}
+.seat.out>*{opacity:.42}
+.seat.out .mug{--awake:none;--shut:inline}
+.seat.win .mug{--awake:none;--glad:inline}
+.seat.turn .nm{color:var(--ink)}
+.seat .dealer{position:absolute;left:.08rem;top:.35rem;z-index:2}
+.seat.right .dealer{left:auto;right:.08rem}
+/* the one to act sits in front of a pale disc, and it is their clock */
+.sits{position:absolute;left:50%;top:.235rem;width:0;height:0}
+.pie{position:absolute;width:.72rem;height:.72rem;margin:-.36rem;transform:rotate(-90deg);animation:sit .2s ease-out both}
+.pie circle{fill:none;stroke:var(--ink);stroke-opacity:.3;stroke-width:20}
+.pie.runs circle{stroke-dasharray:100;animation:clock var(--ms) steps(200) var(--d) both,late 1ms linear calc(var(--d) + var(--ms) - 10s) forwards}
+@keyframes sit{from{scale:.7;opacity:0}}
+/* their cards: tucked behind them, or in front once they are shown, with the face looking over the one nearer the middle */
+.seat .mc{position:absolute;left:50%;top:0;display:flex;margin-left:.12rem;z-index:0}
+.seat .mc .card{--w:.25rem;rotate:6deg}
+.seat .mc .card+.card{margin-left:-.15rem;rotate:17deg;translate:0 1px}
+.seat.right .mc{margin-left:-.46rem}
+.seat.right .mc .card{rotate:-17deg;translate:0 1px}
+.seat.right .mc .card+.card{rotate:-6deg;translate:0 0}
+.seat.open .mc,.seat.open.right .mc{z-index:2;left:0;right:0;margin:0;justify-content:center;gap:.03rem;top:.03rem}
+.seat.open .mc .card,.seat.open.right .mc .card{--w:.36rem;margin:0;rotate:0deg;translate:0 0}
+.seat.open .card .s{display:none}
+.seat.open .card .r{font-size:calc(var(--w)*.62)}
+.seat.open .card .p{width:52%;right:9%}
+.seat.open{--side:1}
+.seat.open.right{--side:-1}
+.seat.open .mug{scale:.62;translate:calc(var(--side)*.26rem) -.38rem}
+/* on the corner of the card where nothing is printed, clear of the name */
+.seat.open .dealer,.seat.open.right .dealer{left:.04rem;right:auto;top:.35rem;z-index:3}
+/* what lies in front of them */
+.spot{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);font-size:max(11px,.12rem);color:var(--ink-2);white-space:nowrap;pointer-events:none}
+.spot:not(.top)>span,.many .spot>span{display:block;max-width:.7rem;white-space:normal;text-align:center;text-wrap:balance;line-height:1.2}
+.bet{display:flex;align-items:center;gap:.05rem}
+.bet .num{font-size:.15rem;color:var(--ink);line-height:1}
+.many .chips{--d:.18rem;--s:.03rem}
+.many .seat{width:.76rem;margin:-.24rem 0 0 -.38rem}
+.many .mug{--m:.48rem}
+.many .seat.open .mug{translate:calc(var(--side)*.28rem) -.34rem}
+.many .seat.open .mc .card,.many .seat.open.right .mc .card{--w:.32rem}
+.many .seat.open .dealer{top:.3rem}
+/* watching: the one at the foot sits right under the line that says who won, so the face goes beside the cards */
+.seat.foot.open .mug{translate:-.6rem 0}
+.many .dealer{left:.04rem;top:.31rem}
+.many .right .dealer{right:.04rem}
+.many .sits{top:.205rem}
+.many .pie{width:.64rem;height:.64rem;margin:-.32rem}
+
+/* ---- what they say ---- */
+.talk{position:absolute;inset:0;pointer-events:none;z-index:6}
+.bubble{position:absolute;left:50%;top:50%;max-width:2rem;padding:.06rem .11rem;border-radius:.1rem;background:var(--paper);color:var(--text);font-size:max(12px,.13rem);line-height:1.3;animation:pop .22s cubic-bezier(.3,1.3,.6,1) both}
+.bubble::after{content:"";position:absolute;width:.09rem;height:.09rem;margin:-.045rem;background:inherit;rotate:45deg}
+.bubble[data-tail="down"]::after{left:var(--tx);top:100%}
+.bubble[data-tail="up"]::after{left:var(--tx);top:0}
+.bubble[data-tail="left"]::after{left:0;top:var(--ty)}
+.bubble[data-tail="right"]::after{left:100%;top:var(--ty)}
+@keyframes pop{from{opacity:0;scale:.8}}
+
+/* ---- a window ---- */
+@media (min-width:900px) and (min-height:501px){
+  .front.phone{display:none}
+  .front.wide{display:block;width:10rem;height:.6rem;margin-left:-5rem;top:calc(100% - .03rem)}
+  .front.wide path{stroke-width:5.5}
+  .center{top:48%}
+  .board{gap:.1rem}
+  .pot{bottom:calc(100% + .16rem);font-size:.15rem;gap:.1rem}
+  .pot .num{font-size:.36rem}
+  .note{top:calc(100% + .18rem);font-size:.15rem}
+  .mark{font-size:.3rem}
+  .won b,.many .won b{font-size:.21rem}.won small,.won.two small+small{font-size:.15rem;margin-top:.03rem}
+  .won.two{max-width:none}
+  .spot:not(.top)>span,.many .spot>span{max-width:.9rem}
+  .spot.left>span{margin-left:.54rem}.spot.right>span{margin-right:.54rem}
+  .twice,.many .twice{--cw:.78rem;top:52.5%}
+  .twice .pot{bottom:calc(100% + .1rem)}
+  .seat{left:var(--wx);top:var(--wy);width:1.4rem;margin:-.46rem 0 0 -.7rem}
+  .spot{left:var(--wx);top:var(--wy);font-size:.15rem}
+  .seat .mug{--m:.92rem}
+  .seat .nm{font-size:.15rem;line-height:1.3}
+  .seat .stk{font-size:.23rem;line-height:1.1}
+  .seat .mc{margin-left:.24rem;top:0}
+  .seat .mc .card{--w:.42rem}
+  .seat .mc .card+.card{margin-left:-.25rem}
+  .seat.right .mc{margin-left:-.82rem}
+  .seat.open .mc,.seat.open.right .mc{top:.1rem;gap:.05rem}
+  .seat.open .mc .card,.seat.open.right .mc .card{--w:.58rem;margin:0}
+  .seat.open .mug{translate:calc(var(--side)*.36rem) -.62rem}
+  .seat .dealer{width:.25rem;height:.25rem;font-size:.15rem;line-height:.25rem;left:.16rem;top:.6rem}
+  .seat.right .dealer{right:.16rem}
+  .seat.open .dealer,.seat.open.right .dealer{left:0;top:.65rem}
+  .sits{top:.44rem}
+  .pie{width:1.2rem;height:1.2rem;margin:-.6rem}
+  .bet{gap:.07rem}.bet .num{font-size:.21rem}
+  .chips,.many .chips{--d:.28rem;--s:.048rem}
+  .many .seat{width:1.2rem;margin:-.39rem 0 0 -.6rem}
+  .many .mug{--m:.78rem}
+  .many .seat.open .mug{translate:calc(var(--side)*.3rem) -.52rem}
+  .many .seat.open .mc .card,.many .seat.open.right .mc .card{--w:.47rem}
+  .many .seat.open .dealer{top:.5rem}
+  .seat.foot.open .mug{translate:-1.02rem .03rem}
+  .many .seat.foot.open .mug{translate:-.84rem .04rem}
+  .many .dealer{left:.12rem;top:.5rem}
+  .many .right .dealer{right:.12rem}
+  .many .sits{top:.38rem}
+  .many .pie{width:1.04rem;height:1.04rem;margin:-.52rem}
+  .bubble{font-size:.15rem}
+}
+/* a phone on its side: a row of players over the board and one under it, and you at the right */
+@media (max-height:500px) and (min-aspect-ratio:1/1){
+  .front.phone{display:none}
+  .front.low{display:block;left:100%;top:calc(50% - 2rem - var(--bar)/2);width:.6rem;height:4rem;margin-left:calc(var(--panel) - var(--edge-at) - .03rem)}
+  .center{--cw:.56rem;top:1.36rem;transform:none}
+  .pot{bottom:calc(100% + .05rem)}
+  .pot .num{font-size:.25rem}
+  .note{top:calc(100% + .05rem)}
+  .won b,.many .won b{font-size:.15rem;line-height:1.25}.won small,.won.two small+small{margin:0;line-height:1.25}
+  .won.two{max-width:none}
+  .mark{font-size:.17rem}
+  .twice,.many .twice{--cw:.385rem;top:1.17rem}
+  .twice .board.two{margin-top:.04rem}
+  .seat,.many .seat{left:var(--lx);top:var(--ly);width:.8rem;margin:0 0 0 -.4rem}
+  .spot{left:var(--lx);top:var(--ly)}
+  .spot:not(.top)>span,.many .spot>span{max-width:none;white-space:nowrap}
+  .chips,.many .chips{--d:.2rem;--s:.026rem}
+  .seat .mug,.many .mug{--m:.46rem}
+  .seat .nm{line-height:1.15}
+  .seat .stk{font-size:.155rem;line-height:1.05}
+  .seat .mc .card{--w:.22rem}
+  .seat.right .mc{margin-left:.12rem}
+  .seat.right .mc .card{rotate:6deg;translate:0 0}
+  .seat.right .mc .card+.card{rotate:17deg;translate:0 1px}
+  .seat.open .mc,.seat.open.right .mc{top:.02rem}
+  .seat.open .mc .card,.seat.open.right .mc .card{--w:.31rem}
+  .many .seat.open .mc .card,.many .seat.open.right .mc .card{--w:.29rem}
+  .seat.open.right .mc .card+.card{rotate:0deg;translate:0 0}
+  /* no room above the cards: on the corner of the second one */
+  .seat.open .mug,.seat.foot.open .mug,.many .seat.open .mug{z-index:3;scale:.6;translate:.33rem -.16rem}
+  .many .seat.open .mug{scale:.54;translate:.3rem -.15rem}
+  .seat .dealer,.many .dealer{left:.04rem;right:auto;top:.29rem}
+  .seat.open .dealer,.seat.open.right .dealer,.many .seat.open .dealer{left:.05rem;top:.27rem}
+  .sits,.many .sits{top:.22rem}
+  .pie,.many .pie{width:.6rem;height:.6rem;margin:-.3rem}
+}

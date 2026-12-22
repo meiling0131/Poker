@@ -7,6 +7,7 @@ globalThis.document.querySelector = () => null;
 const { spySfx } = await import('../js/fx.js');
 const { sync, after } = await import('../js/ui/anim.js');
 const { enterBots } = await import('../js/modes.js');
+await import('../js/bots.js');
 const { doAction, proceed, startHand } = await import('../js/engine.js');
 const state = await import('../js/state.js');
 const { myTurn } = await import('../js/table.js');
@@ -78,7 +79,7 @@ test('cards dealt, board cards, every action and the payout each make their soun
   assert.equal(n('notify') + n('notify-allin'), 0, 'the prompts are not table sounds');
 });
 
-test('游戏音效 off silences every sound, prompts included', async () => {
+test('声音 off silences every sound, prompts included', async () => {
   const { sfx, setSOUND } = await import('../js/fx.js');
   const heard = [];
   spySfx(name => heard.push(name));

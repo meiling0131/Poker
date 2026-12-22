@@ -30,7 +30,6 @@ function decoded() {
   }
   return DEC;
 }
-export const hasTable = () => !!decoded();
 
 // who acts later after the flop: the seat further round from the button
 const dist = k => (((k - S.dealer - 1) % N()) + N()) % N();

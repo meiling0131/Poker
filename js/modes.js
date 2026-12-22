@@ -1,17 +1,26 @@
-// Switching between the menu, bots mode and an online room.
-import { cancelAction, setPRE } from './actions.js';
-import { maybeStart, newBotsTable, newHuTable } from './engine.js';
+// Which table you are at: sitting down (practice, heads-up, a regular table, a friends room), getting up, and what is
+// left waiting when the page is closed in between.
+import { bringChips, cancelAction, setPRE } from './actions.js';
+import { hasBrain, maybeStart, newBotsTable, newHuTable } from './engine.js';
 import { loadTuring, turingNewTable } from './turing.js';
-import { hashPw, onServerClosed, onServerError, onServerMoney, serverCmd, serverLeave } from './net.js';
+import {
+  hashPw,
+  onServerClosed,
+  onServerError,
+  onServerLine,
+  onServerMoney,
+  serverCmd,
+  serverLeave,
+  standUp,
+} from './net.js';
 import { dayIsOver, fetchPlayer, forgetIdentity } from './player.js';
-import { moneyDone } from './ui/hero-view.js';
-import { openFriends } from './ui/menu-view.js';
 import { commit, leaveTable, normRoom, startOnline } from './online.js';
-import { PLAY_MODE, loadStake, setPLAY_MODE } from './settings.js';
+import { PLAY_MODE, PRESET, PRESETS, applyPreset, loadStake, setPLAY_MODE } from './settings.js';
 import {
   GEN,
   LOBBY,
   M,
+  S,
   SESSION,
   SPEED,
   TT,
@@ -22,26 +31,34 @@ import {
   setH,
   setMYDOC,
   setMYHOLE,
-  setPROFILE,
   setS,
   setSEATDOCS,
   setSESSION,
   setSUBMITTED,
   setUNSUBS,
-  setVIEW,
   view,
 } from './state.js';
 import { store } from './util.js';
 import { N_, tr } from './i18n.js';
 
+// The last thing chosen in the lobby counts: an earlier choice still waiting for something is dropped.
+let CHOICE = 0;
+function choose(way = '') {
+  M.loading = way;
+  return ++CHOICE;
+}
 export function stopAll() {
+  choose();
   if (M.mode === 'online' || M.solo) leaveTable();
   cancelAction();
   setPRE(null);
-  setPROFILE(null);
+  bringChips(false);
   setGEN(GEN + 1);
   setSESSION(SESSION + 1);
   clearTimeout(TT);
+  clearTimeout(LEAVING);
+  clearTimeout(DROPPED);
+  LEAVING = DROPPED = null;
   UNSUBS.forEach(f => {
     try {
       f();
@@ -54,69 +71,142 @@ export function stopAll() {
   setSEATDOCS({});
   setMYHOLE({ hand: -1, c: null });
   setMYDOC(null);
-  M.host = false;
-  M.online = false;
-  M.ready = false;
-  M.solo = false;
-  M.mode = null;
+  Object.assign(M, {
+    host: false,
+    online: false,
+    ready: false,
+    solo: false,
+    mode: null,
+    leaving: false,
+    offline: false,
+  });
   setSUBMITTED(-1);
   setFLASH('');
-  setVIEW('table');
 }
-export function enterBots(mode = PLAY_MODE) {
+
+// ---- a table left open ----
+// A closed page is not a player getting up: a regular table keeps the seat and the chips, a friends room for a few
+// minutes (server/room.js). The page always opens in the lobby; this is the way back it offers there. How many chips are
+// out is for the server to say; the browser remembers the table: poker.mode is 'online' from the moment a friends room
+// (poker.room) lets us in until we leave it, and poker.table is the blinds of the last regular one. Nothing else forgets
+// them: not a practice table in between, nor a room that turned us away.
+// You sit at one table at a time: chips left at another come home when you sit down.
+// null, { chips, room }, or { chips, sb, bb } for a regular table.
+const leftOpen = () => {
+  const chips = (M.player && M.player.table) || 0,
+    room = store.get('poker.mode') === 'online' && store.get('poker.room');
+  if (room) return { chips, room };
+  const p = chips > 0 && PRESETS[Number(store.get('poker.table'))];
+  return p ? { chips, sb: p.sb, bb: p.bb } : null;
+};
+export const tableLeft = () => (M.mode || !M.db || !M.player || M.closing ? null : leftOpen());
+// the table on the page is the one remembered
+const remembered = () =>
+  M.solo ||
+  (M.mode === 'online' && store.get('poker.mode') === 'online' && store.get('poker.room') === M.room);
+function forget() {
+  store.set('poker.mode', '');
+  if (M.player) M.player.table = 0;
+}
+export function backToTable() {
+  const left = tableLeft();
+  if (!left) return;
+  if (left.room) return enterOnline(left.room, false);
+  applyPreset(Number(store.get('poker.table')));
+  return enterBots('normal', false);
+}
+// the chips of a table left open go back to the balance without going back to it
+export async function takeBack() {
+  const left = tableLeft();
+  if (!left || M.taking) return false;
+  M.taking = true;
+  setFLASH('');
+  view.render();
+  const ok = await standUp(left).catch(() => false);
+  M.taking = false;
+  if (ok) forget();
+  else setFLASH(tr('取回失败，请稍后重试'));
+  await refreshBalance();
+  view.render();
+  return ok;
+}
+
+// ---- sitting down ----
+// What a table dealt on this page needs is fetched the first time: the bots' brain and, for 单挑, Turing's engine and its
+// strategy (about 8 MB). The lobby says so meanwhile, and stays put if they can't be had.
+let BOTS = null;
+export const loadBots = () =>
+  (BOTS ||= import('./bots.js').catch(e => {
+    BOTS = null;
+    throw e;
+  }));
+async function fetchFor(way, ...parts) {
+  if (M.loading === way) return false;
+  const mine = choose(way);
+  setFLASH('');
+  view.render();
+  let ok = true;
+  try {
+    await Promise.all(parts.map(load => load()));
+  } catch (e) {
+    console.warn(way, e);
+    ok = false;
+  }
+  if (mine !== CHOICE) return false;
+  M.loading = '';
+  if (!ok) {
+    setFLASH(way === 'hu' ? tr('Turing 加载失败，请检查网络') : tr('加载失败，请检查网络'));
+    view.render();
+  }
+  return ok;
+}
+// buy: with a buy-in in hand, unless there are chips on the table already
+export function enterBots(mode = PLAY_MODE, buy = true) {
+  const regular = mode !== 'practice' && M.db && M.uid;
+  if (!regular && !hasBrain()) return fetchFor('practice', loadBots).then(ok => ok && enterBots(mode, buy));
   setPLAY_MODE(mode === 'practice' ? 'practice' : 'normal');
   store.set('poker.playMode', PLAY_MODE);
-  if (PLAY_MODE === 'normal' && M.db && M.uid) return enterSolo();
+  if (regular) return enterSolo(buy);
   stopAll();
   loadStake();
+  bringChips(buy);
   M.mode = 'bots';
   M.me = 'local';
   M.host = true;
   M.online = false;
   M.ready = true;
-  store.set('poker.mode', 'bots');
   newBotsTable();
   commit();
   maybeStart();
 }
-// 单挑: practice chips against Turing alone. Its engine (a WebAssembly module and its strategy, about 7.9 MB) comes
-// in the first time; the lobby says so meanwhile and stays put if it can't be fetched.
-let HU_LOADING = false;
+// 单挑: practice chips against Turing alone (the bots' brain plays its seat should the engine stop)
 export async function enterHU() {
-  if (HU_LOADING) return;
-  HU_LOADING = true;
-  setFLASH(tr('Turing 正在入座…'));
-  view.render();
-  try {
-    await loadTuring();
-  } catch (e) {
-    console.warn('Turing failed', e);
-    HU_LOADING = false;
-    setFLASH(tr('Turing 没能加载，请检查网络后再试。'));
-    view.render();
-    return;
-  }
-  HU_LOADING = false;
-  if (M.mode) return; // went somewhere else while it loaded
+  if (!(await fetchFor('hu', loadTuring, loadBots))) return;
   setPLAY_MODE('practice');
   store.set('poker.playMode', PLAY_MODE);
   stopAll();
   loadStake();
+  bringChips(true);
   M.mode = 'bots';
   M.me = 'local';
   M.host = true;
   M.online = false;
   M.ready = true;
-  store.set('poker.mode', 'hu');
   turingNewTable();
   newHuTable();
   commit();
   maybeStart();
 }
 // a regular game is a private table on the worker: this browser watches and sends actions
-async function enterSolo() {
+async function enterSolo(buy) {
+  // chips left at another table come home first, so they count for this buy-in
+  const mine = choose(),
+    left = tableLeft();
+  if (left && left.chips > 0 && left.sb !== PRESETS[PRESET].sb && !(await takeBack())) return;
+  if (mine !== CHOICE) return;
   stopAll();
   loadStake();
+  bringChips(buy);
   M.mode = 'bots';
   M.me = M.uid;
   M.host = false;
@@ -127,6 +217,7 @@ async function enterSolo() {
   M.room = 'solo';
   M.roomPw = '';
   store.set('poker.mode', 'bots');
+  store.set('poker.table', String(PRESET));
   store.set('poker.nick', M.nick);
   view.render();
   try {
@@ -134,7 +225,7 @@ async function enterSolo() {
     serverCmd('speed', SPEED);
   } catch (e) {
     console.warn('solo failed', e);
-    setFLASH(tr('连接失败，请稍后再试。'));
+    setFLASH(tr('连接失败，请稍后重试'));
     view.render();
   }
 }
@@ -142,7 +233,9 @@ export async function enterOnline(room, create, pw = '') {
   if (!M.db || !M.uid) return;
   room = normRoom(room);
   if (!room) return;
-  const hash = pw && M.server ? await hashPw(room, pw) : '';
+  const mine = choose(),
+    hash = pw && M.server ? await hashPw(room, pw) : '';
+  if (mine !== CHOICE) return;
   stopAll();
   M.roomPw = hash;
   LOBBY.open = null;
@@ -153,108 +246,143 @@ export async function enterOnline(room, create, pw = '') {
   M.online = true;
   M.room = room;
   M.creating = !!create;
-  store.set('poker.mode', 'online');
-  store.set('poker.room', room);
   store.set('poker.nick', M.nick);
-  try {
-    history.replaceState(null, '', `?room=${room}`);
-  } catch (e) {}
   view.render();
   try {
     await startOnline();
   } catch (e) {
     console.warn('online failed', e);
-    setFLASH(tr('联机连接失败，请稍后再试。'));
+    setFLASH(tr('连接失败，请稍后重试'));
     view.render();
   }
 }
+
+// The friends room let us in: from now on it is the table to come back to, and chips left at another one come home.
+function letIn() {
+  if (M.mode !== 'online' || remembered()) return;
+  const left = leftOpen();
+  store.set('poker.mode', 'online');
+  store.set('poker.room', M.room);
+  if (left && left.chips > 0)
+    standUp(left)
+      .catch(() => false)
+      .then(refreshBalance);
+}
+
+// ---- what the server says ----
 // the server turned us away: back to the lobby, saying why (and asking for the password when that was it)
 const REFUSED = {
-  taken: r => tr('房间号 {code} 已经有人在用了，换一个吧。', { code: r }),
-  noroom: r => tr('没有房间 {code}。检查一下房间号，或者自己创建一个。', { code: r }),
-  identity: () => tr('这个座位已经在别的设备上用过了，进不去。'),
-  closing: () => tr('正在清理牌桌，请于 12:00AM 后再来。'),
+  taken: r => tr('房间号 {code} 已被占用', { code: r }),
+  noroom: r => tr('房间 {code} 不存在', { code: r }),
+  identity: () => tr('账号正在另一台设备上使用'),
+  closing: () => tr('今日已结束，美东时间零点重新开放'),
 };
 onServerError((code, room) => {
   const hadPw = !!M.roomPw;
   toMenu();
-  // a regular table (solo) says why in the lobby; a friends room goes back to 好友模式, asking for the password when that was it
+  // a regular table (solo) says why in the lobby; a friends room goes back to the 好友 sheet, asking for the password when that was it
   if (room === 'solo') {
-    setFLASH((REFUSED[code] || (() => tr('进不了牌桌。')))(room));
+    setFLASH((REFUSED[code] || (() => tr('无法入座')))(room));
     view.render();
     return;
   }
   if (code === 'password') {
     LOBBY.open = room;
-    setFLASH(hadPw ? tr('密码不对，再试一次。') : tr('这个房间有密码。'));
+    setFLASH(hadPw ? tr('密码错误') : tr('这个房间需要密码'));
   } else {
     M.prefill = room;
-    setFLASH((REFUSED[code] || (() => tr('进不了这个房间。')))(room));
+    setFLASH((REFUSED[code] || (() => tr('无法进入房间')))(room));
   }
-  openFriends();
+  view.openFriends();
 });
 // the server's answer to a buy-in or cash-out carries the balance in the database; a refusal says why
 const MONEY_ERR = {
-  funds: N_('余额不足，已更新为最新余额。'),
-  chips: N_('桌上筹码不足，已更新为最新筹码。'),
-  amount: N_('金额必须是最低买入的整数倍。'),
-  identity: N_('找不到你的账号，请回到主页留下名字。'),
-  left: N_('你已离开座位，买入已取消。'),
-  offline: N_('暂时无法买入或取出，请稍后再试。'),
-  server: N_('操作失败，请再试一次。'),
-  closing: N_('牌桌正在清理，不能再买入或取出。'),
+  funds: N_('余额不足，金额已更新'),
+  chips: N_('桌上筹码不足，金额已更新'),
+  amount: N_('金额必须是最低买入的整数倍'),
+  identity: N_('账号不存在，请回大厅重新设置昵称'),
+  left: N_('已离座，买入已取消'),
+  offline: N_('暂时无法买入或取出'),
+  server: N_('操作失败，请重试'),
+  closing: N_('今日已结束，不能买入或取出'),
 };
 onServerMoney(m => {
   if (M.player && Number.isInteger(m.balance)) M.player.balance = m.balance;
   if (m.ok === false) setFLASH(tr(MONEY_ERR[m.code] || MONEY_ERR.server));
-  else if (m.done) moneyDone(m.done);
-  if (m.left && EXIT_WAIT) {
-    EXIT_WAIT();
+  else if (m.done && view.moneyDone) view.moneyDone({ uid: M.me }, m.done);
+  if (m.left && LEAVING) {
+    toMenu();
     return;
   }
   view.render();
 });
-// 退出牌桌: on the worker, wait (up to 3 s) until the stack is back in the balance, then go to the lobby.
-// Practice chips are pretend, so leaving just ends the table.
-let EXIT_WAIT = null;
+onServerClosed(() => {
+  if (M.mode) toMenu();
+});
+// The line to the table dropped. Most drops mend within a second, so only a longer one is said at the table.
+const SAY_AFTER = 1200;
+let DROPPED = null;
+onServerLine(up => {
+  if (up) {
+    clearTimeout(DROPPED);
+    DROPPED = null;
+    M.offline = false;
+    letIn();
+  } else if (!DROPPED && M.mode)
+    DROPPED = setTimeout(() => {
+      M.offline = true;
+      view.render();
+    }, SAY_AFTER);
+});
+
+// ---- getting up ----
+// On the worker, wait until the stack is back in the balance, then go to the lobby. Without an answer the seat and the
+// stack may still be there, so the lobby offers the way back (tableLeft). Practice chips are pretend: leaving just ends
+// the table.
+const LEAVE_MAX = 4000;
+let LEAVING = null;
 export function exitTable() {
+  if (LEAVING) return;
   if (!M.server || !(M.solo || M.mode === 'online')) {
     toMenu();
     return;
   }
-  serverLeave();
-  const go = () => {
-    if (!EXIT_WAIT) return;
-    EXIT_WAIT = null;
-    toMenu();
+  const unsure = () => {
+    const p = S && S.seats.find(q => q.uid === M.me);
+    if (p && M.player) M.player.table = p.stack;
+    toMenu(false);
   };
-  EXIT_WAIT = go;
-  setTimeout(go, 3000);
+  if (!M.ready || M.offline) {
+    unsure();
+    return;
+  }
+  serverLeave();
+  M.leaving = true;
+  LEAVING = setTimeout(unsure, LEAVE_MAX);
+  view.render();
 }
+export function toMenu(sure = true) {
+  if (sure && remembered()) forget();
+  stopAll();
+  view.render();
+  refreshBalance();
+}
+// Your name and balance as the database has them. M.lost: the server could not be reached, so they are not known.
 export async function refreshBalance() {
   if (!M.uid) return;
   try {
     const got = await fetchPlayer(M.uid, store.get('poker.token'));
     M.closing = got.closing;
+    M.lost = false;
     if (dayIsOver(got.player, got.closing)) {
       forgetIdentity();
       location.reload();
       return;
     }
-    if (got.player) M.player = got.player;
-    view.render();
-  } catch (e) {}
+    M.player = got.player || M.player;
+  } catch (e) {
+    M.lost = !M.player;
+  }
+  view.render();
 }
 view.refreshPlayer = refreshBalance;
-onServerClosed(() => {
-  if (M.mode) toMenu();
-});
-export function toMenu() {
-  stopAll();
-  store.set('poker.mode', '');
-  try {
-    history.replaceState(null, '', location.pathname);
-  } catch (e) {}
-  view.render();
-  refreshBalance();
-}

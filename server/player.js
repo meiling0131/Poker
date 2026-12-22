@@ -7,9 +7,8 @@ const UID = /^u[a-z0-9]{15}$/;
 const TOKEN = /^[a-z0-9]{32}$/;
 
 export function cleanPlayerName(raw) {
-  let name = String(raw ?? '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  if (typeof raw !== 'string') return '';
+  let name = raw.replace(/\s+/g, ' ').trim();
   name = name.replace(/^(?:\u{1F916}\uFE0F?)+/u, '').trim();
   name = name.slice(0, 16);
   return name;
@@ -26,18 +25,27 @@ function valid(uid, token) {
 
 async function rowOf(db, uid) {
   return db
-    .prepare('SELECT id, token_hash, name, is_bot, balance, is_previous_day FROM players WHERE id = ?')
+    .prepare(
+      'SELECT id, token_hash, name, is_bot, balance, table_chips, is_previous_day FROM players WHERE id = ?',
+    )
     .bind(uid)
     .first();
 }
 
+// Whose id this is. player: theirs, the token opens it. taken: it has a row, but the token does not open it.
+// Neither: no such row yet.
+export async function identify(db, uid, token) {
+  const row = UID.test(uid) ? await rowOf(db, uid) : null;
+  if (!row) return { player: null, taken: false };
+  const theirs = !row.is_bot && TOKEN.test(token) && row.token_hash === (await hashToken(token));
+  if (!theirs) return { player: null, taken: true };
+  // table: the stack they left on a table. old: the row belongs to the day being closed (is_previous_day); the browser
+  // starts a new id once the new day opens
+  const { id, name, balance, table_chips, is_previous_day } = row;
+  return { player: { id, name, balance, table: table_chips || 0, old: !!is_previous_day }, taken: false };
+}
 export async function getPlayer(db, uid, token) {
-  if (!valid(uid, token)) return null;
-  const row = await rowOf(db, uid);
-  if (!row || row.is_bot) return null;
-  if (row.token_hash !== (await hashToken(token))) return null;
-  // old: the row belongs to the day being closed (is_previous_day); the browser starts a new id once the new day opens
-  return { id: row.id, name: row.name, balance: row.balance, old: !!row.is_previous_day };
+  return (await identify(db, uid, token)).player;
 }
 
 export async function setPlayer(db, uid, token, name, now = Date.now()) {

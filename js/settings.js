@@ -1,4 +1,4 @@
-// Player settings: stakes, play mode, and hand hints.
+// Player settings: the blinds, regular or practice, day or night.
 import { setBUY } from './config.js';
 import { S } from './state.js';
 import { store } from './util.js';
@@ -13,7 +13,6 @@ export let PRESET = 0;
 export let SB = 1,
   BB = 2;
 export let PLAY_MODE = store.get('poker.playMode') === 'practice' ? 'practice' : 'normal';
-export let SHOW_HAND = true;
 export function applyPreset(i) {
   const p = PRESETS[i];
   if (!p) return;
@@ -39,10 +38,6 @@ export function loadStake() {
 export function validStake(sb, bb) {
   return Number.isSafeInteger(sb) && Number.isSafeInteger(bb) && sb >= 1 && bb > sb && bb <= 100;
 }
-export function readStakeForm() {
-  applyPreset(PRESET);
-  return true;
-}
 export const stakeOf = (sb, bb) => PRESETS.find(p => p.sb === sb && p.bb === bb) || null;
 // the minimum buy-in of a table's stakes: the preset's, else 100 big blinds (every preset is 100 BB too)
 export function buyOf(t) {
@@ -62,28 +57,22 @@ export function adoptStake() {
 export function setPLAY_MODE(v) {
   PLAY_MODE = v;
 }
-export function setSHOW_HAND(v) {
-  SHOW_HAND = v;
-}
 
-// 牌桌皮肤 (设置 → 牌桌): 'f1' Verve 一楼（会议室：胡桃木桌沿、绿绒桌面）| 'f2' Verve 二楼（休息区：石面方桌、皮沙发）
+// 设置 → 外观: by day and at night, and the colour of the felt then (css/tokens.css), which the phone's status bar
+// takes too
 export const SKINS = [
-  ['f1', N_('一楼'), N_('会议室 · 绿绒牌桌')],
-  ['f2', N_('二楼'), N_('休息区 · 皮沙发')],
+  ['f1', N_('日间'), '#20694b'],
+  ['f2', N_('夜间'), '#575d62'],
 ];
 const validSkin = v => SKINS.some(([k]) => k === v);
 export let SKIN = validSkin(store.get('poker.skin')) ? store.get('poker.skin') : 'f1';
 export function applySkin() {
   document.body.dataset.skin = SKIN;
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.content = SKINS.find(([k]) => k === SKIN)[2];
 }
 export function setSkin(v) {
   SKIN = validSkin(v) ? v : 'f1';
   store.set('poker.skin', SKIN);
   applySkin();
-}
-// 3D 牌桌 (设置): the table drawn in 3D by three.js (ui/view3d.js); on unless turned off
-export let T3D = store.get('poker.3d') !== 'off';
-export function set3D(v) {
-  T3D = !!v;
-  store.set('poker.3d', T3D ? 'on' : 'off');
 }

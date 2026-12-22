@@ -58,7 +58,6 @@ export function range(text) {
   }
   return map;
 }
-export const freqOf = (text, hole) => (text ? range(text).get(handClass(hole)) || 0 : 0);
 // the share of all 1,326 starting hands a range plays (weighted by its frequencies)
 export function shareOf(text) {
   let n = 0;

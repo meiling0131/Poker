@@ -81,36 +81,44 @@ function literals(src, base = 0, out = []) {
   return out;
 }
 
-test("every text put through tr() or N_(), and the page's own (data-i18n), has its English", () => {
+test('every text put through tr() or N_() has its English, and no English is left over', async () => {
   const keys = new Set();
   for (const f of CLIENT) {
     if (/i18n|lang-en/.test(f)) continue;
     for (const m of read(f).matchAll(/\b(?:tr|N_)\(\s*'((?:[^'\\]|\\.)*)'/g))
       keys.add(m[1].replace(/\\'/g, "'"));
   }
-  for (const m of read('index.html').matchAll(/data-i18n(?:-title|-aria)?="([^"]*)"/g)) keys.add(m[1]);
   assert.ok(keys.size > 250);
-  const missing = [...keys].filter(k => !(k in EN));
-  assert.deepEqual(missing, [], 'no English for these');
+  assert.deepEqual(
+    [...keys].filter(k => !(k in EN)),
+    [],
+    'no English for these',
+  );
+  // what the dealer and the bots say is translated where it is shown (tx)
+  const dealer = ['js/engine.js', 'js/cards.js', 'js/talk.js', 'server/room.js'].map(read).join('');
+  assert.deepEqual(
+    Object.keys(EN).filter(k => !keys.has(k) && !dealer.includes(`'${k}'`)),
+    [],
+    'not used',
+  );
 });
 
-test('no Chinese a player sees is left outside tr(), N_() or sub()', () => {
+test('no Chinese a player sees is left outside tr() or N_()', () => {
   // the dealer's text in the table's state, which tx() translates where it is shown (checked below);
-  // bot names and their old table names; the language picker's own name for Chinese
+  // the bots' old table names; the language picker's own name for Chinese
   const STATE = new Set(['js/engine.js', 'js/talk.js', 'js/cards.js']);
   const ALLOWED = {
     'js/online.js': [
-      ' 申请买一手（等房主同意）',
-      '房主同意 ',
-      ' 买一手',
+      ' 申请买入，等待房主同意',
+      '房主同意了 ',
       '房主拒绝了 ',
       ' 的买入',
-      '房主请 ',
-      ' 离开了房间',
+      '房主将 ',
+      ' 移出房间',
       '房主允许 ',
       ' 重新加入',
     ],
-    'js/table.js': ['买一手', '退一手', '离桌带走', '未买入'],
+    'js/table.js': ['买入', '取出', '离桌带走', '未买入'],
     'js/config.js': ['老周', '奶龙', '阿芳'],
     'js/i18n.js': ['中文', '（超时）'],
   };
@@ -120,25 +128,12 @@ test('no Chinese a player sees is left outside tr(), N_() or sub()', () => {
     const src = read(f);
     for (const [at, text] of literals(src)) {
       if (!CJK.test(text) || (ALLOWED[f] || []).includes(text)) continue;
-      if (/\b(?:tr|N_|sub)\(\s*$/.test(src.slice(Math.max(0, at - 16), at))) continue;
+      if (/\b(?:tr|N_)\(\s*$/.test(src.slice(Math.max(0, at - 16), at))) continue;
       stray.push(`${f}:${src.slice(0, at).split('\n').length} ${text.slice(0, 40)}`);
     }
   }
   assert.deepEqual(stray, []);
-  // the page itself: Chinese only in elements that carry it as data-i18n (and the picker, in both languages)
-  const html = read('index.html')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<div id="langPopup"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, '');
-  for (const m of html.matchAll(/<([a-z]+)\b([^>]*)>([^<]*)</g)) {
-    if (CJK.test(m[3])) assert.ok(m[2].includes(`data-i18n="${m[3]}"`), `index.html: ${m[3]}`);
-    for (const a of m[2].matchAll(/\b(title|aria-label)="([^"]*)"/g)) {
-      if (CJK.test(a[2]))
-        assert.ok(
-          m[2].includes(`data-i18n-${a[1] === 'title' ? 'title' : 'aria'}="${a[2]}"`),
-          `index.html: ${a[2]}`,
-        );
-    }
-  }
+  assert.ok(!CJK.test(read('index.html')), 'the page itself has none');
 });
 
 test("the bots' lines, hand names, streets and profiles have their English", async () => {
@@ -185,65 +180,62 @@ test("the dealer's text comes out in English", () => {
     ['过牌', 'Check'],
     ['跟注 20', 'Call 20'],
     ['全下 1,000', 'All in 1,000'],
-    ['全下 1,000（Raise）', 'All in 1,000 (raise)'],
-    ['Raise 到 300', 'Raise to 300'],
+    ['全下 1,000（加注）', 'All in 1,000 (raise)'],
+    ['下注 300', 'Bet 300'],
+    ['加注到 300', 'Raise to 300'],
     ['小盲 1', 'SB 1'],
     ['大盲 2', 'BB 2'],
-    ['未买入', 'Not bought in'],
+    ['未买入', 'no chips'],
     ['弃牌（超时）', 'Fold (timed out)'],
     ['🤖 Joe 跟注 20', '🤖 Joe calls 20'],
     ['@@u1@@ 弃牌', '@@u1@@ folds'],
-    ['🤖 dwan Raise 到 1,250', '🤖 dwan raises to 1,250'],
-    ['🤖 奶龙 全下 400（Raise）', '🤖 奶龙 raises all in to 400'],
+    ['🤖 dwan 加注到 1,250', '🤖 dwan raises to 1,250'],
+    ['🤖 奶龙 全下 400（加注）', '🤖 奶龙 raises all in to 400'],
     ['@@u1@@ 过牌', '@@u1@@ checks'],
-    ['买一手 +200 就开始发牌', 'Buy in +200 to start'],
-    ['至少需要两位有筹码的玩家才能开局', 'At least two players with chips are needed to start'],
-    ['等待玩家：已有 1 人买入，满 2 人自动开局', 'Waiting for players: 1 bought in; the game starts at 2'],
-    ['🤖 sc 赢得 30，其他人都弃牌了', '🤖 sc wins 30; everyone else folded'],
+    ['🤖 sc 赢得 30，其他玩家弃牌', '🤖 sc wins 30; everyone else folded'],
     ['@@u1@@ 赢得底池 300 · 同花', '@@u1@@ wins the pot, 300 · Flush'],
     [
       '第一次 · 🤖 Joe、@@u1@@ 平分主池 1,200 · 两对',
       'Run 1 · 🤖 Joe, @@u1@@ split the main pot, 1,200 · Two pair',
     ],
     ['第二次 · 🤖 ST 赢得边池2 500 · 葫芦', 'Run 2 · 🤖 ST wins side pot 2, 500 · Full house'],
-    ['🤖 Kmetsch 收回未被跟的 150', '🤖 Kmetsch takes back the uncalled 150'],
+    ['🤖 Kmetsch 收回未跟注的 150', '🤖 Kmetsch takes back the uncalled 150'],
     ['第 12 手 · 7 人 · 庄位 🤖 Joe', 'Hand 12 · 7 players · dealer 🤖 Joe'],
     ['翻牌：A♠ K♥ 10♦', 'Flop: A♠ K♥ 10♦'],
     ['第一次 河牌：A♠ K♥ 10♦ 2♣ 3♣', 'Run 1 · River: A♠ K♥ 10♦ 2♣ 3♣'],
     ['第二次：A♠ K♥ 10♦ 9♣ 5♥', 'Run 2: A♠ K♥ 10♦ 9♣ 5♥'],
     ['🤖 dwan 亮牌 A♠ A♥ · 三条 / 葫芦', '🤖 dwan shows A♠ A♥ · Three of a kind / Full house'],
     ['两对 / 同花', 'Two pair / Flush'],
-    ['全下！亮牌，选择跑一次还是跑两次', 'All in! Cards up: run it once or twice?'],
-    ['所有人同意，跑两次', 'Everyone agreed: running it twice'],
-    ['跑一次', 'Run it once'],
-    ['@@u1@@ 离开了座位', '@@u1@@ left the seat'],
-    ['@@u1@@ 入座', '@@u1@@ sat down'],
-    ['@@u1@@ 买一手 500', '@@u1@@ buys in 500'],
-    ['🤖 奶龙 买一手 400', '🤖 奶龙 buys in 400'],
-    ['@@u1@@ 退一手 200', '@@u1@@ cashes out 200'],
+    ['全下亮牌，选择发一次或两次', 'All in, cards up: run it once or twice'],
+    ['全员同意，发两次', 'Agreed by all: run it twice'],
+    ['发一次', 'Run it once'],
+    ['@@u1@@ 离座', '@@u1@@ leaves the seat'],
+    ['@@u1@@ 入座', '@@u1@@ sits down'],
+    ['@@u1@@ 买入 500', '@@u1@@ buys in 500'],
+    ['@@u1@@ 取出 200', '@@u1@@ cashes out 200'],
     ['@@u1@@ 离桌带走 900', '@@u1@@ leaves with 900'],
-    ['@@u1@@ 申请买一手（等房主同意）', '@@u1@@ asks to buy in (waiting for the host)'],
-    ['房主同意 @@u1@@ 买一手', 'The host let @@u1@@ buy in'],
-    ['房主拒绝了 @@u1@@ 的买入', "The host turned down @@u1@@'s buy-in"],
-    ['房主请 @@u1@@ 离开了房间', 'The host removed @@u1@@ from the room'],
-    ['房主允许 @@u1@@ 重新加入', 'The host let @@u1@@ back in'],
-    ['超时牌桌已强制结束，下注已退回', 'The overtime hand was called off; every bet went back'],
+    ['机器人重置为 200', 'The bots are back to 200 each'],
+    ['@@u1@@ 申请买入，等待房主同意', '@@u1@@ asks to buy in, waiting for the host'],
+    ['房主同意了 @@u1@@ 的买入', 'The host lets @@u1@@ buy in'],
+    ['房主拒绝了 @@u1@@ 的买入', "The host declines @@u1@@'s buy-in"],
+    ['房主将 @@u1@@ 移出房间', 'The host removes @@u1@@ from the room'],
+    ['房主允许 @@u1@@ 重新加入', 'The host lets @@u1@@ back in'],
+    ['超时没打完，这手牌作废，下注已全额退回', 'Out of time: the hand is void and every bet went back'],
     ['方差而已', 'Just variance'],
     ['😂', '😂'],
     ['🤖 Joe', '🤖 Joe'],
   ];
   for (const [zh, en] of cases) assert.equal(tx(zh), en, zh);
-  // and the server's own text, as it is written there
-  assert.match(read('server/room.js'), /const CANCELLED = '超时牌桌已强制结束，下注已退回';/);
   setLang('zh');
   for (const [zh] of cases) assert.equal(tx(zh), zh, 'Chinese stays as it is');
-  assert.equal(tr('玩家§section'), '玩家');
-  assert.equal(tr('盲注 {sb}/{bb}', { sb: 1, bb: 2 }), '盲注 1/2');
+  assert.equal(tr('买入§in'), '买入');
+  assert.equal(tr('带入 {n}', { n: 200 }), '带入 200');
 });
 
 test("a run of hands in English: no Chinese left on the table but the bots' names", async () => {
   setLang('en');
   const { enterBots } = await import('../js/modes.js');
+  await import('../js/bots.js');
   const { doAction, proceed, startHand, castVote } = await import('../js/engine.js');
   const state = await import('../js/state.js');
   const { myTurn } = await import('../js/table.js');

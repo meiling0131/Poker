@@ -1,9 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { best7, enc, handName, describe, rankOf, suitOf, shuffledDeck, cardTxt } from '../js/cards.js';
+import { best7, handName, rankOf, suitOf, shuffledDeck, cardTxt } from '../js/cards.js';
 import { cards, card } from './helpers.js';
 
 const score = s => best7(cards(s));
+// a hand's value as js/cards.js packs it: the category, then up to five ranks, four bits each
+function enc(cat, ks) {
+  let s = cat;
+  for (let i = 0; i < 5; i++) s = s * 16 + (ks[i] || 0);
+  return s;
+}
 
 test('card encoding', () => {
   assert.equal(rankOf(card('As')), 14);
@@ -39,12 +45,6 @@ test('wheel loses to a six-high straight', () => {
 test('kickers decide equal pairs; the board can play', () => {
   assert.ok(score('As Ad Kh 9c 4s 3d 2c') > score('As Ad Qh 9c 4s 3d 2c'));
   assert.equal(score('2h 3h As Ks Qs Js Ts'), score('4c 5c As Ks Qs Js Ts'));
-});
-
-test('preflop description', () => {
-  assert.equal(describe(cards('As Ks'), []), '同花');
-  assert.equal(describe(cards('9h 9c'), []), '一对');
-  assert.equal(describe(cards('Ah Kd'), []), '高牌');
 });
 
 test('shuffled deck is a permutation of 52', () => {

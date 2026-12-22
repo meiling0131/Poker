@@ -7,6 +7,8 @@ globalThis.document = {
   addEventListener: noop,
   getElementById: () => null,
   querySelectorAll: () => [],
+  querySelector: () => null,
+  documentElement: {},
   body: { dataset: {} },
   visibilityState: 'hidden',
 };
@@ -29,6 +31,7 @@ globalThis.clearTimeout = id => {
   timers.delete(id);
 };
 globalThis.setInterval = () => 0;
+export const virtualNow = () => now;
 export function runNextTimer() {
   let best = null;
   for (const [id, t] of timers)
@@ -38,6 +41,17 @@ export function runNextTimer() {
   now = Math.max(now, best[1].at);
   best[1].fn();
   return true;
+}
+// let `ms` pass: every timer due by then runs, in order
+export function advance(ms) {
+  const until = now + ms;
+  for (;;) {
+    let next = Infinity;
+    for (const t of timers.values()) next = Math.min(next, t.at);
+    if (next > until) break;
+    runNextTimer();
+  }
+  now = until;
 }
 // seeded Math.random so runs are repeatable
 let seed = Number(process.env.SEED || process.argv[4] || 1) >>> 0 || 1;

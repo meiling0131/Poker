@@ -18,6 +18,7 @@ import {
   setSTARTING,
   setRT,
   startHand,
+  welcomeBack,
 } from '../js/engine.js';
 import { approveBuy, commit, kick, reapplySeatDocs, unkick } from '../js/online.js';
 import { PRESETS, adoptStake, buyOf, stakeOf, useStake, validStake } from '../js/settings.js';
@@ -25,7 +26,8 @@ import { setSPEED } from '../js/state.js';
 import { cashOutStack, ledger, setOnCashOut, setOnChips, upgradeBots } from '../js/table.js';
 import { addBought, payChips } from '../js/chips.js';
 import { BETTING, BOT_NAMES } from '../js/config.js';
-import { getPlayer } from './player.js';
+import { getPlayer, identify } from './player.js';
+import { seatWrite } from './seat.js';
 import {
   BANK,
   balanceOf,
@@ -40,6 +42,7 @@ import {
   txId,
   writeChips,
 } from './bank.js';
+import '../js/bots.js'; // the bots' brain: hands itself to the engine
 import { loadBotNames } from './bots.js';
 import { gameStatements } from './games.js';
 import { dayPhase, easternDay, nextDayMark, prevFlag } from '../js/util.js';
@@ -58,10 +61,14 @@ view.render = () => {
   if (CURRENT) CURRENT.dirty = true;
 }; // engine's commit() → push to players
 
-const NAME_MAX = 16;
 // a room nobody has been connected to for this long can be created afresh under the same code
 const EXPIRE = 12 * 3600e3;
-const clone = v => (v == null ? v : JSON.parse(JSON.stringify(v)));
+// A dropped connection is not a player leaving: a phone hangs up whenever its screen locks or another app opens. The
+// seat is marked away (S.away): a hand under way goes on by the clock, no new one is dealt to it, and in a friends
+// room it is given up after this long. A regular table has nobody else waiting, so it just waits too.
+export const AWAY_MS = 5 * 60e3;
+// longer than any message a page sends
+const MESSAGE_MAX = 4096;
 const REMARK = {
   sb: 'Small blind.',
   bb: 'Big blind.',
@@ -73,7 +80,7 @@ const REMARK = {
   void: 'Hand cancelled.',
 };
 const FROM_POT = new Set(['won', 'back', 'void']);
-const CANCELLED = '超时牌桌已强制结束，下注已退回';
+const CANCELLED = '超时没打完，这手牌作废，下注已全额退回';
 // a table can only be opened at one of the lobby's stakes
 const stakesIn = url =>
   stakeOf(Number(url.searchParams.get('sb')), Number(url.searchParams.get('bb'))) || PRESETS[0];
@@ -116,6 +123,9 @@ export class Room {
     this.source = env?.DB;
     this.env = { LOBBY: env?.LOBBY, DB: measured(this.source, this.metrics) };
     this.fresh();
+    // a page tests its connection with 'ping' (js/net.js); this answers without waking the room
+    const Pair = globalThis.WebSocketRequestResponsePair;
+    if (Pair && ctx.setWebSocketAutoResponse) ctx.setWebSocketAutoResponse(new Pair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       const saved = await ctx.storage.get([
         'S',
@@ -157,7 +167,12 @@ export class Room {
         this.pw = saved.get('pw') || '';
         this.seen = saved.get('seen') || 0;
         this.fixStakes();
-        await this.run(() => resumeTurn()); // woke up after an eviction: carry on where the hand was
+        // woke up after an eviction: carry on where the hand was. A deploy hangs up on everybody without a word,
+        // so whoever is not connected now is away until they are back.
+        await this.run(() => {
+          for (const uid of Object.keys(st.SEATDOCS)) if (!this.here(uid)) this.goAway(uid);
+          return resumeTurn();
+        });
       } else if (money && this.real) this.drain();
     });
   }
@@ -331,11 +346,13 @@ export class Room {
     });
     if (this.dirty) this.broadcast();
     this.report();
+    // someone away too long whose hand has just ended gives up the seat now (outside this run)
+    if (this.overdue(Date.now()).length) Promise.resolve().then(() => this.giveUpSeats(Date.now()));
     if (this.real) {
       // a closing table whose hand has just ended closes now (outside this run)
       if (c.S.closing && !c.S.closed && !this.liveHand()) Promise.resolve().then(() => this.tick(Date.now()));
       this.drain();
-    }
+    } else this.armAlarm(Date.now());
   }
   drain() {
     this.armAlarm(Date.now());
@@ -579,13 +596,14 @@ export class Room {
     this.syncChips([uid]);
     this.tell(uid, { ok: true, done: move.delta, balance: await balanceOf(db, uid) });
   }
-  // 退出牌桌: fold if still playing, then the whole stack goes back to the balance (regular tables
+  // 离开牌桌: fold if still playing, then the whole stack goes back to the balance (regular tables
   // otherwise keep a stack on the table for next time). The answer comes once the balance is written.
   leaveTable(uid) {
     if (this.moves[uid]) this.moves[uid].left = true;
     this.run(() => {
       const d = st.SEATDOCS[uid];
       if (d) d.join = false;
+      if (st.S.away) delete st.S.away[uid];
       reapplySeatDocs();
       const p = st.S.seats.find(q => q.uid === uid);
       if (
@@ -763,11 +781,13 @@ export class Room {
     return !!S && (BETTING.includes(S.street) || S.street === 'dealing');
   }
   // every table wakes at 23:55, 00:00 and 00:05 Eastern, connected or not; a regular table, once closed, waits for
-  // its owner's next visit on a new day (fetch starts them at a fresh one)
+  // its owner's next visit on a new day (fetch starts them at a fresh one). It also wakes to retry a payment, and
+  // when someone's time away is up.
   armAlarm(now) {
     const S = this.c.S;
-    const mark = !S || (S.mode === 'bots' && S.closed) ? Infinity : nextDayMark(now);
-    const at = Math.min(mark, this.retry?.at ?? Infinity);
+    const mark = !this.real || !S || (S.mode === 'bots' && S.closed) ? Infinity : nextDayMark(now);
+    const away = S && S.mode === 'online' ? Object.values(S.away || {}).map(t => t + AWAY_MS) : [];
+    const at = Math.min(mark, this.retry?.at ?? Infinity, ...away.filter(t => t > now));
     if (!Number.isFinite(at)) return;
     if (this.alarmAt === at) return;
     this.alarmAt = at;
@@ -782,6 +802,7 @@ export class Room {
       this.saveMoney();
     }
     this.tick(now);
+    this.giveUpSeats(now);
     this.drain();
     await this.waitForMoney();
     if (!this.retry) this.attempt = 0;
@@ -917,12 +938,53 @@ export class Room {
       .getWebSockets()
       .filter(ws => !ws.closed && (ws.readyState === undefined || ws.readyState === 1));
   }
-  // tell the browser why it cannot come in, then hang up (a refused handshake would not carry a reason)
+  here(uid) {
+    return this.open().some(ws => this.ctx.getTags(ws)[0] === uid);
+  }
+  // The next three run inside room.run(). The last connection of someone at the table, or waiting for a seat, closed:
+  goAway(uid) {
+    const { S, SEATDOCS } = st;
+    if (!S || !SEATDOCS[uid]?.join || S.away?.[uid]) return;
+    S.away = { ...S.away, [uid]: Date.now() };
+    commit();
+  }
+  comeBack(uid) {
+    const { S } = st;
+    if (!S?.away?.[uid]) return;
+    delete S.away[uid];
+    const p = S.seats.find(q => q.uid === uid);
+    if (p) welcomeBack(p);
+    commit();
+    maybeStart();
+  }
+  // friends rooms: who has been away too long. Never in the middle of a hand they are in; the clock is playing it out.
+  overdue(now) {
+    const S = this.c.S;
+    if (!S?.away || S.mode !== 'online') return [];
+    return Object.keys(S.away).filter(uid => now - S.away[uid] >= AWAY_MS && !this.lockedIn(uid));
+  }
+  giveUpSeats(now) {
+    const gone = this.overdue(now);
+    if (!gone.length) return;
+    this.run(() => {
+      for (const uid of gone) {
+        delete st.S.away[uid];
+        if (st.SEATDOCS[uid]) st.SEATDOCS[uid].join = false;
+      }
+      reapplySeatDocs();
+      commit();
+    });
+  }
+  // Tell the browser why it cannot come in (a refused handshake would not carry a reason). The page hangs up when it has
+  // read that; anyone who hasn't after a second is hung up on. Not at once: hanging up on a visitor who is gone already
+  // is an error that nothing here can catch.
   reject(code) {
-    const pair = new WebSocketPair();
-    pair[1].accept();
-    pair[1].send(JSON.stringify({ t: 'error', code }));
-    pair[1].close(4000, code);
+    const pair = new WebSocketPair(),
+      ws = pair[1];
+    const bye = setTimeout(() => ws.close(4000, code), 1000);
+    for (const type of ['close', 'error']) ws.addEventListener(type, () => clearTimeout(bye));
+    ws.accept();
+    ws.send(JSON.stringify({ t: 'error', code }));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
   async fetch(req) {
@@ -936,6 +998,10 @@ export class Room {
       return new Response('bad identity', { status: 400 });
     const create = url.searchParams.get('create') === '1',
       pw = String(url.searchParams.get('pw') || '').slice(0, 128);
+    // Everyone at a table can see everyone's id, so the id alone proves nothing. The players row says whose it is: a
+    // token that does not open it is turned away before it can open a table or be remembered here.
+    const who = this.real ? await identify(this.env.DB, uid, token).catch(() => null) : null;
+    if (who && who.taken) return this.reject('identity');
     if (create && this.c.S && this.c.S.ownerUid !== uid) {
       // the code is someone else's room; it only frees up once that room has sat empty for a long time
       if (this.open().length || Date.now() - this.seen < EXPIRE) return this.reject('taken');
@@ -966,8 +1032,13 @@ export class Room {
         return this.reject('closing');
     }
     this.fixStakes();
-    // a uid is bound to the first token it arrives with, so nobody can play someone else's seat
-    if (this.tokens[uid] && this.tokens[uid] !== token) return this.reject('identity');
+    // without an answer from the database an id is bound to the first token it arrives with, so nobody can play someone
+    // else's seat; if that was not the owner, the owner still gets it back
+    if (this.tokens[uid] && this.tokens[uid] !== token) {
+      if (!who?.player) return this.reject('identity');
+      delete this.tokens[uid];
+      for (const ws of this.open()) if (this.ctx.getTags(ws)[0] === uid) ws.close(4001, 'identity');
+    }
     // the password is asked once; after that this browser's token is enough
     if (!this.tokens[uid] && this.c.S && this.pw && pw !== this.pw) return this.reject('password');
     if (!this.tokens[uid]) {
@@ -995,14 +1066,15 @@ export class Room {
         maybeStart();
       });
     }
+    // read again: a table starting over (above) may just have paid its stacks home
     let balance = null;
     if (this.real) {
-      const player = await getPlayer(this.env.DB, uid, token).catch(() => null);
-      this.verified[uid] = !!player;
-      if (player) balance = player.balance;
+      this.verified[uid] = !!who?.player;
+      if (who?.player) balance = await balanceOf(this.env.DB, uid).catch(() => null);
     }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], url.searchParams.get('sync') === '1' ? [uid, 'delta1'] : [uid]);
+    this.run(() => this.comeBack(uid));
     pair[1].send(JSON.stringify({ t: 'seat', doc: this.c.SEATDOCS[uid] || null }));
     this.sendTable(pair[1], uid);
     if (balance != null) pair[1].send(JSON.stringify({ t: 'money', ok: true, balance }));
@@ -1044,6 +1116,8 @@ export class Room {
   }
 
   webSocketMessage(ws, raw) {
+    if (raw === 'ping') return ws.send('pong');
+    if (typeof raw !== 'string' || raw.length > MESSAGE_MAX) return;
     const uid = this.ctx.getTags(ws)[0];
     let m;
     try {
@@ -1052,9 +1126,9 @@ export class Room {
       return;
     }
     if (!this.c.S || !m || typeof m !== 'object') return;
-    if (m.t === 'seat' && m.data && typeof m.data === 'object') {
-      const data = clone(m.data);
-      if (typeof data.name === 'string') data.name = data.name.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+    if (m.t === 'seat') {
+      const data = seatWrite(m.data);
+      if (!data) return;
       if (this.real) {
         delete data.buyN;
         delete data.cashN;
@@ -1062,6 +1136,8 @@ export class Room {
       this.run(() => {
         const docs = st.SEATDOCS,
           old = docs[uid] || {};
+        // when they asked for a seat, by the room's clock: free seats go in that order
+        const t = data.join && !old.join ? Date.now() : old.t || Date.now();
         // counters are the server's; someone not seated has only what they paid while waiting
         const seated = st.S && st.S.seats.some(p => p.uid === uid);
         const kept = !this.real
@@ -1069,7 +1145,7 @@ export class Room {
           : seated
             ? { buyN: old.buyN || 0, cashN: old.cashN || 0 }
             : { buyN: (this.held[uid] || 0) / this.buy, cashN: 0 };
-        docs[uid] = Object.assign(m.op === 'set' ? data : Object.assign(old, data), kept);
+        docs[uid] = { ...(m.op === 'set' ? {} : old), ...data, t, ...kept };
         reapplySeatDocs();
       });
       return;
@@ -1103,9 +1179,8 @@ export class Room {
             approveBuy(String(a[0]), !!a[1]);
             break;
           case 'kick':
-            kick(String(a[0]));
-            kick(String(a[0]));
-            break; // the client already asked to confirm
+            kick(String(a[0])); // the page has asked the owner to confirm
+            break;
           case 'unkick':
             unkick(String(a[0]));
             break;
@@ -1130,17 +1205,8 @@ export class Room {
       /* already closed */
     }
     const uid = this.ctx.getTags(ws)[0];
-    const still = uid && this.open().some(w => w !== ws && this.ctx.getTags(w)[0] === uid);
-    // a socket can drop for a moment; if they are not back, they have left the table
-    if (uid && !still && this.c.S)
-      this.run(() => {
-        setTimeout(() => {
-          if (!st.S || this.open().some(w => this.ctx.getTags(w)[0] === uid)) return;
-          const docs = st.SEATDOCS;
-          if (docs[uid]) docs[uid] = Object.assign({}, docs[uid], { join: false });
-          reapplySeatDocs();
-        }, 4000);
-      });
+    const still = this.open().some(w => w !== ws && this.ctx.getTags(w)[0] === uid);
+    if (uid && !still && this.c.S) this.run(() => this.goAway(uid));
     this.touch();
   }
   webSocketError(ws) {

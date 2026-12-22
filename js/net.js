@@ -46,7 +46,7 @@ export async function hashPw(room, pw) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`verve:${room}:${pw}`));
   return Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
 }
-// rooms people are in right now, for 好友模式: [{code,n,online,pw,sb,bb,host}]
+// rooms people are in right now, for the 好友 sheet: [{code,n,online,pw,sb,bb,host}]
 export async function fetchRooms() {
   const r = await fetch(serverUrl() + '/rooms', { cache: 'no-store' });
   if (!r.ok) throw new Error('rooms ' + r.status);
@@ -54,15 +54,59 @@ export async function fetchRooms() {
 }
 const clone = v => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const snap = v => ({ exists: v != null, data: () => clone(v) });
+const sameAct = (a, b) => !!b && a.hand === b.hand && a.turn === b.turn;
+// A phone that slept, or moved from Wi-Fi to mobile data, is left with no connection, or with one that looks open and
+// carries nothing. So the page asks 'ping' now and then, and whenever it comes back to the front; without an answer it
+// hangs up and connects again. The server keeps the seat meanwhile (server/room.js, AWAY_MS).
+const PING_EVERY = 20000,
+  ANSWER_IN = 5000,
+  CONNECT_IN = 10000;
+// The room R ('solo': this player's own table against the bots at these blinds), as this player
+function address(base, id, R, { sb, bb, create, pw }) {
+  const solo = R === 'solo',
+    u = new URL(base.replace(/^http/, 'ws') + (solo ? '/solo' : '/room/' + R)),
+    ask = { sync: 1, uid: id.uid, token: id.token };
+  if (create) ask.create = 1;
+  if (solo || create) Object.assign(ask, { sb, bb });
+  if (solo) ask.bots = 1;
+  if (pw) ask.pw = pw;
+  for (const k in ask) u.searchParams.set(k, ask[k]);
+  return u;
+}
+// Stand up from a table that this page is not showing ({ room }, or a regular one's { sb, bb }): connect, leave, hang up.
+// True once its chips are back in the balance; a table that is gone, or closed to us, has none of them.
+export function standUp({ room = 'solo', sb, bb }) {
+  return new Promise(resolve => {
+    const s = new WebSocket(address(serverUrl(), localIdentity(), room, { sb, bb }));
+    const end = ok => {
+      clearTimeout(limit);
+      s.onclose = s.onmessage = null;
+      s.close();
+      resolve(ok);
+    };
+    const limit = setTimeout(() => end(false), 6000);
+    s.onopen = () => s.send(JSON.stringify({ t: 'leave' }));
+    s.onclose = () => end(false);
+    s.onmessage = e => {
+      if (e.data === 'pong') return;
+      const m = JSON.parse(e.data);
+      if (m.t === 'error') end(m.code !== 'identity');
+      else if (m.t === 'money' && m.left) end(true);
+    };
+  });
+}
 export function serverDb(base, id) {
   let sock = null,
     room = null,
-    table,
-    mySeat,
+    table = null,
+    mySeat = null,
     gotTable = false,
     gotSeat = false,
     outbox = [],
     retry = null,
+    tries = 0,
+    asked = null, // the timer of a ping still unanswered
+    unsure = null, // my last action when the line went: it may not have arrived
     refused = false,
     records = false;
   const tableSubs = new Set(),
@@ -96,25 +140,13 @@ export function serverDb(base, id) {
     mySeat = null;
     gotTable = gotSeat = false;
     refused = false;
-    const solo = R === 'solo';
-    const u = new URL(base.replace(/^http/, 'ws') + (solo ? '/solo' : '/room/' + R));
-    u.searchParams.set('sync', '1');
-    u.searchParams.set('uid', id.uid);
-    u.searchParams.set('token', id.token);
-    if (solo) {
-      u.searchParams.set('create', '1');
-      u.searchParams.set('bots', '1');
-      u.searchParams.set('sb', SB);
-      u.searchParams.set('bb', BB);
-    } else if (M.creating) {
-      u.searchParams.set('create', '1');
-      u.searchParams.set('sb', SB);
-      u.searchParams.set('bb', BB);
-    }
-    if (M.roomPw) u.searchParams.set('pw', M.roomPw);
-    const s = (sock = new WebSocket(u));
+    const how = { sb: SB, bb: BB, create: M.creating, pw: M.roomPw },
+      s = (sock = new WebSocket(address(base, id, R, how)));
     let revision = 0,
       syncing = false;
+    setTimeout(() => {
+      if (sock === s && s.readyState === 0) lost();
+    }, CONNECT_IN);
     s.onopen = () => {
       if (sock !== s) return;
       if (records) s.send(JSON.stringify({ t: 'records', on: true }));
@@ -122,6 +154,9 @@ export function serverDb(base, id) {
     };
     s.onmessage = e => {
       if (sock !== s) return;
+      clearTimeout(asked); // anything at all is an answer
+      asked = null;
+      if (e.data === 'pong') return;
       let m;
       try {
         m = JSON.parse(e.data);
@@ -147,11 +182,17 @@ export function serverDb(base, id) {
           syncing = false;
         }
         revision = m.rev || 0;
+        if (!gotTable) SERVER.onLine(true);
         gotTable = true;
+        tries = 0;
         for (const f of tableSubs) f(snap(table));
       } else if (m.t === 'seat') {
         mySeat = m.doc;
         gotSeat = true;
+        // the server ignores it if that turn is over
+        const act = unsure;
+        unsure = null;
+        if (act && !sameAct(act, mySeat && mySeat.act)) write({ act });
         for (const f of seatSubs) f(snap(mySeat));
       } else if (m.t === 'money') {
         SERVER.onMoney(m);
@@ -174,19 +215,38 @@ export function serverDb(base, id) {
       wake();
     };
     s.onclose = () => {
-      if (sock !== s) return;
-      sock = null;
-      // dropped (phone slept, network blip): come back and the server resends everything
-      if (room && (tableSubs.size || seatSubs.size)) {
-        const R2 = room;
-        room = null;
-        clearTimeout(retry);
-        retry = setTimeout(() => connect(R2), 1200);
-      }
+      if (sock === s) lost();
     };
+  }
+  const wanted = () => !!room && !!(tableSubs.size || seatSubs.size);
+  // The line is gone. Try again: at once, then further and further apart, never all pages in step.
+  function lost() {
+    unsure = (mySeat && mySeat.act) || unsure;
+    const R = room;
+    close();
+    room = R;
+    SERVER.onLine(false);
+    if (!wanted()) return;
+    const ms = Math.min(8000, 400 * 2 ** tries++);
+    retry = setTimeout(() => connect(R), ms * (0.75 + Math.random() / 2));
+  }
+  // is the server still there?
+  function check() {
+    if (!wanted()) return;
+    if (!sock) {
+      tries = 0;
+      connect(room);
+      return;
+    }
+    if (sock.readyState > 1) return lost();
+    if (sock.readyState !== 1 || asked) return;
+    sock.send('ping');
+    asked = setTimeout(lost, ANSWER_IN);
   }
   function close() {
     clearTimeout(retry);
+    clearTimeout(asked);
+    asked = null;
     if (sock) {
       const s = sock;
       sock = null;
@@ -206,10 +266,15 @@ export function serverDb(base, id) {
     if (sock && sock.readyState === 1) sock.send(m);
     else outbox.push(m);
   }
+  function write(v) {
+    mySeat = Object.assign(mySeat || {}, clone(v));
+    send({ t: 'seat', op: 'update', data: v });
+  }
   const done = () => {
     if (!tableSubs.size && !seatSubs.size) {
       records = false;
       outbox = [];
+      unsure = null;
       close();
     }
   };
@@ -245,8 +310,7 @@ export function serverDb(base, id) {
         for (const f of seatSubs) f(snap(mySeat));
       },
       update: async v => {
-        mySeat = Object.assign(mySeat || {}, clone(v));
-        send({ t: 'seat', op: 'update', data: v });
+        write(v);
         for (const f of seatSubs) f(snap(mySeat));
       },
       onSnapshot: f => {
@@ -261,9 +325,31 @@ export function serverDb(base, id) {
     };
   }
   SERVER.send = send;
+  SERVER.check = check;
   return { doc, collection: () => ({ onSnapshot: () => () => {} }) };
 }
-const SERVER = { send: () => {}, onError: () => {}, onMoney: () => {}, onClosed: () => {} };
+const SERVER = {
+  send: () => {},
+  check: () => {},
+  onError: () => {},
+  onMoney: () => {},
+  onClosed: () => {},
+  onLine: () => {},
+};
+export const checkLine = () => SERVER.check();
+if (typeof document !== 'undefined') {
+  const front = () => {
+    if (document.visibilityState === 'visible') checkLine();
+  };
+  document.addEventListener('visibilitychange', front);
+  window.addEventListener('pageshow', front);
+  window.addEventListener('online', front);
+  setInterval(front, PING_EVERY);
+}
+// false when the connection to the table drops, true once the table is here again
+export function onServerLine(f) {
+  SERVER.onLine = f;
+}
 export function onServerError(f) {
   SERVER.onError = f;
 }

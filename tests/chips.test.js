@@ -9,15 +9,19 @@ import {
   giveFromPot,
   tidyChips,
   tidied,
-  chipBreakdown,
-  BUY_CHIPS,
+  addBought,
 } from '../js/chips.js';
 
 const chips = o => Object.assign(Z(), o);
 
 test('a buy-in is 200 in the standard mix', () => {
-  assert.equal(csum(BUY_CHIPS()), 200);
-  assert.deepEqual(chipBreakdown(200), BUY_CHIPS());
+  const p = { stack: 0, chips: Z() };
+  addBought(p, 200);
+  assert.deepEqual(p.chips, chips({ 1: 10, 5: 6, 10: 6, 25: 4 }));
+  assert.equal(csum(p.chips), 200);
+  assert.equal(p.stack, 200);
+  addBought(p, 200); // a top-up comes in 25s
+  assert.deepEqual(p.chips, chips({ 1: 10, 5: 6, 10: 6, 25: 12 }));
 });
 
 test('exact payment prefers large chips and finds non-greedy sets', () => {
@@ -52,7 +56,7 @@ test('paying with pushed chips returns the change from those chips', () => {
 test('tidy: 白10 红6 蓝6 first, the rest in 绿25', () => {
   const p = { chips: chips({ 25: 8 }) };
   assert.equal(tidyChips(p), true);
-  assert.deepEqual(p.chips, BUY_CHIPS()); // 200 → the buy-in mix
+  assert.deepEqual(p.chips, chips({ 1: 10, 5: 6, 10: 6, 25: 4 })); // 200 → the buy-in mix
   assert.equal(tidyChips(p), false); // already tidy
   assert.deepEqual(tidied(chips({ 1: 60 })), chips({ 1: 10, 5: 6, 10: 2 })); // many whites merge up
   assert.deepEqual(tidied(chips({ 1: 120 })), chips({ 1: 10, 5: 6, 10: 8 })); // 20 left: two more 10s
