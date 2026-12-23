@@ -24,7 +24,7 @@ const none = () => ({ n: 0, sum: 0, sq: 0 }),
 if (part) {
   const { BB, CARDS, DECIDE, brain, state, table } = await import('./world.js'),
     { runNextTimer } = await import('../headless.js'),
-    { castVote, doAction, proceed, setBrain, startHand } = await import('../../js/engine.js'),
+    { castStraddle, castVote, doAction, proceed, setBrain, startHand } = await import('../../js/engine.js'),
     { enterBots } = await import('../../js/modes.js'),
     { tidyTarget } = await import('../../js/chips.js'),
     fresh = await brain('now'),
@@ -63,8 +63,10 @@ if (part) {
       const last = S.hand;
       await startHand();
       while (S.hand === last) {
-        runNextTimer();
-        await null; // new seats were drawn, and the hand follows
+        // new seats were drawn, and the hand follows; it waits for you to say whether you straddle
+        if (S.ask) castStraddle(S.seats.indexOf(you), false);
+        else runNextTimer();
+        await null;
       }
       while (S.street !== 'done') {
         const i = S.seats.indexOf(you);

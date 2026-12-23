@@ -1043,13 +1043,14 @@ test('a regular table: once the player has left, the bots play the hand out on t
   for (const how of ['leave', 'close']) {
     const uid = how === 'leave' ? 'ureal0000000000e' : 'ureal0000000000f';
     const t = await realSolo(uid);
+    t.r.c.S.dealerKey = t.r.c.S.seats[3].id; // first to act, with the big blind to call: the clock can only fold them
     await t.money(400);
     deal(t);
     assert.ok(t.me().inHand && BETTING.includes(t.r.c.S.street));
     if (how === 'leave') t.send({ t: 'leave' });
     else {
       t.r.webSocketClose(t.ws);
-      for (let i = 0; i < 50 && !t.me().folded; i++) runNextTimer();
+      for (let i = 0; i < 500 && !t.me().folded; i++) runNextTimer();
     }
     assert.ok(t.me().folded, `${how}: folded`);
     const hand = t.r.c.S.hand;

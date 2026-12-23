@@ -247,7 +247,8 @@ function resetBots() {
 // before the flop, and everyone else has to match it. It takes three players. A bot makes up its mind as the hand starts
 // (config.js); a person is asked, S.ask: key: who; turn: to know the answer by; yes: the answer, once it is there.
 // They are asked while the last hand is still on the table, or else, before a first hand or when it has become someone
-// else's choice, just before the deal, which then waits for them. No answer is a no.
+// else's choice, just before the deal, which then waits for them: among friends for so long, and no answer is a no; at a
+// table of bots, where nobody else is kept waiting, until they have said.
 const plays = p => (p.stack > 0 || p.kind === 'bot') && !(S.mode === 'bots' && p.leaving) && !isAway(p);
 const newSeatsDue = () =>
   S.squid?.over && S.squid.round === ROUNDS && S.seats.filter(plays).length >= PLAYERS;
@@ -343,8 +344,10 @@ async function startHandInner() {
     next = P[at.up];
   if (next?.kind === 'human' && S.ask?.key !== bookKey(next)) {
     ask(bookKey(next));
-    S.nextAt = Date.now() + NEXT_MS;
-    later(startHand, NEXT_MS);
+    if (S.mode === 'online') {
+      S.nextAt = Date.now() + NEXT_MS;
+      later(startHand, NEXT_MS);
+    }
     commit();
     return;
   }
@@ -538,8 +541,8 @@ export function resumeTurn() {
   if (S.street === 'idle') {
     applySeatChanges();
     commit();
-    // whoever was being asked about the straddle has the rest of their time
-    if (S.ask) later(startHand, Math.max(1000, S.nextAt - Date.now()));
+    // a friend who was being asked about the straddle has the rest of their time
+    if (S.ask && S.mode === 'online') later(startHand, Math.max(1000, S.nextAt - Date.now()));
     maybeStart();
     return;
   }

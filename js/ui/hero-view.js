@@ -249,17 +249,17 @@ function waitRow(p, m) {
       .join(''),
   };
 }
-// 抓位, before the next hand: the big button goes on without it. Among friends, and before a first hand, it also says how
-// long it will be until that happens by itself.
+// 抓位, before the next hand: the big button goes on without it. Bots wait for the answer. Friends don't for good, so there
+// it also says how long it will be until that happens by itself.
 function straddleRow() {
   const { yes = answered(S.ask.turn), turn } = S.ask,
-    waits = S.street === 'done' && S.mode === 'bots';
+    waits = S.mode === 'bots';
   if (yes != null) {
     if (S.street !== 'done' || waits) return words('');
     const s = cdSpan(S.nextAt);
     return words(yes ? tr('已选抓位，{s} 秒后发牌', { s }) : tr('{s} 秒后发牌', { s }));
   }
-  const no = waits ? tr('下一手') : `${tr('不抓')}<small>${tr('{s} 秒', { s: cdSpan(S.nextAt) })}</small>`;
+  const no = tr('不抓') + (waits ? '' : `<small>${tr('{s} 秒', { s: cdSpan(S.nextAt) })}</small>`);
   return {
     key: 'straddle' + turn,
     cls: '',

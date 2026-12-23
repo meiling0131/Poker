@@ -1,7 +1,7 @@
 // 抓位, the straddle: whoever comes after the big blind is asked before each hand is dealt, and never has to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runNextTimer, virtualNow } from '../tools/headless.js';
+import { advance, runNextTimer } from '../tools/headless.js';
 import { act, deal, sitDown } from './by-hand.js';
 const { castStraddle, castVote, doAction, proceed, setBrain, startHand } = await import('../js/engine.js');
 const { botDecide } = await import('../js/bots.js');
@@ -29,7 +29,7 @@ test('you come after the big blind: the hand waits for your answer, and nothing 
   assert.equal(S().hand, 0);
   assert.ok(S().seats.every(p => p.stack === 200 && !p.bet));
   assert.ok(state.H.every(h => !h.length));
-  assert.ok(S().nextAt > Date.now(), 'for as long as this');
+  assert.equal(S().nextAt, 0, 'no clock runs meanwhile');
   castStraddle(3, true);
   assert.equal(asks(), bookKey(S().seats[YOU]), 'nobody else can say it for you');
   castStraddle(YOU, true);
@@ -50,18 +50,23 @@ test('no: an ordinary hand, and you are the first to act', async () => {
   assert.equal(S().ask, null);
 });
 
-test('no answer: the hand is dealt without it after a while', async () => {
+test('no answer: the bots have time, and the question stays until there is one', async () => {
   await deal(ON, first);
-  const from = virtualNow();
-  while (S().hand === 0) {
-    assert.ok(runNextTimer());
-    await null;
-  }
-  assert.ok(virtualNow() - from >= 6000 && virtualNow() - from <= 12000, String(virtualNow() - from));
-  assert.deepEqual([S().hand, S().strPos, S().actor], [1, -1, YOU]);
+  const { turn } = S(),
+    stays = () =>
+      assert.deepEqual([asks(), S().turn, S().street, S().hand], [bookKey(S().seats[YOU]), turn, 'idle', 0]);
+  advance(3600e3);
+  await null;
+  stays();
+  await adjustMoney(200); // more chips in the meantime change nothing about it
+  advance(3600e3);
+  await null;
+  stays();
+  castStraddle(YOU, true);
+  assert.deepEqual([S().hand, S().strPos, S().seats[YOU].bet], [1, YOU, 4]);
 });
 
-test('between two hands you are asked while the last one is still on the table; 下一手 alone says no', async () => {
+test('between two hands you are asked while the last one is still on the table; going on without a word says no', async () => {
   for (const say of [true, false, null]) {
     await deal(ON, { dealer: 3 });
     assert.equal(S().ask, null, 'this one is for a bot to choose');
@@ -179,7 +184,7 @@ test('broke when you were to be asked: bought in again you are, and not once the
   assert.equal(S().ask, null, 'nobody asks who cannot play');
   await adjustMoney(200);
   assert.equal(S().seats[YOU].stack, 200);
-  assert.equal(asks(), bookKey(S().seats[YOU]), 'before 下一手 is pressed');
+  assert.equal(asks(), bookKey(S().seats[YOU]), 'before the next hand');
   const { turn } = S();
   await adjustMoney(200);
   assert.deepEqual([asks(), S().turn], [bookKey(S().seats[YOU]), turn], 'once is enough');
@@ -204,8 +209,16 @@ test('two hundred hands with the squid game: asked before every hand that is you
       if (drawn) seen.drawn++;
       said = [true, false, null][k++ % 3];
       seen[said == null ? 'silent' : said ? 'yes' : 'no']++;
-      if (said != null) castStraddle(i, said);
-      return said != null;
+      // nothing said: with the last hand still on the table that is a no; before the deal the question stays
+      if (said == null && S().street === 'done') return false;
+      if (said == null) {
+        const { turn } = S();
+        advance(60000);
+        assert.deepEqual([S().ask, S().street, S().hand], [{ key: bookKey(mine()), turn }, 'idle', hand]);
+        said = k % 2 > 0;
+      }
+      castStraddle(i, said);
+      return true;
     };
     if (!answer()) await startHand();
     while (S().hand === hand) {

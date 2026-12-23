@@ -271,7 +271,10 @@ async function watch(rules, hands) {
       const { hand } = S;
       await startHand();
       while (S.hand === hand) {
-        assert.ok(runNextTimer(), 'the hand after new seats comes by itself');
+        // or once you have said whether you straddle in it
+        const you = S.seats.findIndex(p => p.kind === 'human');
+        if (S.street === 'idle' && S.ask) castStraddle(you, false);
+        else assert.ok(runNextTimer(), 'the hand after new seats comes by itself');
         await null; // startHand is async
       }
       const you = S.seats.findIndex(p => p.kind === 'human'),

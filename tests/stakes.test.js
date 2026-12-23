@@ -81,7 +81,9 @@ async function playHand() {
   else await startHand();
   while (S().hand === hand) {
     await null;
-    assert.ok(runNextTimer());
+    // the deal waits for you to say whether you straddle
+    if (S().street === 'idle' && S().ask) actions.straddle(rnd(2) > 0);
+    else assert.ok(runNextTimer());
   }
   for (const p of S().seats)
     if (![1, 3].includes(p.stack))

@@ -1,5 +1,5 @@
-// 抓位 at a server's table (server/room.js): the one it is up to is asked, only their answer counts, and a table never
-// waits for good, whoever leaves, comes or drops out in between.
+// 抓位 at a server's table (server/room.js): the one it is up to is asked, only their answer counts, and friends never
+// wait for good, whoever leaves, comes or drops out in between. A table of bots does.
 import './clock.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -252,6 +252,38 @@ test('the last hand of the day asks nobody about another', async () => {
   r.c.S.closing = true;
   play(r, people, S => S.street === 'done');
   assert.equal(r.c.S.ask, null);
+});
+
+test('a regular table waits before the deal too: over a restart, a dropped line, and as long as it takes', async () => {
+  const [uid] = ids('s'),
+    db = await database([uid]),
+    path = '&create=1&bots=1&sb=1&bb=2' + ON;
+  let r = new Room(fakeCtx(), { DB: db }),
+    p = await open(r, '/solo', uid, path);
+  r.c.S.dealerKey = r.c.S.seats[3].id; // so the next button is in seat 4, and the first hand yours to straddle
+  await sit(p, r, 200);
+  const stays = () => {
+    while (!asked(r)) assert.ok(runNextTimer());
+    advance(60000);
+    upTo(r, uid);
+    assert.deepEqual([r.c.S.street, r.c.S.hand, r.c.S.nextAt], ['idle', 0, 0]);
+  };
+  stays();
+  await settle(r);
+  // the server slept and wakes up with the page still there; then a new version hangs up on it
+  for (const ctx of [r.ctx, fakeCtx(r.ctx.store)]) {
+    r = new Room(ctx, { DB: db });
+    await settle(r);
+    if (!r.here(uid)) p = await open(r, '/solo', uid, path);
+    stays();
+  }
+  drop(r, p);
+  advance(60000);
+  p = await open(r, '/solo', uid, path);
+  stays();
+  p.straddle(1);
+  assert.equal(r.c.S.hand, 1);
+  straddles(r, uid);
 });
 
 test('a regular table: both buttons deal, and only yours', async () => {
