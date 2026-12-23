@@ -57,6 +57,12 @@ impl Policy {
         for s in self.flop_sizes.iter_mut().chain([&mut self.turn_sizes.0, &mut self.turn_sizes.1, &mut self.river_sizes]) { s.cap = after; }
     }
 
+    /// whether to move in here, after the flop, is more than that limit; the other can lose no more than its own stack
+    pub(super) fn too_large(&self, s: &Spot) -> bool {
+        let most = [&self.flop_sizes[0], &self.turn_sizes.0, &self.river_sizes][s.street - 1].cap;
+        (s.max_raise.min(s.opp_bet + s.opp_stack) - s.opp_bet) as f64 > most * (s.pot + s.to_call) as f64
+    }
+
     /// Shared tournament preset for the arena and local benchmarks.
     /// Zero selects the V8 baseline.
     pub fn configure_chipzen(&mut self, mask: u8) {

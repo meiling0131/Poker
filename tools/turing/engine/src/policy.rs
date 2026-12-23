@@ -1106,13 +1106,20 @@ impl Policy {
                 })
             }
             Pos::Post(n) => {
-                let act = bp.acts[n].clone();
+                let mut act = bp.acts[n].clone();
                 if act.player != me || act.street + 1 != s.street { return None; }
                 let abs = bp.abs.clone();
                 let tex = texture(&s.board);
                 let b = self.bucket_of(s, &abs);
                 let mut p = self.bps[bi].post_probs(n, tex, b);
                 for slot in 0..6 { if act.kids[slot] == KID_NONE { p[slot] = 0.0; } }
+                // our solves have no all in of so many pots (`limit_all_ins`), and neither does this: it raises less then
+                if act.kids[5] != KID_NONE && self.too_large(s) {
+                    let k = (2..5).rev().find(|&k| act.kids[k] != KID_NONE).unwrap_or(1);
+                    p[k] += p[5];
+                    p[5] = 0.0;
+                    act.kids[5] = KID_NONE;
+                }
                 if self.exploit {
                     // strength from the bucket: where its strength bin stands among all hands
                     let st = abs.strength(s.street, b);

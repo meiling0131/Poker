@@ -179,6 +179,48 @@ fn before_the_flop_it_moves_in_no_more_than_balanced_play() {
     assert!(much.is_empty(), "moves in too often:\n{}", much.join("\n"));
 }
 
+/// after the flop the blueprint itself plays where nothing is solved: on the flop against someone unknown, and on the turn
+/// when the time is not enough for a solve. The same limit holds there
+#[test]
+fn the_blueprints_own_play_has_no_all_in_of_many_pots() {
+    let Some(mut p) = at_a_table() else { return };
+    (p.budget, p.turn_budget) = (Duration::ZERO, Duration::ZERO);
+    let a = |street, player, kind, total| HAct { street, player, kind, total };
+    let mut x = 88172645463325252u64;
+    let mut u = |n: usize| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 20) as usize % n };
+    // pots that leave from two to five pots behind: the big blinds of both, and the betting before the flop
+    let before = [(20.0, vec![a(0, 1, AKind::Raise, 2.5), a(0, 0, AKind::Call, 2.5)]), (45.0, vec![a(0, 1, AKind::Raise, 2.5), a(0, 0, AKind::Raise, 7.5), a(0, 1, AKind::Call, 7.5)]),
+                  (100.0, vec![a(0, 1, AKind::Raise, 2.0), a(0, 0, AKind::Raise, 6.0), a(0, 1, AKind::Raise, 10.0), a(0, 0, AKind::Call, 10.0)])];
+    let (mut wild, mut own) = (vec![], [0; 3]);
+    for i in 0..132 {
+        let mut deck: Vec<u8> = (0..52).collect();
+        for k in 0..6 { let j = k + u(52 - k); deck.swap(k, j); }
+        let (street, me, (stack, hist)) = (if i % 11 > 0 { 1 } else { 2 }, u(2), &before[i % 3]);
+        let (hole, board, mut hist) = ((deck[0], deck[1]), deck[2..4 + street].to_vec(), hist.clone());
+        let c = hist.last().unwrap().total;
+        for st in 1..street { hist.extend([a(st, 0, AKind::Check, c), a(st, 1, AKind::Check, c)]); }
+        // first to bet, or facing a bet of up to half the pot
+        let bet = [0.0, 1.0, 0.4 * c, c][u(4)];
+        if (me == 1) == (bet == 0.0) { hist.push(a(street, 0, AKind::Check, c)); }
+        if bet > 0.0 { hist.push(a(street, 1 - me, AKind::Raise, c + bet)); }
+        let [paid, owe, all] = [c, bet, *stack].map(|x| (x * 100.0) as i64);
+        let mut contrib = [c; 2];
+        contrib[1 - me] += bet;
+        let s = Spot { hole, board, street, pot: 2 * paid + owe, to_call: owe, my_stack: all - paid, opp_stack: all - paid - owe, my_bet: 0, opp_bet: owe, min_raise: (2 * owe).max(100), max_raise: all - paid,
+                       bb: 100, button: me == 1, can_raise: true, raises: (owe > 0) as u32, opp_aggr: 0, my_aggr_last: false, start_eff: all, me, contrib, hist };
+        if pots(&s) <= 2.0 { continue; }
+        for _ in 0..12 {
+            p.begin_hand();
+            let d = p.decide(&s);
+            own[street] += (p.last_src == "post") as usize;
+            if d == Some(Decision::RaiseTo(s.max_raise)) { wild.push(format!("street {street}, for {:.1} pots, facing {:.2} pots, with {hole:?} on {:?}, by {}", pots(&s), bet / 2.0 / c, s.board, p.last_src)); }
+            if street == 2 { break; }
+        }
+    }
+    assert!(own[1] > 700 && own[2] > 6, "decisions of the blueprint's on the flop and the turn: {own:?}");
+    assert!(wild.is_empty(), "{} all ins: {:#?}", wild.len(), &wild[..wild.len().min(8)]);
+}
+
 /// at the table itself: with 45 big blinds, over the limp of someone unknown, and of a player who limps any two cards and
 /// gives half of them up
 #[test]

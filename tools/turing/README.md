@@ -117,10 +117,10 @@ wrong.
 - **Facing an all-in** after the flop, the call is decided in a small game: you, with your range from before the all-in,
   either move in or take what checking it down (or folding) would have given you; Turing calls or folds with its range.
 - **Its own all-ins.** Before the flop, with twelve big blinds or more, its solve moves in only with hands that the
-  blueprint moves in with at that point, and never for more than eight pots. After the flop the solves leave out all-ins
-  of over two pots (by the shorter stack). (Version 11 first played here without these limits, took your answers as
-  known whatever the size of the bet, and a stranger for the average of its made-up players. Against anyone who called a
-  little too often it moved in for many pots, in up to a quarter of all hands.)
+  blueprint moves in with at that point, and never for more than eight pots. After the flop neither the solves nor the
+  blueprint's own play hold all-ins of over two pots (by the shorter stack). (Version 11 first played here without these
+  limits, took your answers as known whatever the size of the bet, and a stranger for the average of its made-up
+  players. Against anyone who called a little too often it moved in for many pots, in up to a quarter of all hands.)
 
 The solvers run Discounted CFR for about a second. They walk eight betting trees side by side with vector instructions
 (`engine/src/lanes.rs`), so in a browser that means 200 to 400 iterations on a flop and 400 to 4,000 on a turn. Judged
