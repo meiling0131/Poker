@@ -8,6 +8,13 @@
 <script>
 // an invite goes straight to its room
 if (/[?&](room|server)=/.test(location.search)) location.replace('./game' + location.search + location.hash);
+// at night from the first moment, for the strip behind a phone's status bar too (js/settings.js)
+try {
+  if (localStorage.getItem('poker.skin') === 'f2') {
+    document.documentElement.dataset.skin = 'f2';
+    document.querySelector('meta[name="theme-color"]').content = '#575d62';
+  }
+} catch {}
 </script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/tab.svg" type="image/svg+xml">

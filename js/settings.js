@@ -67,8 +67,10 @@ export function switchRule(k) {
   store.set('poker.rules', JSON.stringify(RULES));
 }
 
-// 设置 → 外观: by day and at night, and the colour of the felt then (css/tokens.css), which the phone's status bar
-// takes too
+// 设置 → 外观: by day and at night, and the colour of the felt then (css/tokens.css). It is set on the page itself, not on
+// what is drawn over it: opened from its icon, the game leaves the strip behind an iPhone's status bar to the system, which
+// fills it with what lies underneath, perhaps with the colour it found there first. So both pages also look for the night
+// on their own, before any file is there (index.html, landing.html)
 export const SKINS = [
   ['f1', N_('日间'), '#20694b'],
   ['f2', N_('夜间'), '#575d62'],
@@ -76,7 +78,7 @@ export const SKINS = [
 const validSkin = v => SKINS.some(([k]) => k === v);
 export let SKIN = validSkin(store.get('poker.skin')) ? store.get('poker.skin') : 'f1';
 export function applySkin() {
-  document.body.dataset.skin = SKIN;
+  document.documentElement.dataset.skin = SKIN;
   const bar = document.querySelector('meta[name="theme-color"]');
   if (bar) bar.content = SKINS.find(([k]) => k === SKIN)[2];
 }

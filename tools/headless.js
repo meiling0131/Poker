@@ -8,7 +8,7 @@ globalThis.document = {
   getElementById: () => null,
   querySelectorAll: () => [],
   querySelector: () => null,
-  documentElement: {},
+  documentElement: { dataset: {} },
   body: { dataset: {} },
   visibilityState: 'hidden',
 };
