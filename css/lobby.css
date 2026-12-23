@@ -65,7 +65,7 @@
 .best dl>div{display:contents}
 .best dt{color:var(--ink-2)}
 .best dd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.best .num{font-size:.155rem;line-height:1}
+.best .num{font-size:.155rem;line-height:1;text-align:right}
 /* a small phone while its browser's bars are showing */
 @media (max-height:600px) and (max-aspect-ratio:1/1){
   .lobby{padding-bottom:max(var(--bottom),.16rem);--at:calc(var(--top) + .95rem)}
