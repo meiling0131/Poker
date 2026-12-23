@@ -28,7 +28,7 @@ function infoHTML() {
       dayPhase() === 'closing'
         ? `<span class="soon">${tr('{t} 后结束', { t: `<span class="num" id="dayCountdown">${closingLabel()}</span>` })}</span>`
         : '';
-  // what else is played here: the straddle is a third blind, and the squid opens its rules
+  // what else is played here: whether one may straddle, and the squid, which opens its rules
   const { squid, straddle } = (S && S.rules) || {};
-  return `${room || kind ? `<span>${room || kind}</span>` : ''}<span class="num">${SB}/${BB}${straddle ? `/${2 * BB}` : ''}</span>${squid ? `<button type="button" data-squid="1" aria-label="${tr('鱿鱼游戏')}">${squids()}</button>` : ''}${close}`;
+  return `${room || kind ? `<span>${room || kind}</span>` : ''}<span class="num">${SB}/${BB}</span>${straddle ? `<span>${tr('抓位')}</span>` : ''}${squid ? `<button type="button" data-squid="1" aria-label="${tr('鱿鱼游戏')}">${squids()}</button>` : ''}${close}`;
 }

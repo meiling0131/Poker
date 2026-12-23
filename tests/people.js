@@ -27,7 +27,13 @@ export async function open(r, path, uid, query = '') {
   await r.fetch({ url: `https://verve.test${path}?uid=${uid}&token=${tokenOf(uid)}${query}` });
   const ws = lastSocket();
   const send = m => r.webSocketMessage(ws, JSON.stringify(m));
-  return { uid, ws, send, act: (type, to = 0) => act(r, send, type, to) };
+  return {
+    uid,
+    ws,
+    send,
+    act: (type, to = 0) => act(r, send, type, to),
+    straddle: (n, turn = r.c.S.ask?.turn) => act(r, send, 'str', 0, { n, turn }),
+  };
 }
 const act = (r, send, type, to, more) =>
   send({
@@ -52,13 +58,17 @@ export async function room(uids, buy = 200, more = '') {
     );
   return { db, r, people };
 }
-// everyone checks and calls until something is so
+// who is being asked whether they straddle, and has not said
+export const asked = r => (r.c.S.ask && !('yes' in r.c.S.ask) ? r.c.S.ask.key : null);
+// everyone checks and calls until something is so, and straddles where they may
 export function play(r, people, until) {
   for (let guard = 0; guard < 5000 && !until(r.c.S); guard++) {
     const S = r.c.S,
       seat = dealt(S) && S.actor >= 0 ? S.seats[S.actor] : null,
-      p = seat && people.find(q => q.uid === seat.uid);
+      p = seat && people.find(q => q.uid === seat.uid),
+      up = people.find(q => q.uid === asked(r));
     if (p) p.act(S.currentBet > seat.bet ? 'call' : 'check');
+    else if (up) up.straddle(1);
     else runNextTimer();
   }
   assert.ok(until(r.c.S));

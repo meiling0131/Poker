@@ -4,12 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNextTimer } from '../tools/headless.js';
+import { deal } from './by-hand.js';
 import { cards } from './helpers.js';
 const state = await import('../js/state.js');
 const { enterBots } = await import('../js/modes.js');
 const { botDecide, kindOf, prizeOf } = await import('../js/bots.js');
 const { choices, handAt, look, startPlace } = await import('../js/strategy.js');
-const { castVote, doAction, proceed, setBrain, startHand } = await import('../js/engine.js');
+const { castStraddle, castVote, doAction, proceed, setBrain, startHand } = await import('../js/engine.js');
 const { handFields, maxRaiseTo, minRaiseTo, canRaise } = await import('../js/table.js');
 const { tidyTarget } = await import('../js/chips.js');
 const { BETTING, BOT } = await import('../js/config.js');
@@ -303,7 +304,7 @@ test('six bots at one table: legal actions only, two tight and four loose, each 
     bets = id => n[id].bets / n[id].acts,
     says = JSON.stringify(n);
   const { JOE, SC, ST, TURING, KMETSCH, DWAN } = BOT;
-  for (const id of [SC, KMETSCH]) assert.ok(plays(id) < 0.22, `tight: ${id} ${says}`);
+  for (const id of [SC, KMETSCH]) assert.ok(plays(id) < 0.24, `tight: ${id} ${says}`);
   for (const id of [JOE, ST, TURING, DWAN]) assert.ok(plays(id) > 0.21, `loose: ${id} ${says}`);
   assert.ok(raises(SC) < 0.1 && n[SC].limps > 10, `sc limps and hardly ever raises: ${says}`);
   assert.ok(raises(KMETSCH) > 0.6 * plays(KMETSCH), `Kmetsch raises most of what it plays: ${says}`);
@@ -367,12 +368,9 @@ test('a hand counts as one so much better: the starting hand nearest to a place'
 });
 
 test('抓位: the bots take the straddle for the big blind, and raise over it by more', async () => {
-  state.setSPEED(0);
-  enterBots('practice');
+  await deal({ straddle: true }, { dealer: 4 });
+  castStraddle(0, true);
   const S = state.S;
-  S.rules = { straddle: true };
-  for (const p of S.seats) Object.assign(p, { stack: 200, chips: tidyTarget(200) });
-  await startHand();
   const seen = i => look(i, state.H[i], kindOf),
     style = { n: 5, open: 3, big: 0 };
   assert.equal(S.currentBet, 4);

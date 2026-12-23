@@ -66,7 +66,7 @@ function stakesHTML() {
 // What else is played (settings.js RULES), at the tables you sit down at and in the rooms you open.
 export const GAMES = [
   ['squid', N_('鱿鱼游戏'), N_('没抢到的付钱')],
-  ['straddle', N_('抓位'), N_('大盲下家下两倍')],
+  ['straddle', N_('抓位'), N_('大盲下家可下两倍')],
 ];
 const gamesHTML = () =>
   `<div class="lay games">${GAMES.map(([k, name, about]) => `<button type="button" role="switch" aria-checked="${RULES[k]}" data-rule="${k}"><b>${tr(name)}</b><small>${tr(about)}</small></button>`).join('')}</div>`;

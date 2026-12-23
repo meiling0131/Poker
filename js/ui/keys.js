@@ -1,5 +1,6 @@
-// The keyboard at the table: F, C and R for the three buttons, N for the next hand; while a bet is sized the arrows
-// change it, digits type it and Enter makes it. The same key twice, or Enter, answers a question; Escape takes it back.
+// The keyboard at the table: F, C and R for the three buttons, N for the next hand, S to straddle in it; while a bet is
+// sized the arrows change it, digits type it and Enter makes it. The same key twice, or Enter, answers a question; Escape
+// takes it back.
 import {
   PENDING_ACTION,
   RAISE_AT,
@@ -15,7 +16,7 @@ import { ACT } from './events.js';
 import { justChanged } from './hero-view.js';
 import { sheetNow } from './sheet.js';
 
-const KEY = { f: 'fold', c: 'call', r: 'raise', n: 'next' };
+const KEY = { f: 'fold', c: 'call', r: 'raise', n: 'next', s: 'straddle' };
 let TYPED = '',
   TYPED_AT = 0;
 function sizing(e) {

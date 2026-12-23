@@ -1,10 +1,13 @@
 /* The lobby: the table with everyone at it, seen over its edge; under it the page, with one large line and one dark
    button. js/ui/lobby-view.js */
-.lobby{position:relative;min-height:100%;margin:0 auto;padding:calc(var(--at) + .43rem) 0 calc(max(var(--bottom),.12rem) + .1rem);display:flex;flex-direction:column;background:var(--page);overflow:hidden;--at:calc(var(--top) + clamp(1.84rem,100*var(--vh) - 6.44rem,2.5rem))}
+.lobby{position:relative;min-height:100%;margin:0 auto;padding:calc(var(--at) + .42rem) 0 max(var(--bottom),.22rem);display:flex;flex-direction:column;background:var(--page);overflow:hidden;--at:calc(var(--top) + clamp(1.06rem,100*var(--vh) - var(--top) - max(var(--bottom),.22rem) - var(--rest),1.84rem));--rest:6.57rem}
 .lobby-main,.lobby-side{position:relative;width:100%;max-width:4.8rem;margin:0 auto;padding:0 .22rem}
 .lobby-head{position:absolute;left:.22rem;right:.11rem;top:var(--top);height:.52rem;display:flex;align-items:center;justify-content:space-between;color:var(--f-ink)}
 .word{font:700 .23rem/1 var(--fig);letter-spacing:-.01em}
-/* the felt, the faces, and the page rising in front of them (--at: how far down its top is) */
+/* the felt, the faces, and the page rising in front of them. --at: how far down its top is: what the faces need, and more
+   only on a screen with room left for it. --rest: everything below, with all five of the best lines; a second button or a
+   note under the first one makes it more */
+.lobby:has(.sit>:nth-child(2)){--rest:7.05rem}
 .over{position:absolute;left:0;right:0;top:0;height:calc(var(--at) + 1.2rem);overflow:hidden;background:linear-gradient(var(--felt) calc(100% - .1rem),var(--page) 0)}
 .over::after{content:"";position:absolute;left:50%;top:var(--at);width:15rem;height:15rem;margin-left:-7.5rem;border-radius:50%;background:var(--page)}
 .crowd{position:absolute;left:50%;top:var(--at);--m:.8rem;--gap:.555rem;--bend:.0205rem}
@@ -18,51 +21,57 @@
 .mug.free path.add{stroke-dasharray:none}
 .crowd button:active{--awake:none;--glad:inline}
 
-.name{margin-left:-.03em;font:700 .84rem/.92 var(--fig);letter-spacing:-.025em;white-space:nowrap}
+.name{margin-left:-.03em;font:700 .76rem/.92 var(--fig);letter-spacing:-.025em;white-space:nowrap}
 .call{font-size:.36rem;line-height:1.2;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
 [lang="en"] .call{font-size:.3rem}
-.purse-row{margin-top:.15rem;display:flex;align-items:center;justify-content:space-between;gap:.12rem}
+.purse-row{margin-top:.11rem;display:flex;align-items:center;justify-content:space-between;gap:.12rem}
 .who{display:inline-flex;align-items:center;gap:.03rem;min-height:.26rem;font-size:max(14px,.16rem);font-weight:600}
 .who .ic{width:.16rem;height:.16rem;color:var(--ink-3)}
 .when{margin-top:.01rem;font-size:max(11.5px,.13rem);color:var(--ink-2)}
 .when .num{font-size:1.08em}
 .amt{font-size:.42rem;line-height:1;letter-spacing:-.015em}
 
-.lay{margin-top:.16rem;display:grid;grid-template-columns:repeat(3,1fr);gap:.08rem}
-.lay button{height:.74rem;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:var(--r);background:var(--well);color:var(--ink-2);transition:background .16s,color .16s}
+.lay{margin-top:.13rem;display:grid;grid-template-columns:repeat(3,1fr);gap:.08rem}
+.lay button{height:.66rem;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:var(--r);background:var(--well);color:var(--ink-2);transition:background .16s,color .16s}
 .lay b{font-size:.24rem;line-height:1;color:var(--ink)}
 .lay small{margin-top:.06rem;font-size:max(11px,.12rem)}
 .lay [aria-checked="true"]{background:var(--felt);color:var(--f-ink)}
 .lay [aria-checked="true"] b{color:inherit}
 /* what else is played: on or off, in one line each (English needs two) */
 .games{margin-top:.08rem;grid-template-columns:1fr 1fr;white-space:nowrap}
-.games button{height:.5rem;flex-direction:row;gap:.07rem}
+.games button{height:max(42px,.5rem);flex-direction:row;gap:.07rem}
 [lang="en"] .games button{flex-direction:column;gap:.045rem}
 .games b{font-size:max(13px,.15rem);font-weight:600}
 .games small{margin:0;font-size:max(10.5px,.115rem)}
 
 .sit{margin-top:.08rem;display:grid;gap:.02rem}
-.sit .ink{width:100%;height:.58rem;font-size:max(15px,.17rem)}
+.sit .ink{width:100%;height:.56rem;font-size:max(15px,.17rem)}
 .sit .ink small{font-weight:400;font-size:max(11.5px,.13rem);opacity:.72}
+.sit .plain{min-height:max(38px,.44rem)}
 .sit .hint{padding-top:.08rem;font-size:max(11.5px,.13rem);color:var(--ink-2)}
 .lobby .why{font-size:max(12px,.135rem);color:var(--red);text-wrap:balance}
 .lobby .why:not(:empty){margin-top:.1rem}
 
-.lobby-side{flex:1;display:flex;flex-direction:column;margin-top:.08rem}
-.ways button{width:100%;min-height:.52rem;display:flex;align-items:center;gap:.12rem;text-align:left;border-bottom:1px solid var(--print)}
+.lobby-side{flex:1;display:flex;flex-direction:column;margin-top:.05rem}
+.ways button{width:100%;min-height:max(37px,.46rem);display:flex;align-items:center;gap:.12rem;text-align:left;border-bottom:1px solid var(--print)}
 .ways button:last-child{border:0}
-.ways b{width:.52rem;flex:none;font-size:max(14px,.16rem);font-weight:600}
-[lang="en"] .ways b{width:.86rem}
+.ways b{width:.52rem;flex:none;white-space:nowrap;font-size:max(14px,.16rem);font-weight:600}
+[lang="en"] .ways b{width:max(68px,.86rem)}
 .ways span{flex:1;font-size:max(12px,.135rem);color:var(--ink-2)}
 .ways .ic{width:.16rem;height:.16rem;color:var(--ink-3)}
 .ways button:disabled{opacity:.42}
-.best{margin-top:auto;padding-top:.2rem}
-.best dl{display:grid;gap:.06rem;font-size:max(12px,.13rem)}
-.best dl>div{display:grid;grid-template-columns:.62rem 1fr auto;align-items:baseline;gap:.12rem}
-[lang="en"] .best dl>div{grid-template-columns:.9rem 1fr auto}
+.best{margin-top:auto;padding-top:.12rem}
+.best dl{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;gap:.03rem .2rem;font-size:max(12px,.13rem)}
+.best dl>div{display:contents}
 .best dt{color:var(--ink-2)}
 .best dd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.best .num{font-size:.155rem}
+.best .num{font-size:.155rem;line-height:1}
+/* a small phone while its browser's bars are showing */
+@media (max-height:600px) and (max-aspect-ratio:1/1){
+  .lobby{padding-bottom:max(var(--bottom),.16rem);--at:calc(var(--top) + .95rem)}
+  .name{font-size:.6rem}
+  .ways button{min-height:35px}
+}
 @media (hover:hover){
   .crowd button:hover{--awake:none;--glad:inline}
   .mug.free:hover path{stroke-opacity:1}
@@ -92,17 +101,17 @@
   .games b{font-size:.17rem}.games small{font-size:.13rem}
   .sit{margin-top:.1rem}
   .sit .ink{height:.64rem;font-size:.18rem}
+  .sit .plain{min-height:.48rem}
   .lobby-side{margin-top:.02rem;gap:.36rem}
   .ways button{min-height:.66rem;gap:.16rem}
   .ways b{font-size:.18rem;width:.6rem}
   .ways span{font-size:.145rem}
   .best{margin:0;padding:0}
-  .best dl{gap:.1rem;font-size:.145rem}
-  .best dl>div{grid-template-columns:.76rem 1fr auto}
-  .best .num{font-size:.18rem}
+  .best dl{gap:.1rem .3rem;font-size:.145rem}
+  .best .num{font-size:.18rem;line-height:normal}
 }
 @media (max-height:500px) and (min-aspect-ratio:1/1){
-  .lobby{--at:calc(var(--top) + 1.12rem);padding-top:calc(var(--at) + .36rem);display:grid;grid-template-columns:1.15fr 1fr;align-items:start;gap:0 .4rem;padding-left:max(var(--left),.24rem);padding-right:max(var(--right),.24rem)}
+  .lobby{--at:calc(var(--top) + 1rem);padding-top:calc(var(--at) + .36rem);display:grid;grid-template-columns:1.15fr 1fr;align-items:start;gap:0 .4rem;padding-left:max(var(--left),.24rem);padding-right:max(var(--right),.24rem)}
   .lobby-head{height:.48rem;left:max(var(--left),.24rem);right:max(var(--right),.13rem)}
   .lobby-main,.lobby-side{max-width:none;padding:0;margin:0}
   .over::after{width:56rem;height:56rem;margin-left:-28rem}
@@ -119,5 +128,5 @@
   .lay b{font-size:.2rem}.lay small{margin-top:.03rem}
   .games b{font-size:max(13px,.145rem)}.games small{display:none}
   .sit .ink{height:.48rem}
-  .ways button{min-height:.44rem}
+  .ways button{min-height:.42rem}
 }

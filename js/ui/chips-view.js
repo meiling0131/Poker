@@ -1,5 +1,5 @@
 // Chips: discs of cut paper (css/pieces.css), one lying over the other. The money they stand for is in chips.js.
-import { DV, greedyC } from '../chips.js';
+import { DV, fewest } from '../chips.js';
 import { tr } from '../i18n.js';
 
 const disc = (d, k) => `<i class="disc d${d}" style="--k:${k}"></i>`;
@@ -13,7 +13,7 @@ export function chipsHTML(c) {
     ? `<span class="chips" style="--k:${list.length - 1}">${list.map(disc).join('')}</span>`
     : '';
 }
-export const amountChips = n => chipsHTML(greedyC(n));
+export const amountChips = n => chipsHTML(fewest(n));
 
 // How high a stack of n is drawn: it grows ever slower, so a big one still fits and a small one still shows.
 const height = (n, most) => Math.min(most, Math.max(1, Math.round(Math.sqrt(n) * 1.35)));

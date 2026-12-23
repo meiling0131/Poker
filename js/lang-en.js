@@ -68,7 +68,7 @@ export const EN = {
   鱿鱼游戏: 'Squid game',
   没抢到的付钱: 'No squid, you pay',
   抓位: 'Straddle',
-  大盲下家下两倍: 'Twice the big blind',
+  大盲下家可下两倍: 'An optional third blind',
 
   // ---- a face
   头像: 'Avatar',
@@ -134,8 +134,8 @@ export const EN = {
   '使用练习筹码，不计入余额和排行榜。': 'Practice chips. Nothing counts for the balance or the leaderboard.',
   '私人房间，用房间号或链接进入，可以设密码。满两人开始，最多十人。':
     'A private room, entered by its code or its link, with a password if you like. Starts with two players, seats ten.',
-  '大盲的下一家在看牌前先下两倍大盲，其他人至少要跟到这个数。翻牌前最后轮到抓位行动。至少三人。':
-    'The seat after the big blind puts in twice as much before seeing a card. The others have to match it at least, and the straddle acts last before the flop. It takes three players.',
+  '每手发牌前，大盲的下一家可以选择抓位：先下两倍大盲，其他人至少要跟到这个数，翻牌前由抓位的人最后行动。不抓就照常打。至少三人。':
+    'Before each hand is dealt, the player after the big blind may straddle: twice the big blind goes in first, everyone else has to match it, and the straddler acts last before the flop. Without it the hand is played as usual. It takes three players.',
   离开和断线: 'Stepping away',
   '锁屏、切换应用或断网时，座位和筹码都会保留。轮到你时，超时会自动过牌或弃牌；你回来之前，不再给你发牌。好友房间保留 5 分钟，常规桌保留到当天结束。可以随时返回，也可以把筹码取回余额。':
     'Lock the screen, switch apps or lose the connection, and your seat and chips are held. On your turn you check or fold when time runs out, and you are dealt out until you return. A friends room holds the seat for 5 minutes, a regular table until the day closes. Return at any time, or bring the chips back to your balance.',
@@ -211,6 +211,8 @@ export const EN = {
   满两人后开始: 'Starts when two are seated',
   '剩下的牌发几次？{s} 秒': 'How many times to run it? {s} s',
   等待其他玩家选择: 'Waiting for the others to choose',
+  '你在大盲下家，抓不抓？': 'You are next to the big blind. Straddle?',
+  '等 {name} 决定抓不抓': '{name} is choosing whether to straddle',
   恢复连接后会提交你的选择: 'Your choice goes out once reconnected',
   底池: 'Pot',
   庄位: 'Dealer',
@@ -236,8 +238,8 @@ export const EN = {
   '你还没抢到，现在结束要付 {n}': 'You have none yet. If it ended now you would pay {n}',
   '每轮的鱿鱼比人数多 4 条。赢下底池的人拿 1 条，每轮的第一个和最后一个底池给 2 条。':
     'A round has four squids more than players. Whoever wins the pot takes one, or two from the first pot of the round and from the last.',
-  '有边池时只看主池。平分时没有人拿，下一个底池多给 1 条。':
-    'With side pots only the main pot counts. A split pot gives none, and the next one gives one more.',
+  '有边池时只看主池，发两次时只看第一次。平分就留到下一手，下一手多给 1 条。':
+    'With side pots only the main pot counts, and when it is run twice only the first run. A split pot leaves it for the next hand, which gives one more.',
   '鱿鱼发完，或者只剩一个人没有，这轮就结束。没抢到的人要付钱给每个有鱿鱼的人。':
     'The round is over when the squids are all out, or when only one player has none. Everyone without a squid pays everyone who has some.',
   '1 条值 1 个大盲。拿到 3 条，每条值 2 个；5 条时 4 个，7 条时 8 个，9 条时 16 个。':
@@ -275,6 +277,9 @@ export const EN = {
   '已选：发两次': 'You chose twice',
   下一手: 'Next hand',
   '{s} 秒后发牌': 'Next hand in {s} s',
+  不抓: 'No straddle',
+  '{s} 秒': '{s} s',
+  '已选抓位，{s} 秒后发牌': 'You straddle. Next hand in {s} s',
   下一手加入: 'You join next hand',
   下一手入座: 'You sit down next hand',
   '已满员，有空位时入座': 'Full. The next free seat is yours',

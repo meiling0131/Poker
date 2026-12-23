@@ -1,13 +1,16 @@
-// 鱿鱼游戏 (js/squid.js), the seat draw after two rounds of it, and 抓位, the straddle: played by the real engine.
+// 鱿鱼游戏 (js/squid.js) and the seat draw after two rounds of it, played by the real engine.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNextTimer } from '../tools/headless.js';
+import { cards } from './helpers.js';
+import { act, deal } from './by-hand.js';
 const { enterBots } = await import('../js/modes.js');
 await import('../js/bots.js');
 const { castVote, doAction, proceed, startHand } = await import('../js/engine.js');
 const state = await import('../js/state.js');
-const { bookKey, canRaise, minRaiseTo, myTurn, setOnChips } = await import('../js/table.js');
-const { csum, tidyTarget } = await import('../js/chips.js');
+const { bookKey, myTurn, setOnChips } = await import('../js/table.js');
+const { csum } = await import('../js/chips.js');
+const { best7 } = await import('../js/cards.js');
 const { fineNow, leaveFine, nextPot, squidsOf, times, worth } = await import('../js/squid.js');
 
 const S = () => state.S;
@@ -21,6 +24,14 @@ function table(rules) {
   S().seats[0].qBuy = 1;
 }
 const mine = () => S().seats.find(p => p.kind === 'human');
+// who won the main pot: on the first board, if there are two
+function winners() {
+  const shown = S().seats.filter(p => p.sd),
+    score = p => best7(p.shown.concat(S().board));
+  if (!shown.length) return S().seats.filter(p => p.pots.includes(0));
+  const best = Math.max(...shown.map(score));
+  return shown.filter(p => score(p) === best);
+}
 // plays the hand under way to its end: you by `act`, the bots by themselves
 async function playOut(act = () => 'call') {
   for (let guard = 0; guard < 1e5 && S().street !== 'done'; guard++) {
@@ -96,7 +107,7 @@ test('a hundred hands: every squid is won, fines are paid in full, the books bal
       had = Object.values(q.got).reduce((a, b) => a + b, 0);
     assert.equal(had, q.total - q.left);
     await playOut();
-    const won = S().seats.filter(p => p.pots.includes(0)),
+    const won = winners(),
       has = Object.values(q.got).reduce((a, b) => a + b, 0);
     if (won.length === 1) {
       assert.equal(has, had + gives);
@@ -141,6 +152,38 @@ test('a hundred hands: every squid is won, fines are paid in full, the books bal
   assert.ok(seen.draws === Math.floor(seen.rounds / 2) || seen.draws === Math.floor((seen.rounds - 1) / 2));
 });
 
+// Everyone all in before the flop with these cards; the rest of the board comes once, or twice
+async function runOut(holes, boards, stacks = {}) {
+  await deal({ squid: true }, { seats: holes.length, dealer: holes.length - 1, stacks });
+  while (!S().runout) S().actor < 0 ? runNextTimer() : act('raise', 1e6);
+  state.setH(holes.map(cards));
+  // off the end of the deck: one burnt and three, one burnt and one, one burnt and one
+  const come = ([a, b, c, d, e]) => [null, a, b, c, null, d, null, e];
+  state.setDECK(boards.flatMap(b => come(cards(b))).reverse());
+  S().runout.votes = {};
+  for (const i of [...S().runout.voters]) castVote(i, boards.length);
+  while (S().street !== 'done') assert.ok(runNextTimer());
+  assert.equal(S().board2?.length, boards[1] && 5);
+  const { last, more, left } = S().squid;
+  return [S().seats.findIndex(p => bookKey(p) === last.k), last.n, more, left];
+}
+test('run twice, the first board says who takes the squid; a tie on it leaves it for the next hand', async () => {
+  const pairs = ['Ah Ad', 'Kh Kd', '2c 2s'],
+    aces = '3h 7d 9s Jc 4c',
+    kings = 'Kc 7c 9h Js 3s';
+  assert.deepEqual(await runOut(pairs, [aces, kings]), [0, 2, 0, 5]);
+  assert.deepEqual(await runOut(pairs, [kings, aces]), [1, 2, 0, 5]);
+  assert.deepEqual(await runOut(pairs, [kings, aces], { 0: 50 }), [1, 2, 0, 5], 'the main pot too');
+  assert.deepEqual(await runOut(pairs, [aces, kings], { 0: 50 }), [0, 2, 0, 5], 'not a side pot');
+  const same = ['Ah Kd', 'As Kc', 'Qh Jd'],
+    tie = '2c 7d 9s 4c 3h',
+    hearts = '2h 7h 9h 4h 3s'; // the first of them has the ace
+  assert.deepEqual(await runOut(same, [tie]), [-1, 0, 1, 7], 'once, and a tie');
+  assert.deepEqual(await runOut(same, [tie, hearts]), [-1, 0, 1, 7], 'twice, and the first a tie');
+  assert.deepEqual(await runOut(same, [hearts, tie]), [0, 2, 0, 5], 'twice, and the second a tie');
+  assert.deepEqual(await runOut(same, [hearts]), [0, 2, 0, 5]);
+});
+
 test('the squid game off: nobody is asked for anything', async () => {
   table({});
   for (let n = 0; n < 12; n++) {
@@ -174,72 +217,4 @@ test('getting up without a squid costs what the round has cost so far, and no mo
   q.got[bookKey(me)] = 0;
   S().closing = true;
   assert.equal(leaveFine(me), 0, 'and so can everyone at the end of the day');
-});
-
-// Everyone at the table plays by the test. Where: whose turn it is.
-async function deal(rules, { stacks = {}, seats = 7, dealer = 5 } = {}) {
-  state.setSPEED(0);
-  enterBots('practice');
-  S().rules = rules;
-  S().seats.length = seats;
-  S().seats.forEach((p, i) =>
-    Object.assign(p, { stack: stacks[i] ?? 200, chips: tidyTarget(stacks[i] ?? 200) }),
-  );
-  S().dealerKey = bookKey(S().seats[(dealer + seats - 1) % seats]);
-  await startHand();
-}
-function act(type, to) {
-  while (S().actor < 0 && S().street !== 'done') runNextTimer();
-  clearTimeout(state.TT);
-  state.setGEN(state.GEN + 1); // the bots' own timers mean nothing now
-  const seat = S().actor;
-  doAction(S().seats[seat], type, to);
-  proceed();
-  return seat;
-}
-
-test('抓位: the seat after the big blind puts in two of them and acts last before the flop', async () => {
-  await deal({ straddle: true });
-  const { seats, sbPos, bbPos, strPos } = S();
-  assert.deepEqual([S().dealer, sbPos, bbPos, strPos], [5, 6, 0, 1]);
-  assert.deepEqual([seats[6].total, seats[0].total, seats[1].total, S().currentBet], [1, 2, 4, 4]);
-  assert.equal(seats[1].last, '抓位 4');
-  assert.equal(S().actor, 2, 'the next one is the first to act');
-  assert.equal(minRaiseTo(seats[2]), 8);
-  assert.deepEqual(
-    [2, 3, 4, 5, 6, 0].map(() => act('call')),
-    [2, 3, 4, 5, 6, 0],
-  );
-  assert.equal(S().street, 'preflop');
-  assert.equal(S().actor, 1, 'nothing is missing, and the straddler is asked all the same');
-  assert.ok(canRaise(seats[1]));
-  act('raise', 12);
-  for (const i of [2, 3, 4, 5, 6, 0]) assert.equal(act('call'), i);
-  while (S().street !== 'flop') runNextTimer();
-  assert.equal(S().actor, 6, 'after the flop it goes from the small blind as ever');
-  assert.equal(minRaiseTo(seats[6]), 2, 'and a bet can be as small as ever');
-  assert.equal(
-    seats.reduce((a, p) => a + p.total, 0),
-    84,
-  );
-  assert.ok(!seats[1].vp || seats[1].pr);
-});
-
-test('抓位: everyone folds to it; three players; one too short for it; two players', async () => {
-  await deal({ straddle: true });
-  for (const i of [2, 3, 4, 5, 6, 0]) assert.equal(act('fold'), i);
-  assert.equal(S().seats[1].gw, 5, 'the two blinds, and as much of the straddle as they had called');
-  assert.equal(S().seats[1].stack, 203);
-  assert.equal(S().seats[1].vp, false, 'it is no choice of theirs');
-  await deal({ straddle: true }, { seats: 3, dealer: 2 });
-  assert.deepEqual([S().dealer, S().sbPos, S().bbPos, S().strPos], [2, 0, 1, 2], 'the button straddles');
-  assert.deepEqual([act('call'), act('call'), S().actor], [0, 1, 2]);
-  await deal({ straddle: true }, { stacks: { 1: 3 } });
-  assert.deepEqual([S().bbPos, S().strPos, S().currentBet, S().actor], [0, -1, 2, 1]);
-  await deal({ straddle: true }, { stacks: { 1: 4 } });
-  assert.deepEqual([S().strPos, S().currentBet, S().actor, S().seats[1].allIn], [1, 4, 2, true]);
-  await deal({ straddle: true }, { seats: 2, dealer: 1 });
-  assert.deepEqual([S().strPos, S().currentBet], [-1, 2]);
-  await deal({});
-  assert.deepEqual([S().strPos, S().currentBet, S().actor], [-1, 2, 1], 'off');
 });

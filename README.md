@@ -71,7 +71,7 @@ In the squid game, every pot comes with a squid. A round has four more squids th
 
 <p align="center"><img src="docs/squid.svg" width="100%" alt="Seven poker faces at the end of a squid round. Four have squids on their heads, one of them five, and three have none."><br><sub>The end of a round. There were eleven squids, and three players didn't get one.</sub></p>
 
-With the straddle on, the player after the big blind has to put in twice as much before seeing a card, in every hand. Sitting and waiting for aces gets expensive.
+With the straddle on, the player after the big blind may put in twice as much before a card is dealt. They get the last word before the flop, and everyone else has to match it or fold. dwan does it nearly every time. Kmetsch never does.
 
 The bots know what a squid is worth, too, and they'll fight you for it.
 

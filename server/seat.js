@@ -1,7 +1,7 @@
 // A player's seat doc: their name and face, whether they are at the table, their next action, their emoji and their
 // counters. The browser writes its own (js/online.js, js/actions.js); this is everything it may write. Whatever else a
 // message carries is dropped before it reaches the table, which is stored and sent to everyone in the room.
-import { DV } from '../js/chips.js';
+import { KINDS } from '../js/chips.js';
 import { EMOJIS } from '../js/talk.js';
 
 const NAME_MAX = 16;
@@ -16,12 +16,13 @@ function action(a) {
   if (!a || typeof a !== 'object') return null;
   const at = { turn: whole(a.turn), hand: whole(a.hand) };
   if (a.type === 'rit') return { type: 'rit', n: Number(a.n) === 2 ? 2 : 1, ...at };
+  if (a.type === 'str') return { type: 'str', n: Number(a.n) === 1 ? 1 : 0, ...at };
   if (!ACTS.has(a.type)) return null;
   const c = a.chips && typeof a.chips === 'object' ? a.chips : null;
   return {
     type: a.type,
     to: whole(a.to),
-    chips: c && Object.fromEntries(DV.map(d => [d, whole(c[d])])),
+    chips: c && Object.fromEntries(KINDS.map(d => [d, whole(c[d])]).filter(([, n]) => n)),
     ...at,
   };
 }

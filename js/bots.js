@@ -9,6 +9,7 @@
 // a pot counts for what its squids are worth as well, and in strategy.js whoever straddles is the big blind. Heads up
 // at the 单挑 practice table Turing plays the strategy it was trained to there (turing.js) and comes here only if that
 // fails.
+import { STEP } from './chips.js';
 import { BOT_STYLE } from './config.js';
 import { setBrain } from './engine.js';
 import { BB } from './settings.js';
@@ -215,7 +216,7 @@ function act(m, c) {
   if (k === 1 && toCall) return { type: 'call' };
   let to = m.to[k];
   if (c.street && k < 4) to = c.cur + (to - c.cur) * m.size * (0.94 + 0.12 * Math.random()); // not to the chip the same every time
-  to = Math.max(minRaiseTo(p), Math.round(to * BB));
+  to = Math.max(minRaiseTo(p), Math.round((to * BB) / STEP) * STEP);
   return { type: 'raise', to: to > p.bet + p.stack * 0.85 ? maxRaiseTo(p) : to }; // the last few chips go in with the raise
 }
 setBrain(botDecide);

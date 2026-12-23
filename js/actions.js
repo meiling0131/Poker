@@ -1,8 +1,8 @@
 // What you do at the table: check, call, bet and raise (by the slider or chip by chip), fold, what you choose ahead of
 // your turn, and the money you bring or take away. The buttons themselves are in ui/hero-view.js.
-import { DV, Z, csum, pickChips, tidied } from './chips.js';
+import { DV, STEP, Z, csum, pickChips, tidied } from './chips.js';
 import { BETTING, BUY } from './config.js';
-import { castVote, doAction, maybeStart, proceed } from './engine.js';
+import { castStraddle, castVote, doAction, maybeStart, proceed } from './engine.js';
 import { commit } from './online.js';
 import { serverMoney } from './net.js';
 import {
@@ -12,6 +12,7 @@ import {
   S,
   SESSION,
   SUBMITTED,
+  VOTED,
   myRef,
   setFLASH,
   setPUSH,
@@ -27,6 +28,7 @@ import {
   mySeat,
   myTurn,
   potTotal,
+  raiseTo,
   settleAdjust,
 } from './table.js';
 import { store } from './util.js';
@@ -118,7 +120,7 @@ export function callNow() {
     n = owed(p);
   cancelAction();
   if (n && n >= p.stack) ask('call');
-  else act(n ? 'call' : 'check', 0, n ? pickChips(p.chips, n) : null);
+  else act(n ? 'call' : 'check', 0, n ? pickChips(p.chips, n, p.betChips) : null);
 }
 
 // ---- sizing a bet ----
@@ -149,8 +151,8 @@ export function closeSizer() {
 export function setRaiseAt(to) {
   if (!sizerIsOpen()) return;
   const p = me();
-  RAISE_AT = Math.max(minRaiseTo(p), Math.min(maxRaiseTo(p), Math.round(to)));
-  setPUSH(pickChips(p.chips, RAISE_AT - p.bet));
+  RAISE_AT = raiseTo(p, to);
+  setPUSH(pickChips(p.chips, RAISE_AT - p.bet, p.betChips));
   INTENT = { to: RAISE_AT, chips: { ...PUSH }, ...thisTurn() };
   view.renderHero();
 }
@@ -198,7 +200,7 @@ export function placeBet() {
   act(b.type, to, chips);
 }
 // Where the slider stops: the least, shares of the pot, the most. A share is the current bet plus that part of the pot
-// once you have called; shares that fall outside the least and the most are left out.
+// once you have called, to the nearest STEP; shares that fall outside the least and the most are left out.
 export function raiseStops(p) {
   const min = minRaiseTo(p),
     max = maxRaiseTo(p),
@@ -209,7 +211,7 @@ export function raiseStops(p) {
     ['2/3', 2 / 3],
     ['pot', 1],
   ]) {
-    const v = S.currentBet + Math.round(pot * share);
+    const v = Math.round((S.currentBet + pot * share) / STEP) * STEP;
     if (v > stops.at(-1).v && v < max) stops.push({ k, v });
   }
   if (max > min) stops.push({ k: 'max', v: max });
@@ -237,7 +239,7 @@ export function amountAt(stops, at) {
     a = stops[i].v,
     b = stops[i + 1].v;
   // whole steps a chip can pay, about forty between two stops
-  const step = STEPS.findLast(s => s <= Math.max(1, (b - a) / 40)),
+  const step = STEPS.findLast(s => s <= Math.max(STEP, (b - a) / 40)),
     v = Math.round((a + (b - a) * (x - i)) / step) * step;
   return Math.min(b, Math.max(a, v));
 }
@@ -286,22 +288,32 @@ function preview(type, to, chips) {
   Object.assign(p, money);
   if (!log) delete S.log;
 }
-export async function vote(n) {
-  const m = mySeat(),
-    R = S && S.runout;
-  if (m < 0 || !R || R.stage !== 'vote' || !R.voters.includes(m) || R.votes[m]) return;
-  if (M.host) {
-    castVote(m, n);
-    return;
-  }
-  setVOTED({ hand: S.hand, turn: R.turn, n });
+// The answer to a question of the table's; `turn` is what the question is known by.
+async function answer(type, n, turn) {
+  const { hand } = S;
+  setVOTED({ hand, turn, n });
   try {
-    await myRef.update({ act: { type: 'rit', n, hand: S.hand, turn: R.turn } });
+    await myRef.update({ act: { type, n, hand, turn } });
   } catch (e) {
     setVOTED(null);
     setFLASH(tr('提交失败，请重试'));
     view.render();
   }
+}
+export const answered = turn => (VOTED && VOTED.hand === S.hand && VOTED.turn === turn ? VOTED.n : null);
+export function vote(n) {
+  const m = mySeat(),
+    R = S && S.runout;
+  if (m < 0 || !R || R.stage !== 'vote' || !R.voters.includes(m) || R.votes[m]) return;
+  if (M.host) castVote(m, n);
+  else answer('rit', n, R.turn);
+}
+// 抓位: whether you straddle in the next hand (engine.js)
+export function straddle(yes) {
+  const q = S?.ask;
+  if (q?.key !== M.me || 'yes' in q || answered(q.turn) != null) return;
+  if (M.host) castStraddle(mySeat(), yes);
+  else answer('str', Number(yes), q.turn);
 }
 // ---- your money ----
 // Real money, or a practice table's pretend money: a table without a cashier (a friends room off the database) has neither.

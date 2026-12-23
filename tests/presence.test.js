@@ -276,7 +276,14 @@ test('a seat doc keeps only the fields it is made of, cut to size', async () => 
       t: 1,
       evil: 'x'.repeat(500),
       emo: { e: 'x'.repeat(500), n: 'many', more: 1 },
-      act: { type: 'raise', to: '40', chips: { 1: -4, 5: 2, 25: 'x', 99: 1 }, turn: 3, hand: 1, more: {} },
+      act: {
+        type: 'raise',
+        to: '40',
+        chips: { 1: -4, 2: 3, 5: 2, 25: 'x', 99: 1, 100: 1 },
+        turn: 3,
+        hand: 1,
+        more: {},
+      },
       tidyN: 1e99,
     },
   });
@@ -285,7 +292,7 @@ test('a seat doc keeps only the fields it is made of, cut to size', async () => 
   assert.equal(d.name, 'alice28', 'a name that is not text is ignored');
   assert.equal(d.join, true);
   assert.ok(d.t > 1, 'when they sat down is the server’s to say');
-  assert.deepEqual(d.act, { type: 'raise', to: 40, chips: { 1: 0, 5: 2, 10: 0, 25: 0 }, turn: 3, hand: 1 });
+  assert.deepEqual(d.act, { type: 'raise', to: 40, chips: { 2: 3, 5: 2, 100: 1 }, turn: 3, hand: 1 });
   assert.deepEqual(d.emo, { e: '', n: 0 });
   assert.ok(Number.isSafeInteger(d.tidyN));
   assert.ok(JSON.stringify(d).length < 400);

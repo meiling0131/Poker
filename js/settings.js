@@ -1,13 +1,15 @@
 // Player settings: the blinds and what else is played, regular or practice, day or night.
+import { useChips } from './chips.js';
 import { setBUY } from './config.js';
 import { S } from './state.js';
 import { store } from './util.js';
 import { N_ } from './i18n.js';
 
+// chips: what a buy-in is made of, and so which four kinds of chips the table has (chips.js)
 export const PRESETS = [
-  { sb: 1, bb: 2, buy: 200 },
-  { sb: 2, bb: 5, buy: 500 },
-  { sb: 5, bb: 10, buy: 1000 },
+  { sb: 1, bb: 2, buy: 200, chips: { 1: 10, 5: 6, 10: 6, 25: 4 } },
+  { sb: 2, bb: 5, buy: 500, chips: { 2: 10, 5: 11, 25: 5, 50: 6 } },
+  { sb: 5, bb: 10, buy: 1000, chips: { 5: 10, 10: 10, 50: 5, 100: 6 } },
 ];
 export let PRESET = 0;
 export let SB = 1,
@@ -18,12 +20,13 @@ export function applyPreset(i) {
   if (!p) return;
   PRESET = i;
   useStake(p);
-  store.set('poker.stake', JSON.stringify(p));
+  store.set('poker.stake', JSON.stringify({ sb: p.sb, bb: p.bb, buy: p.buy }));
 }
 export function useStake(p) {
   SB = p.sb;
   BB = p.bb;
   setBUY(p.buy);
+  useChips(p.chips || PRESETS[0].chips);
 }
 export function loadStake() {
   let i = 0;
@@ -44,21 +47,15 @@ export function buyOf(t) {
   return t && validStake(t.sb, t.bb) ? (stakeOf(t.sb, t.bb) || { buy: t.bb * 100 }).buy : PRESETS[0].buy;
 }
 export function adoptStake() {
-  if (S && S.stakes && validStake(S.stakes.sb, S.stakes.bb)) {
-    SB = S.stakes.sb;
-    BB = S.stakes.bb;
-    setBUY(buyOf(S.stakes));
-  } else if (S && S.mode === 'online') {
-    SB = 1;
-    BB = 2;
-    setBUY(PRESETS[0].buy);
-  }
+  const t = S && S.stakes;
+  if (t && validStake(t.sb, t.bb)) useStake(stakeOf(t.sb, t.bb) || { ...t, buy: buyOf(t) });
+  else if (S && S.mode === 'online') useStake(PRESETS[0]);
 }
 export function setPLAY_MODE(v) {
   PLAY_MODE = v;
 }
-// What is played at a table besides the blinds: the squid game (squid.js), a straddle in every hand (engine.js). A table
-// keeps its own in S.rules; these are what the lobby has chosen for the next one.
+// What is played at a table besides the blinds: the squid game (squid.js), and whether one may straddle (engine.js).
+// A table keeps its own in S.rules; these are what the lobby has chosen for the next one.
 export const RULES = { squid: false, straddle: false };
 try {
   const v = JSON.parse(store.get('poker.rules')) || {};

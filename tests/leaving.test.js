@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNextTimer } from '../tools/headless.js';
 import { fakeCtx, settle } from './fake-room.js';
+import { cards } from './helpers.js';
 import {
   Room,
   allIn,
@@ -20,6 +21,7 @@ import {
   seatOf,
   sit,
 } from './people.js';
+const { setDECK, setH } = await import('../js/state.js');
 
 test('leaving while the cards of an all-in come: the pot is paid once', async () => {
   const uids = ids('ab'),
@@ -70,13 +72,20 @@ test('nothing left here, and chips at another table by now: they stay as that ta
   play(r, people, S => S.street === 'done');
   await settle(r);
   assert.equal(player(db, uids[1]).table_at, 'LEAVE');
-  while (broke.stack) (allIn(r, people), play(r, people, S => S.street === 'done'));
-  await settle(r);
+  while (broke.stack) {
+    allIn(r, people);
+    // whatever comes, it is not for the one in the middle
+    r.run(() => {
+      setH(['Ah Ad', '7c 2d', 'Kh Kd'].map(cards));
+      setDECK(cards('3c 5s 4c 8s 5h Js 9d 3h 6s'));
+    });
+    play(r, people, S => S.street === 'done');
+    await settle(r);
+    for (const p of [people[0], people[2]]) if (!seatOf(r, p.uid).stack) await sit(p, r, 200);
+  }
   assert.equal(player(db, uids[1]).table_chips, 0);
   r.webSocketClose(people[1].ws);
   db.sql.prepare("UPDATE players SET table_chips = 200, table_at = '1/2' WHERE id = ?").run(uids[1]);
-  const left = [people[0], people[2]].filter(p => seatOf(r, p.uid).stack);
-  if (left.length < 2) await sit(people[0].uid === left[0].uid ? people[2] : people[0], r, 200);
   play(r, [people[0], people[2]], S => dealt(S));
   play(r, [people[0], people[2]], S => S.street === 'done');
   await settle(r);

@@ -289,6 +289,7 @@ function standing(p, i) {
   const R = S.runout;
   if (R && R.stage === 'vote' && R.voters.includes(i))
     return !R.votes[i] ? tr('正在选择') : R.votes[i] === 2 ? tr('发两次') : tr('发一次');
+  if (S.street === 'idle' && S.ask?.key === bookKey(p)) return tr('正在选择');
   if (p.folded) return '';
   // on two boards the lines under them say which hand won, and at a full table there is no room
   if (S.street === 'done') return p.shown && !S.board2 && N() < 9 ? tx(p.handName) : '';
@@ -359,6 +360,10 @@ function noteHTML(m) {
     return m >= 0 && R.voters.includes(m) && !R.votes[m]
       ? tr('剩下的牌发几次？{s} 秒', { s: cdSpan(R.deadline) })
       : tr('等待其他玩家选择');
+  if (S.ask && S.street === 'idle' && !S.closing)
+    return S.ask.key === M.me
+      ? tr('你在大盲下家，抓不抓？')
+      : tr('等 {name} 决定抓不抓', { name: esc(plain(nameOfUid(S.ask.key))) });
   if (S.drawn && !S.closing) return tr('重新抽座位');
   if (S.street === 'idle' && S.mode === 'online') return tr('满两人后开始');
   if (S.street === 'idle' && S.closing) return tr('今日已结束');
@@ -382,16 +387,21 @@ const linesHTML = (cls, head, ...more) =>
 // How the hand ended: who won what, and with which cards.
 function resultHTML() {
   const lines = spoken(S.msg),
-    q = S.squid;
-  if (S.board2) return `<div class="won two">${lines.map(t => `<small>${t}</small>`).join('')}</div>`;
+    q = S.squid,
+    // a pot nobody won alone says what becomes of its squid
+    stays = q && !q.over && !q.last?.k && tr('鱿鱼留给下一个底池');
+  if (S.board2)
+    return `<div class="won two">${[...lines, stays]
+      .filter(Boolean)
+      .map(t => `<small>${t}</small>`)
+      .join('')}</div>`;
   const [head, ...how] = lines[0].split(/ · |，|; /),
     w = S.seats.find(p => p.shown && p.pots.includes(0));
   // the winner's hand with its cards, where they were shown
   const hand = w && S.board.length === 5 ? handText(w.shown.concat(S.board)) : how.join(' · ');
   // the amount at the end of it in the figures of the table
   const said = head.replace(/[\d,]+$/, n => `<span class="num">${n}</span>`);
-  // what they have lies in front of them; a pot nobody won alone says what becomes of its squid instead
-  const stays = q && !q.over && !q.last?.k && tr('鱿鱼留给下一个底池');
+  // what they have lies in front of them
   return linesHTML('won', said, stays || hand, ...lines.slice(1));
 }
 

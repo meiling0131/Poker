@@ -11,6 +11,7 @@ import {
   pushChip,
   setPre,
   sizerIsOpen,
+  straddle,
   tidy,
   toggleAutoTidy,
   vote,
@@ -61,10 +62,12 @@ export const ACT = {
     renderHero();
   },
   next() {
-    if (!S || S.street !== 'done') return;
-    if (M.solo) serverCmd('next');
-    else if (M.host) startHand();
+    if (!S) return;
+    if (S.street !== 'done' || S.mode !== 'bots') straddle(false);
+    else if (M.solo) serverCmd('next');
+    else startHand();
   },
+  straddle: () => straddle(true),
   join: joinTable,
   leave: () => (exitFine() ? openSheet('exit', { watch: true }) : standUp()),
 };

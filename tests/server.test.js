@@ -9,6 +9,7 @@ import { fakeCtx, lastSocket, settle, tokenOf } from './fake-room.js';
 const { Room } = await import('../server/room.js');
 const { Lobby } = await import('../server/lobby.js');
 const { BETTING } = await import('../js/config.js');
+const { csum } = await import('../js/chips.js');
 
 async function connect(room, code, uid, create, pw = '', more = '') {
   const q = `uid=${uid}&token=${uid}-secret-token-xyz${create ? '&create=1&sb=1&bb=2' : ''}${pw ? `&pw=${pw}` : ''}${more}`;
@@ -93,6 +94,35 @@ test('only the owner can send owner commands', async () => {
   assert.ok(!r.c.S.kicked || !r.c.S.kicked.owner01);
   a.send({ t: 'cmd', name: 'kick', args: ['guest01'] });
   assert.ok(r.c.S.kicked.guest01);
+});
+
+test('a table saved before its stakes had chips of their own has the right ones when it wakes up', async () => {
+  for (const [sb, bb, kinds] of [
+    [2, 5, ['2', '5', '25', '50']],
+    [5, 10, ['5', '10', '50', '100']],
+  ]) {
+    const r = new Room(fakeCtx(), {});
+    for (const uid of ['oldie01', 'oldie02', 'oldie03']) {
+      await r.fetch({
+        url: `https://verve.test/room/OLD${bb}?uid=${uid}&token=${uid}-secret-token-xyz${r.c.S ? '' : `&create=1&sb=${sb}&bb=${bb}`}`,
+      });
+      const data = { name: uid, join: true, act: null, buyN: 1, cashN: 0 };
+      r.webSocketMessage(r.ctx.getWebSockets().at(-1), JSON.stringify({ t: 'seat', op: 'set', data }));
+    }
+    for (let i = 0; i < 80 && r.c.S.street !== 'preflop'; i++) runNextTimer();
+    assert.equal(r.c.S.street, 'preflop');
+    // 1s, 5s, 10s and 25s, as every table had them
+    const old = x => ({ 1: x % 5, 5: ((x % 10) / 5) | 0, 10: ((x % 50) / 10) | 0, 25: 2 * ((x / 50) | 0) }),
+      saved = r.ctx.store.get('S');
+    for (const p of saved.seats) Object.assign(p, { chips: old(p.stack), betChips: old(p.bet) });
+    const woken = new Room(fakeCtx(r.ctx.store), {});
+    await settle(woken);
+    for (const [i, p] of woken.c.S.seats.entries()) {
+      assert.deepEqual([p.stack, p.bet], [saved.seats[i].stack, saved.seats[i].bet]);
+      assert.deepEqual([csum(p.chips), csum(p.betChips)], [p.stack, p.bet]);
+      assert.deepEqual([Object.keys(p.chips), Object.keys(p.betChips)], [kinds, kinds]);
+    }
+  }
 });
 
 // a refused browser gets a socket that says why; it hangs up by itself, or is hung up on a second later

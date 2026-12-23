@@ -132,7 +132,8 @@ let ALERTED = '',
   VOTED_ALERT = '';
 export function turnAlert() {
   voteAlert();
-  if (!myTurn()) return;
+  // or the deal waits for you to say whether you straddle
+  if (!myTurn() && !(S?.street === 'idle' && S.ask?.key === M.me)) return;
   const k = SESSION + '/' + S.hand + '/' + S.turn;
   if (ALERTED === k) return;
   ALERTED = k;

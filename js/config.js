@@ -27,8 +27,9 @@ export const dealTime = players => Math.max(0, 2 * players - 1) * DEAL_STEP + DE
 // playing against the others (strategy.js); `n` is its number in that training, `open` and `big` its usual and its large
 // first raise in big blinds (big: 0 for one that has a single size), `limps` whether it ever just calls the blind.
 // `temper` is how it learned to play after the flop: 1 bets a lot and big, 2 seldom bets, without one it does whatever
-// pays. `once`: it never agrees to run an all-in twice. Two are tight, one aggressive and one timid; the other four are
-// loose, because that is more fun to sit with.
+// pays. `once`: it never agrees to run an all-in twice. `straddle`: how often it straddles where it may (engine.js); it
+// only costs money, so those who count, and the tight ones, never do. Two are tight, one aggressive and one timid; the
+// other four are loose, because that is more fun to sit with.
 //   Joe, after Tan Xuan: loose and aggressive. Opens four times as big as the others, bets a lot, keeps firing.
 //   sc, after Phil Hellmuth: tight and timid. Limps and calls small raises to see the flop, bets just a little with a
 //     big hand, raises only the very best and lets go of a big bet.
@@ -48,7 +49,7 @@ export const BOT_PLAYERS = [
     id: 'ubot000000000joe',
     name: '🤖 Joe',
     table: 'Joe',
-    style: { type: 'xuan', n: 1, open: 12.5, big: 25, temper: 1, once: true },
+    style: { type: 'xuan', n: 1, open: 12.5, big: 25, temper: 1, once: true, straddle: 0.7 },
     blurb: N_('松凶，下注偏大'),
   },
   {
@@ -62,7 +63,7 @@ export const BOT_PLAYERS = [
     id: 'ubot00000laozhou',
     name: '🤖 ST',
     table: '老周',
-    style: { type: 'st', n: 3, open: 3.5, big: 6, limps: true, once: true },
+    style: { type: 'st', n: 3, open: 3.5, big: 6, limps: true, once: true, straddle: 0.5 },
     blurb: N_('激进，难以捉摸'),
   },
   {
@@ -83,7 +84,7 @@ export const BOT_PLAYERS = [
     id: 'ubot0000000afang',
     name: '🤖 dwan',
     table: '阿芳',
-    style: { type: 'dwan', n: 6, open: 3, big: 6, temper: 1, once: true },
+    style: { type: 'dwan', n: 6, open: 3, big: 6, temper: 1, once: true, straddle: 0.9 },
     blurb: N_('非常松，非常凶'),
   },
 ];

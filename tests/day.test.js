@@ -478,15 +478,18 @@ test('two people at the door of a friends room at once: one after the other', as
   assert.equal(r.c.S.ownerUid, null);
   // the database is slow to say what B has; C opens a room under the same code meanwhile
   const prepare = db.prepare.bind(db);
-  let answer;
-  const slow = new Promise(resolve => (answer = resolve));
+  let answer, asked;
+  const slow = new Promise(resolve => (answer = resolve)),
+    waits = new Promise(resolve => (asked = resolve));
   db.prepare = q => {
     const s = prepare(q);
     if (!q.startsWith('SELECT balance')) return s;
+    asked();
     return { bind: (...a) => ({ first: () => slow.then(() => s.bind(...a).first()) }) };
   };
-  const b = enter(r, 'DOORS', B),
-    c = enter(r, 'DOORS', C, '&create=1&sb=1&bb=2');
+  const b = enter(r, 'DOORS', B);
+  await waits;
+  const c = enter(r, 'DOORS', C, '&create=1&sb=1&bb=2');
   await settle(r);
   answer();
   await Promise.all([b, c]);

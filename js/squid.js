@@ -1,13 +1,13 @@
 // 鱿鱼游戏, the squid game: a game on the side, by the rules of the poker show KPC (kpclive.com). A round has four squids
-// more than players. Whoever wins a main pot takes one, or two from the first pot of the round and from the last. A pot
-// that is split gives none, and the next one gives one more. Once they are all out, everyone without a squid pays
-// everyone who has some; and should only one player be left without before that, that one pays at once. After two rounds
-// the seats are drawn anew (engine.js).
+// more than players. Whoever wins a main pot takes one, or two from the first pot of the round and from the last. Run
+// twice, the first board alone decides. A pot that is split there gives none, and the next one gives one more. Once they
+// are all out, everyone without a squid pays everyone who has some; and should only one player be left without before
+// that, that one pays at once. After two rounds the seats are drawn anew (engine.js).
 // S.squid: round 1 or 2; total and left: of this round's squids, and those nobody has yet; more: what split pots added
 // to the next one; got: how many each player has, by bookKey (0 for none yet); last: who took how many from the hand
 // just played; over: the round is settled; msg: the dealer's lines about the fines paid with it (like S.msg); pool and
 // due: fines on their way, and to whom.
-import { Z, cadd, payChips, takeChips } from './chips.js';
+import { UNIT, Z, cadd, payChips, takeChips } from './chips.js';
 import { S } from './state.js';
 import { bookKey, chipMove, handLive, log, rebuy, who } from './table.js';
 import { fmt } from './util.js';
@@ -55,7 +55,7 @@ function charge(p, amt) {
   for (const h of S.seats) {
     const part = S.stakes.bb * worth(squidsOf(h) || 0);
     if (!part) continue;
-    const n = Math.round((amt * part) / all),
+    const n = part === all ? amt : Math.min(amt, Math.round((amt * part) / all / UNIT) * UNIT),
       k = bookKey(h);
     q.due[k] = (q.due[k] || 0) + n;
     amt -= n;
@@ -112,8 +112,8 @@ export function squidDeal() {
   };
   log(`鱿鱼第 ${S.squid.round} 轮，共 ${total} 条`, 'h');
 }
-// The hand is over (engine.js finish) and its pots are paid. True when that settled the round.
-export function squidHandOver() {
+// The hand is over (engine.js finish) and its pots are paid; won: who won the main pot. True when that settled the round.
+export function squidHandOver(won) {
   const q = S.squid;
   if (!q) return false;
   payFines(); // from who left during the hand
@@ -122,8 +122,7 @@ export function squidHandOver() {
     S.squid = null;
     return false;
   }
-  const won = S.seats.filter(p => p.pots.includes(0)),
-    k = won.length === 1 ? bookKey(won[0]) : null,
+  const k = won.length === 1 ? bookKey(won[0]) : null,
     n = nextPot(q);
   if (k in q.got) {
     q.got[k] += n;

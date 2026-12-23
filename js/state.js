@@ -50,9 +50,9 @@ export let tableRef = null,
 // lobby: rooms from the server (好友), the room row opened to join, the room being created (waiting for its password)
 export const LOBBY = { rooms: null, open: null, confirm: null };
 export let FLASH = ''; // a line said once: over the action row at the table, under the button in the lobby
-export let PUSH = { 1: 0, 5: 0, 10: 0, 25: 0 }; // chips pushed into the bet zone, by denomination
+export let PUSH = {}; // chips pushed into the bet zone, by denomination
 export let PUSH_TURN = -1; // the turn PUSH belongs to
-export let VOTED = null; // my run-it-twice vote, until the host records it
+export let VOTED = null; // my answer to a question (run it twice, straddle), until the host records it
 export let SPEED = 650; // bots mode pace (ms): 较慢 1100, 中等 650, 较快 250
 
 // The UI registers its renderers here, so game code can redraw without importing the UI.

@@ -1,5 +1,5 @@
 // Read-mostly helpers over the table state S: seats, names, betting limits, the cashier.
-import { Z, addBought, cadd, payChips } from './chips.js';
+import { UNIT, Z, addBought, layDown, payChips } from './chips.js';
 import { BETTING, BOT_NAMES, BOT_PLAYERS, BUY, ONLINE_MIN, botIdOfTable, isBotId } from './config.js';
 import { endStreet } from './engine.js';
 import { squidLeaves } from './squid.js';
@@ -122,7 +122,7 @@ export function freshHuman(uid) {
 }
 export function put(p, amt, picked) {
   amt = Math.max(0, Math.min(amt, p.stack));
-  if (amt > 0) cadd(p.betChips, payChips(p, amt, picked));
+  if (amt > 0) layDown(p, amt, picked);
   p.stack -= amt;
   p.bet += amt;
   p.total += amt;
@@ -142,6 +142,11 @@ const coverTo = p =>
   S.seats.reduce((m, q) => (q !== p && q.inHand && !q.folded ? Math.max(m, q.bet + q.stack) : m), 0);
 export const maxRaiseTo = p => Math.min(p.bet + p.stack, Math.max(S.currentBet, coverTo(p)));
 export const minRaiseTo = p => Math.min(S.currentBet + S.minRaise, maxRaiseTo(p));
+// what a raise to `to` comes to: no less than the least and no more than the most, in chips this table has
+export function raiseTo(p, to) {
+  const most = maxRaiseTo(p);
+  return to >= most ? most : Math.min(most, Math.max(minRaiseTo(p), Math.round(to / UNIT) * UNIT || 0));
+}
 // the bet is everything that can be bet: the whole stack, or every chip the biggest other stack can call
 export const allInBet = p => p.allIn || (p.bet > 0 && p.bet >= coverTo(p));
 export function nextSeat(i, pred) {
@@ -210,7 +215,7 @@ export function rebuy(p) {
   ledger(p, 'buy', BUY);
   chipMove('rebuy', p, BUY);
 }
-// Add or remove an exact amount. An empty stack buys in as the usual mix, a top-up in 25s (chips.js addBought).
+// Add or remove an exact amount. An empty stack buys in as the usual mix, a top-up in large chips (chips.js addBought).
 export function settleAdjust(p, delta) {
   delta = Math.round(delta);
   if (!delta || delta % BUY) return false;

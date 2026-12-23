@@ -5,7 +5,14 @@ import { randInt } from './cards.js';
 import { tidyChips } from './chips.js';
 import { BETTING, BUY } from './config.js';
 import { serverMoney } from './net.js';
-import { applySeatChanges, checkRemoteAct, checkVotes, maybeStart, releaseLeaver } from './engine.js';
+import {
+  applySeatChanges,
+  checkRemoteAct,
+  checkStraddle,
+  checkVotes,
+  maybeStart,
+  releaseLeaver,
+} from './engine.js';
 import {
   M,
   MYDOC,
@@ -135,6 +142,7 @@ function onSeatDocs(snap) {
     if (S.turn !== before) return;
   }
   if (S.runout && S.runout.stage === 'vote') checkVotes();
+  checkStraddle();
   if (changed) commit();
   maybeStart();
 }
@@ -166,6 +174,7 @@ export function kick(uid) {
     if (releaseLeaver(p)) return;
   }
   commit();
+  maybeStart();
 }
 export function unkick(uid) {
   if (!M.host || !S || !S.kicked) return;

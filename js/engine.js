@@ -10,7 +10,7 @@ import {
   turingThink,
 } from './turing.js';
 import { best5, best7, cardCode, cardTxt, handName, randInt, shuffledDeck } from './cards.js';
-import { Z, addBought, cadd, giveFromPot } from './chips.js';
+import { UNIT, Z, addBought, cadd, giveFromPot, ownChips } from './chips.js';
 import {
   ACT_MS,
   BETTING,
@@ -28,7 +28,7 @@ import {
 import { commit, syncDoc } from './online.js';
 import { BB, SB } from './settings.js';
 import { DECK, GEN, H, M, S, SEATDOCS, SPEED, TT, setDECK, setGEN, setH, setS, setTT } from './state.js';
-import { ROUNDS, payFines, squidDeal, squidHandOver } from './squid.js';
+import { PLAYERS, ROUNDS, payFines, squidDeal, squidHandOver } from './squid.js';
 import { loadMyStats, recordStats } from './stats.js';
 import {
   N,
@@ -52,12 +52,11 @@ import {
   later,
   live,
   log,
-  maxRaiseTo,
-  minRaiseTo,
   needToStart,
   nextSeat,
   potTotal,
   put,
+  raiseTo,
   rebuy,
   who,
 } from './table.js';
@@ -68,9 +67,24 @@ import { fmt } from './util.js';
 // how long everyone is on the way to a new seat, and how much longer than a pot a squid round takes to pay out
 const DRAW_MS = 2600,
   SETTLE_MS = 4000;
+// Between two hands somebody came or went, or bought chips
 export function maybeStart() {
-  if (!S || !M.host || S.street !== 'idle' || STARTING) return;
-  if (heroReady() && eligibleCount() >= needToStart())
+  if (!S || !M.host || STARTING || handLive()) return;
+  const next = straddler();
+  if (S.ask && S.ask.key !== next) {
+    S.ask = null; // it is not up to them any more
+    commit();
+  }
+  if (S.street === 'done') {
+    // Asked as soon as it is clear who. A table of bots waits for you; friends do not, so with little time left the
+    // question comes with the deal.
+    if (next && !S.ask && (S.mode === 'bots' || S.nextAt - Date.now() >= THINK_MS)) {
+      ask(next);
+      commit();
+    }
+    return;
+  }
+  if (!S.ask && heroReady() && eligibleCount() >= needToStart())
     later(startHand, S.drawn ? Math.max(0, S.drawn + DRAW_MS - Date.now()) : 1200);
 }
 
@@ -79,8 +93,9 @@ function baseTable(mode) {
     v: 6,
     mode,
     stakes: { sb: SB, bb: BB },
-    rules: {}, // squid: the squid game (squid.js); straddle: someone always straddles (startHandInner)
+    rules: {}, // squid: the squid game (squid.js); straddle: whoever comes after the big blind may straddle (below)
     squid: null,
+    ask: null, // who is being asked whether they straddle (ask)
     drawn: 0, // when new seats were drawn (drawSeats), while everyone is on the way to theirs
     raises: 0,
     potChips: Z(),
@@ -227,6 +242,60 @@ function resetBots() {
   S.resetBots = false;
   log(`机器人重置为 ${fmt(BUY)}`, 'h');
 }
+// ---- 抓位, the straddle ----
+// Where it is on, whoever comes after the big blind may put in twice that before the cards are dealt. They then act last
+// before the flop, and everyone else has to match it. It takes three players. A bot makes up its mind as the hand starts
+// (config.js); a person is asked, S.ask: key: who; turn: to know the answer by; yes: the answer, once it is there.
+// They are asked while the last hand is still on the table, or else, before a first hand or when it has become someone
+// else's choice, just before the deal, which then waits for them. No answer is a no.
+const plays = p => (p.stack > 0 || p.kind === 'bot') && !(S.mode === 'bots' && p.leaving) && !isAway(p);
+const newSeatsDue = () =>
+  S.squid?.over && S.squid.round === ROUNDS && S.seats.filter(plays).length >= PLAYERS;
+// The button, the blinds and who may straddle (-1: nobody) in the next hand. It stays the same until a hand is dealt, so
+// that whoever is asked before it is the one it comes to.
+function places() {
+  const P = S.seats,
+    after = i => nextSeat(i, plays),
+    n = P.filter(plays).length;
+  let was = S.dealerKey ? P.findIndex(p => bookKey(p) === S.dealerKey) : -1;
+  if (was < 0 && S.dealer >= 0) was = Math.min(S.dealer, P.length) - 1; // they left: see applySeatChanges
+  const dealer = after(was),
+    sb = n === 2 ? dealer : after(dealer),
+    bb = after(sb),
+    up = after(bb);
+  return { dealer, sb, bb, up: S.rules?.straddle && n > 2 && P[up].stack >= 2 * BB ? up : -1 };
+}
+// the person to ask about the next hand (their bookKey), or null
+function straddler() {
+  const p = S.closing || newSeatsDue() ? null : S.seats[places().up];
+  return p?.kind === 'human' ? bookKey(p) : null;
+}
+const THINK_MS = 5000;
+function ask(key) {
+  S.ask = { key, turn: ++S.turn };
+}
+// Seat i's answer. With nobody but bots to wait for, and where the deal waits for it, the hand follows at once; friends
+// see the last one out.
+export function castStraddle(i, yes) {
+  const q = S?.ask,
+    p = S?.seats[i];
+  if (!q || 'yes' in q || !p || bookKey(p) !== q.key) return;
+  q.yes = !!yes;
+  if (S.mode === 'bots' || S.street === 'idle') startHand();
+  else commit();
+}
+export function checkStraddle() {
+  const q = S?.ask,
+    act = q && SEATDOCS[q.key]?.act;
+  if (act?.type === 'str' && act.hand === S.hand && act.turn === q.turn)
+    castStraddle(
+      S.seats.findIndex(p => bookKey(p) === q.key),
+      act.n === 1,
+    );
+}
+const SHORT = 20; // big blinds: a bot with less keeps them
+const botStraddles = p => p.stack >= SHORT * BB && Math.random() < (BOT_STYLE[p.id]?.straddle || 0);
+
 async function startHandInner() {
   setGEN(GEN + 1);
   clearTimeout(TT);
@@ -237,14 +306,13 @@ async function startHandInner() {
   S.drawn = 0;
   if (S.resetBots) resetBots();
   applySeatChanges();
-  const P = S.seats,
-    prevDealerIdx = S.dealer;
+  const P = S.seats;
   P.forEach(p => {
     Object.assign(p, handFields());
     applyMoney(p);
     if (p.kind === 'bot' && p.stack === 0) rebuy(p); // at once
+    ownChips(p.chips);
   });
-  const plays = p => p.stack > 0 && !(S.mode === 'bots' && p.leaving) && !isAway(p);
   const elig = P.map((p, i) => i).filter(i => plays(P[i]));
   S.board = [];
   S.board2 = null;
@@ -261,16 +329,30 @@ async function startHandInner() {
   });
   if (!heroReady() || elig.length < needToStart()) {
     S.sbPos = S.bbPos = S.strPos = -1;
+    S.ask = null;
     commit();
     return;
   }
-  if (S.squid?.over && S.squid.round === ROUNDS && elig.length > 2) return drawSeats();
+  if (newSeatsDue()) return drawSeats();
+  if (!S.dealerKey) {
+    // the first hand, or the first in new seats: the button is drawn, as if for the hand before
+    S.dealer = elig[randInt(elig.length)];
+    S.dealerKey = bookKey(P[S.dealer]);
+  }
+  const at = places(),
+    next = P[at.up];
+  if (next?.kind === 'human' && S.ask?.key !== bookKey(next)) {
+    ask(bookKey(next));
+    S.nextAt = Date.now() + NEXT_MS;
+    later(startHand, NEXT_MS);
+    commit();
+    return;
+  }
+  const straddle = !!next && (next.kind === 'bot' ? botStraddles(next) : !!S.ask.yes);
+  S.ask = null;
   S.started = true;
   S.hand++;
-  let di = S.dealerKey ? P.findIndex(p => bookKey(p) === S.dealerKey) : -1;
-  if (di < 0 && prevDealerIdx >= 0) di = Math.min(prevDealerIdx, P.length) - 1;
-  S.dealer = di < -0.5 && !S.dealerKey ? elig[randInt(elig.length)] : nextSeat(di, p => p.inHand);
-  if (S.dealer < 0) S.dealer = elig[0];
+  S.dealer = at.dealer;
   S.dealerKey = bookKey(P[S.dealer]);
   const n = P.length;
   setDECK(shuffledDeck());
@@ -280,29 +362,19 @@ async function startHandInner() {
       const i = (S.dealer + k) % n;
       if (P[i].inHand) H[i].push(DECK.pop());
     }
-  if (elig.length === 2) {
-    S.sbPos = S.dealer;
-    S.bbPos = nextSeat(S.dealer, p => p.inHand);
-  } else {
-    S.sbPos = nextSeat(S.dealer, p => p.inHand);
-    S.bbPos = nextSeat(S.sbPos, p => p.inHand);
-  }
+  S.sbPos = at.sb;
+  S.bbPos = at.bb;
+  S.strPos = straddle ? at.up : -1;
   const sbp = P[S.sbPos],
     bbp = P[S.bbPos];
   chipMove('sb', sbp, put(sbp, SB));
   sbp.last = `小盲 ${fmt(sbp.bet)}`;
   chipMove('bb', bbp, put(bbp, BB));
   bbp.last = `大盲 ${fmt(bbp.bet)}`;
-  // 抓位, the straddle: where it is on, the seat after the big blind puts in twice that before seeing a card, and acts
-  // last before the flop. Everyone else has to match it.
-  let open = BB;
-  const next = nextSeat(S.bbPos, p => p.inHand);
-  S.strPos = S.rules?.straddle && elig.length > 2 && P[next].stack >= 2 * BB ? next : -1;
-  if (S.strPos >= 0) {
-    const p = P[next];
-    open = 2 * BB;
-    chipMove('straddle', p, put(p, open));
-    p.last = `抓位 ${fmt(open)}`;
+  const open = straddle ? 2 * BB : BB;
+  if (straddle) {
+    chipMove('straddle', next, put(next, open));
+    next.last = `抓位 ${fmt(open)}`;
   }
   if (S.hu) {
     S.acts = [];
@@ -312,7 +384,7 @@ async function startHandInner() {
   S.fullRaiseId = 0;
   S.raises = 1;
   S.street = 'dealing';
-  S.actor = S.strPos >= 0 ? S.strPos : S.bbPos;
+  S.actor = straddle ? S.strPos : S.bbPos;
   log(`第 ${S.hand} 手 · ${elig.length} 人 · 庄位 ${who(P[S.dealer])}`, 'h');
   squidDeal();
   S.street = 'preflop';
@@ -447,6 +519,9 @@ export function proceed() {
 // bots think for SPEED, and never before the cards just dealt have finished flying in
 const botDelay = () => Math.max(SPEED, (S.animUntil || 0) - Date.now());
 export function resumeTurn() {
+  // a table saved before its stakes had chips of their own
+  for (const c of [S.potChips, S.squid?.pool, ...S.seats.flatMap(p => [p.chips, p.betChips])])
+    if (c) ownChips(c);
   // a bot table waits at 下一手 for the player; only an online room deals the next hand by itself
   if (S.street === 'done' && S.mode === 'bots') {
     S.nextAt = 0;
@@ -463,6 +538,8 @@ export function resumeTurn() {
   if (S.street === 'idle') {
     applySeatChanges();
     commit();
+    // whoever was being asked about the straddle has the rest of their time
+    if (S.ask) later(startHand, Math.max(1000, S.nextAt - Date.now()));
     maybeStart();
     return;
   }
@@ -604,10 +681,8 @@ export function doAction(p, type, to, picked) {
     chipMove(p.allIn ? 'allin' : 'call', p, a);
     p.last = p.allIn ? `全下 ${fmt(p.bet)}` : `跟注 ${fmt(a)}`;
   } else {
-    const maxTo = maxRaiseTo(p);
-    to = Math.min(Math.max(Math.round(to) || 0, minRaiseTo(p)), maxTo);
-    const prev = S.currentBet;
-    const a = put(p, to - p.bet, picked);
+    const prev = S.currentBet,
+      a = put(p, raiseTo(p, to) - p.bet, picked);
     chipMove(p.allIn ? 'allin' : 'raise', p, a);
     const inc = p.bet - prev;
     if (inc >= S.minRaise) {
@@ -815,7 +890,16 @@ function winByFold() {
   botSay(w, 'win', 0.7);
   S.msg = [`${who(w)} 赢得 ${fmt(amt - back)}，其他玩家弃牌`]; // the bet nobody called was never at stake
   log(S.msg[0], 'w');
-  finish();
+  finish(w.pots.length ? [w] : []);
+}
+// `amt` for n players, in chips of this table: the odd ones go to the first of them
+function shares(amt, n) {
+  const out = [];
+  for (; n; n--) {
+    out.push(n > 1 ? Math.min(amt, Math.ceil(amt / n / UNIT) * UNIT) : amt);
+    amt -= out.at(-1);
+  }
+  return out;
 }
 export function showdown() {
   collectBets();
@@ -842,7 +926,8 @@ export function showdown() {
     named = pots.filter(x => x.elig.length > 1 || x.amount > uncalled(x)).length;
   const order = [];
   for (let k = 1; k <= n; k++) order.push((S.dealer + k) % n);
-  let c = 0;
+  let c = 0,
+    first = []; // who won the main pot, on the first board if there are two
   const back = [],
     pool = Object.assign(Z(), S.potChips);
   pots.forEach(pot => {
@@ -867,20 +952,15 @@ export function showdown() {
     const label = named > 1 ? (c === 0 ? '主池' : `边池${c}`) : '底池',
       idx = c;
     c++;
-    const parts =
-      boards.length === 2 ? [Math.ceil(pot.amount / 2), Math.floor(pot.amount / 2)] : [pot.amount];
-    parts.forEach((amt, k) => {
+    shares(pot.amount, boards.length).forEach((amt, k) => {
       const sc = scores[k],
         best = Math.max(...pot.elig.map(i => sc[i]));
       const ws = order.filter(i => pot.elig.includes(i) && sc[i] === best);
-      const share = Math.floor(amt / ws.length);
-      let rem = amt - share * ws.length;
-      ws.forEach(i => {
-        const got = share + (rem > 0 ? 1 : 0),
-          w = S.seats[i];
+      if (!idx && !k) first = ws.map(i => S.seats[i]);
+      shares(amt, ws.length).forEach((got, j) => {
+        const w = S.seats[ws[j]];
         giveFromPot(w, got, pool);
         chipMove('won', w, got);
-        if (rem > 0) rem--;
         w.win = true;
         if (!w.pots.includes(idx)) w.pots.push(idx);
         w.gw += got;
@@ -905,9 +985,10 @@ export function showdown() {
     else if (p.inHand && !p.folded && p.stack === 0) botSay(p, 'bust', 0.9);
   });
   S.msg.forEach(m => log(m, 'w'));
-  finish();
+  finish(first);
 }
-export function finish() {
+// won: who won the main pot, for the squid game
+export function finish(won = []) {
   S.street = 'done';
   S.actor = -1;
   S.deadline = 0;
@@ -915,7 +996,7 @@ export function finish() {
   clearTimeout(RT);
   if (S.runout) S.runout.stage = 'over';
   if (S.hu) turingHandOver();
-  const settled = squidHandOver();
+  const settled = squidHandOver(won);
   chipMove('done', null, 0);
   recordStats();
   S.seats.forEach(p => {
@@ -928,6 +1009,8 @@ export function finish() {
     S.nextAt = Date.now() + wait;
     later(startHand, wait);
   } else S.nextAt = 0;
+  const next = straddler();
+  if (next) ask(next);
   commit();
 }
 // Who decides for the bots: bots.js, which hands itself over here once it is loaded. With what they learned it is a good

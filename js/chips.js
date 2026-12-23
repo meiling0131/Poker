@@ -1,78 +1,172 @@
-// Chips are the money: physical chip counts, exact payments, change and tidying. No DOM, no state.
-export const DV = [25, 10, 5, 1];
-export const Z = () => ({ 1: 0, 5: 0, 10: 0, 25: 0 });
-export const csum = c => (c ? (c[1] || 0) + 5 * (c[5] || 0) + 10 * (c[10] || 0) + 25 * (c[25] || 0) : 0);
+// Chips are the money: physical chip counts, exact payments, change and tidying. No DOM, and no state but which chips
+// this table plays with. Every stake has four kinds of its own (settings.js, PRESETS), for which three rules hold: the
+// small blind is one of the smallest, every kind but the smallest is so many of the second smallest, and where one chip
+// fewer of a kind doesn't help to pay an exact amount, two fewer don't either.
+//
+// At 2/5 a 5 is no number of 2s, so a 1 and a 3 can't be laid down there at all. Where a hand leaves someone with one
+// (a call that takes all but three), it has a loose 1 in it, which is counted but never drawn, and which goes as soon as
+// other chips can take it in (ownChips).
+export const KINDS = [100, 50, 25, 10, 5, 2, 1]; // all there are
+export let DV, // this table's, the largest first
+  UNIT, // whatever is made of them is a whole number of these
+  STEP; // a bet nobody has pushed chip by chip is a whole number of these
+let MIX, // a buy-in: how many of each
+  UNEVEN; // the smallest is no part of the next one up (2/5)
+export function useChips(mix) {
+  if (mix === MIX) return;
+  MIX = mix;
+  DV = KINDS.filter(d => mix[d]);
+  const [next, small] = DV.slice(-2);
+  UNEVEN = next % small > 0;
+  UNIT = UNEVEN ? 1 : small;
+  STEP = UNEVEN ? next : small;
+}
+useChips({ 1: 10, 5: 6, 10: 6, 25: 4 });
+
+export const Z = () => Object.fromEntries(DV.map(d => [d, 0]));
+export function csum(c) {
+  let sum = 0;
+  for (const d in c) sum += d * (c[d] || 0);
+  return sum;
+}
 export function cadd(a, b) {
-  for (const d of DV) a[d] = (a[d] || 0) + ((b && b[d]) || 0);
+  for (const d in b) if (b[d]) a[d] = (a[d] || 0) + b[d];
   return a;
 }
-export function greedyC(x) {
-  const c = Z();
-  for (const d of DV) {
-    c[d] = Math.floor(x / d);
-    x -= c[d] * d;
-  }
-  return c;
+function csub(a, b) {
+  for (const d in b) if (b[d]) a[d] -= b[d];
 }
-// A top-up or a cash-out is paid in 25s (a first buy-in is the usual mix: addBought).
-function chipsOf25(amt) {
+const kindsIn = c => KINDS.filter(d => c[d] > 0);
+
+// ---- an amount in chips ----
+// How many of the smallest go into x so that the others can make the rest: the first such number from n on, or else the
+// last one before it; -1 where there is none.
+function smallest(x, n = 0) {
+  const [next, small] = DV.slice(-2),
+    fits = k => k * small <= x && (x - k * small) % next === 0;
+  for (let k = n; k < n + next; k++) if (fits(k)) return k;
+  for (let k = n - 1; k >= 0; k--) if (fits(k)) return k;
+  return -1;
+}
+const loose = x => smallest(x) < 0;
+// x: first so many of the smaller kinds as `mix` says, as far as it goes, and the rest in as few as possible
+function make(x, mix = {}) {
+  const small = DV.at(-1),
+    n = smallest(x, mix[small]);
+  if (n < 0) return cadd(make(x - 1, mix), { 1: 1 });
   const out = Z();
-  out[25] = Math.floor(Math.abs(Math.round(amt)) / 25);
+  const take = (d, most) => {
+    const k = Math.min(most, Math.floor(x / d));
+    out[d] += k;
+    x -= k * d;
+  };
+  take(small, n);
+  for (const d of DV.slice(1, -1).reverse()) take(d, mix[d] || 0);
+  for (const d of DV) take(d, Infinity);
   return out;
 }
-// Chips are the money: every payment moves real chips, and change is only made when no exact set exists.
-// exactPick: chips from `pool` worth exactly `amt`, preferring the largest denominations; null if impossible.
+export const fewest = x => make(x);
+
+// ---- paying ----
+// Every payment moves real chips, and change is only made when no exact set exists.
+// exactPick: chips from `pool` worth exactly `amt`, preferring the largest; null if there is no such set.
 export function exactPick(pool, amt) {
-  let guard = 0;
-  for (let a = Math.min(pool[25] || 0, Math.floor(amt / 25)); a >= 0; a--) {
-    const r1 = amt - 25 * a;
-    for (let b = Math.min(pool[10] || 0, Math.floor(r1 / 10)); b >= 0; b--) {
-      if (++guard > 200000) return null;
-      const r2 = r1 - 10 * b,
-        c = Math.min(pool[5] || 0, Math.floor(r2 / 5)),
-        e = r2 - 5 * c;
-      if (e <= (pool[1] || 0)) return { 1: e, 5: c, 10: b, 25: a };
-    }
-  }
-  return null;
+  const kinds = kindsIn(pool),
+    out = Z();
+  const from = (k, left) => {
+    if (!left) return true;
+    if (k === kinds.length) return false;
+    const d = kinds[k],
+      most = Math.min(pool[d], Math.floor(left / d));
+    for (let n = most; n >= 0 && n > most - 2; n--)
+      if (from(k + 1, left - n * d)) {
+        out[d] = n;
+        return true;
+      }
+    return false;
+  };
+  return from(0, amt) ? out : null;
 }
-// take exactly `amt` out of `pool` (mutates it); breaks one chip at a time into smaller ones when needed
+// Take exactly `amt` out of `pool` (which changes). Without an exact set, what fits goes out, the largest first, and for
+// the rest the smallest of the other chips are changed, no more of them than it takes.
 export function takeChips(pool, amt) {
-  for (let k = 0; k < 500; k++) {
-    const r = exactPick(pool, amt);
-    if (r) {
-      for (const d of DV) pool[d] -= r[d];
-      return r;
-    }
-    const d = [5, 10, 25].find(x => pool[x] > 0);
-    if (!d) break;
-    pool[d]--;
-    cadd(pool, d === 25 ? { 10: 2, 5: 1 } : d === 10 ? { 5: 2 } : { 1: 5 });
+  const exact = exactPick(pool, amt);
+  if (exact) {
+    csub(pool, exact);
+    return exact;
   }
-  for (const d of DV) pool[d] = 0;
-  return greedyC(amt);
+  const kinds = kindsIn(pool),
+    out = Z();
+  let rest = amt, // still to pay
+    heap = 0; // put aside to be changed
+  for (const d of kinds) {
+    const n = Math.min(pool[d], Math.floor(rest / d));
+    pool[d] -= n;
+    out[d] = n;
+    rest -= n * d;
+  }
+  for (;;) {
+    const more = kinds.findLast(d => pool[d] > 0),
+      back = kinds.findLast(d => out[d] > 0);
+    if (more && (heap < rest || loose(heap - rest))) {
+      pool[more]--;
+      heap += more;
+    } else if (back && loose(rest)) {
+      out[back]--;
+      rest += back;
+      heap += back;
+    } else break;
+  }
+  cadd(pool, fewest(Math.max(0, heap - rest)));
+  return cadd(out, fewest(rest));
+}
+// the chips a player pushed, taken off their stack, when they own them and they cover the amount
+function pushed(chips, picked, amt) {
+  if (!picked || !(csum(picked) >= amt)) return null;
+  const hand = {};
+  for (const d in picked) {
+    const n = Number(picked[d]) || 0;
+    if (n < 0 || n > (chips[d] || 0) || n !== Math.floor(n)) return null;
+    hand[d] = n;
+  }
+  csub(chips, hand);
+  return hand;
 }
 // take `amt` worth of chips out of a seat; honours the chips the player pushed when they cover it
 export function payChips(p, amt, picked) {
-  const c = p.chips;
-  if (picked) {
-    let ok = true;
-    for (const d of DV) {
-      const k = Number(picked[d]) || 0;
-      if (k < 0 || k > c[d] || k !== Math.floor(k)) ok = false;
-    }
-    if (ok && csum(picked) >= amt && amt > 0) {
-      const hand = Z();
-      for (const d of DV) {
-        hand[d] = Number(picked[d]) || 0;
-        c[d] -= hand[d];
-      }
-      const out = takeChips(hand, amt);
-      cadd(c, hand);
-      return out;
-    }
+  const hand = pushed(p.chips, picked, amt);
+  if (!hand) return takeChips(p.chips, amt);
+  const out = takeChips(hand, amt);
+  cadd(p.chips, hand);
+  return out;
+}
+// `amt` more into the bet in front of a seat. Without an exact set, what lies there comes back and larger chips go in for
+// the whole bet, as at any card table. At an uneven table that is how it is always done: a small blind of 2 that raises
+// to 15 takes its 2 back and puts in three 5s.
+export function layDown(p, amt, picked) {
+  const hand = pushed(p.chips, picked, amt);
+  if (hand) {
+    let ok = exchange(hand, p.betChips, amt);
+    if (!ok && !loose(amt) && !loose(csum(hand) - amt)) ok = cadd(p.betChips, takeChips(hand, amt));
+    cadd(p.chips, hand);
+    if (ok) return;
   }
-  return takeChips(c, amt);
+  if (!exchange(p.chips, p.betChips, amt)) cadd(p.betChips, takeChips(p.chips, amt));
+}
+function exchange(chips, bet, amt) {
+  const exact = UNEVEN ? null : exactPick(chips, amt);
+  if (exact) {
+    csub(chips, exact);
+    return cadd(bet, exact);
+  }
+  const all = cadd({ ...chips }, bet),
+    whole = exactPick(all, amt + csum(bet));
+  if (!whole) return null;
+  for (const d in all) {
+    bet[d] = whole[d] || 0;
+    chips[d] = all[d] - bet[d];
+  }
+  return bet;
 }
 // pay a winner out of the pot's own chips: win ten 10s, keep ten 10s
 export function giveFromPot(p, amt, pool) {
@@ -80,33 +174,19 @@ export function giveFromPot(p, amt, pool) {
   p.won = (p.won || 0) + amt;
   cadd(p.chips, takeChips(pool, amt));
 }
-// 整理筹码: whatever the stack holds, rebuild it as 白10 红6 蓝6 first (small steps to bet in), the rest in 绿25; a
-// remainder too small for a 25 tops up the smaller chips. Only the total is kept.
-const TIDY_KEEP = [
-  [1, 10],
-  [5, 6],
-  [10, 6],
-];
-export function tidyTarget(total) {
-  const out = Z();
-  let r = total;
-  for (const [d, n] of TIDY_KEEP) {
-    const k = Math.min(n, Math.floor(r / d));
-    out[d] = k;
-    r -= k * d;
-  }
-  out[25] = Math.floor(r / 25);
-  r -= out[25] * 25;
-  return cadd(out, greedyC(r));
-}
+
+// ---- a stack ----
+// 整理筹码: whatever the stack holds, rebuild it as a buy-in comes: first the smaller chips (at 1/2 白10 红6 蓝6), to bet
+// in small steps, then the largest; a remainder too small for one of those tops up the others. Only the total is kept.
+export const tidyTarget = total => make(total, MIX);
 export const tidied = chips => tidyTarget(csum(chips));
-// Chips bought in: an empty seat sits down with the usual mix (白10 红6 蓝6, the rest 绿25), ready to bet in
-// small steps; a top-up comes in 25s and leaves the chips already there as they are
+// Chips bought in: an empty seat sits down with the usual mix; a top-up comes in the largest chips and leaves those
+// already there as they are.
 export function addBought(p, amt) {
   const empty = p.stack <= 0;
   p.stack += amt;
   if (empty) p.chips = tidyTarget(amt);
-  else cadd(p.chips, chipsOf25(amt));
+  else cadd(p.chips, fewest(amt));
 }
 export function tidyChips(p) {
   const t = tidied(p.chips);
@@ -114,23 +194,40 @@ export function tidyChips(p) {
   if (!same) p.chips = t;
   return !same;
 }
-// choose chips from what a seat owns that add up to at least `amt`, as close as possible
-export function pickChips(owned, amt) {
-  const out = Z();
-  let rem = amt;
-  for (const d of DV) {
-    const k = Math.min(owned[d], Math.floor(rem / d));
-    out[d] = k;
-    rem -= k * d;
-  }
-  if (rem > 0) {
-    for (const d of [1, 5, 10, 25]) {
-      if (owned[d] - out[d] > 0) {
-        out[d]++;
-        rem = 0;
-        break;
-      }
+// A loose 1, or chips from before this stake had its own: changed for this table's, along with as few others as it takes.
+export function ownChips(c) {
+  let x = 0; // what is to be changed
+  for (const d of KINDS)
+    if (DV.includes(d)) c[d] ||= 0;
+    else {
+      x += d * (c[d] || 0);
+      delete c[d];
     }
+  while (loose(x)) {
+    const d = DV.findLast(d => c[d] > 0);
+    if (!d) break;
+    c[d]--;
+    x += d;
   }
+  cadd(c, fewest(x));
+}
+// Choose chips from what a seat owns for a bet of `amt` more, `bet` lying there already: exactly that, or else as little
+// over it as possible; what is over comes back.
+export function pickChips(owned, amt, bet = {}) {
+  const whole = UNEVEN && exactPick(cadd({ ...owned }, bet), amt + csum(bet));
+  if (whole) {
+    for (const d in bet) whole[d] = Math.max(0, (whole[d] || 0) - bet[d]);
+    return whole;
+  }
+  const exact = exactPick(owned, amt);
+  if (exact) return exact;
+  const out = Z();
+  let rest = amt;
+  for (const d of DV) {
+    out[d] = Math.min(owned[d] || 0, Math.floor(rest / d));
+    rest -= out[d] * d;
+  }
+  const more = DV.findLast(d => owned[d] > out[d]);
+  if (more) out[more]++;
   return out;
 }
