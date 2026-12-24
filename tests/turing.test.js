@@ -102,33 +102,39 @@ test('单挑: you and Turing alone; Turing plays from its engine, legally, and c
   );
 });
 
-// a hand of 100 big blinds each at a new 单挑 table: Turing, on the button, limped, both checked down to the river of
-// K♠ J♦ 8♣ 5♥ 2♠, and there you bet so many times the pot. What Turing does with `hole`
-const RIVER = cards('Ks Jd 8c 5h 2s');
-async function facing(pots, hole) {
+// a hand of so many big blinds each at a new 单挑 table: Turing, on the button, limped, both checked down to the first n
+// cards of the board, and there you bet so many times the pot. What Turing does with `hole`
+async function facing(pots, hole, n, deep = 100, board = 'Ks Jd 8c 5h 2s') {
   await enterHU();
   state.S.seats[0].qBuy = 1;
   await startHand();
   const S = state.S,
     [you, it] = S.seats,
     bb = S.stakes.bb,
-    bet = Math.min(99, 2 * pots) * bb;
-  Object.assign(S, { board: [...RIVER], street: 'river', sbPos: 1, bbPos: 0, dealer: 1, actor: 1 });
-  Object.assign(S, { hstart: [100 * bb, 100 * bb], currentBet: bet, minRaise: bet });
-  Object.assign(you, { stack: 99 * bb - bet, bet, total: bb + bet, allIn: bet === 99 * bb });
-  Object.assign(it, { stack: 99 * bb, bet: 0, total: bb, allIn: false, actedStreet: false });
-  const checks = [1, 2].flatMap(s => [0, 1].map(k => ({ k, s, t: 'check', tot: bb })));
-  S.acts = [{ k: 1, s: 0, t: 'call', tot: bb }, { k: 0, s: 0, t: 'check', tot: bb }, ...checks];
-  S.acts.push({ k: 0, s: 3, t: 'raise', tot: bb + bet });
+    now = n - 2, // the street, as the hand's actions have it
+    bet = Math.min(deep - 1, 2 * pots) * bb;
+  Object.assign(S, { board: cards(board).slice(0, n), street: ['flop', 'turn', 'river'][now - 1] });
+  Object.assign(S, { sbPos: 1, bbPos: 0, dealer: 1, actor: 1 });
+  Object.assign(S, { hstart: [deep * bb, deep * bb], currentBet: bet, minRaise: bet });
+  Object.assign(you, { stack: (deep - 1) * bb - bet, bet, total: bb + bet, allIn: bet === (deep - 1) * bb });
+  Object.assign(it, { stack: (deep - 1) * bb, bet: 0, total: bb, allIn: false, actedStreet: false });
+  S.acts = [1, 0].map(k => ({ k, s: 0, t: k ? 'call' : 'check', tot: bb }));
+  for (let s = 1; s < now; s++) for (const k of [0, 1]) S.acts.push({ k, s, t: 'check', tot: bb });
+  S.acts.push({ k: 0, s: now, t: 'raise', tot: bb + bet });
   state.H[1] = cards(hole);
   return turingDecide(it, 1).type;
 }
 
-test('on the river Turing takes a bet of many pots for a strong hand: a pair of jacks folds, three kings do not', async () => {
-  for (const pots of [5, 20, 49.5])
-    assert.equal(await facing(pots, 'Jh 3c'), 'fold', `the pair of jacks facing ${pots} pots`);
-  for (const pots of [5, 20, 49.5])
-    assert.notEqual(await facing(pots, 'Kd Kh'), 'fold', `three kings facing ${pots} pots`);
-  // a usual bet is still for its engine to judge
-  assert.notEqual(await facing(0.5, 'Jh 3c'), 'fold', 'the pair of jacks facing half the pot');
+test('Turing takes a bet of many pots for a strong hand: a pair of jacks folds, three kings do not', async () => {
+  for (const n of [3, 4, 5]) {
+    const on = `on ${n} cards`;
+    for (const pots of [5, 20, 49.5]) {
+      assert.equal(await facing(pots, 'Jh 3c', n), 'fold', `the pair of jacks facing ${pots} pots ${on}`);
+      assert.notEqual(await facing(pots, 'Kd Kh', n), 'fold', `three kings facing ${pots} pots ${on}`);
+    }
+    // a usual bet is still for its engine to judge
+    assert.notEqual(await facing(0.5, 'Jh 3c', n), 'fold', `the pair of jacks facing half the pot ${on}`);
+  }
+  // and so is an all in before the river, which it does answer by its size: a draw to the best flush calls
+  assert.notEqual(await facing(2.5, 'Ah Qh', 3, 6, 'Kh 9h 4c'), 'fold', 'the flush draw facing an all in');
 });

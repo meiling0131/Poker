@@ -134,14 +134,15 @@ function actsOf(i) {
 const board5 = b => [0, 1, 2, 3, 4].map(k => b[k] ?? -1);
 const startOf = k => (S.hstart && S.hstart[k]) || 0;
 
-// To the engine the size of a bet says nothing about the hand behind it, so on the river it answers a bet of any size
-// with about the same hands: facing fifty pots it called with one hand in two. For a bet of more than HUGE pots (it
-// moves in for no more itself) the hand has to be worth it too: facing x pots, one of the best 1 in 1 + x of all hands.
-// That is often enough for bluffing with such a bet not to pay.
+// To the engine the size of a bet says nothing about the hand behind it, unless it is all in before the river. So it
+// answers a bet of any size with about the same hands: facing fifty pots it called with one hand in two. For a bet of
+// more than HUGE pots (it moves in for no more itself) the hand has to be worth it too: facing x pots, one of the best
+// 1 in 1 + x of all hands. That is often enough for bluffing with such a bet not to pay.
 const HUGE = 2;
-function tooDear(hole, toCall) {
-  const pots = toCall / (potTotal() - toCall);
-  return S.board.length === 5 && pots > HUGE && strengthNow(hole, S.board) < pots / (1 + pots);
+function tooDear(hole, toCall, allIn) {
+  const n = S.board.length,
+    pots = toCall / (potTotal() - toCall);
+  return n > 2 && !(allIn && n < 5) && pots > HUGE && strengthNow(hole, S.board) < pots / (1 + pots);
 }
 // the module's decide input for Turing in seat i, with what it has to call and whether that is too much for its hand;
 // null when there is nothing to ask
@@ -154,7 +155,7 @@ function question(p, i) {
     acts = actsOf(i);
   return {
     toCall,
-    dear: tooDear(H[i], toCall),
+    dear: tooDear(H[i], toCall, !q.stack || toCall === p.stack),
     v: Int32Array.from([
       1,
       H[i][0],
