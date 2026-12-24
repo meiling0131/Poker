@@ -17,6 +17,10 @@ button:disabled{cursor:default}
 kbd{display:none}
 
 #cloth{position:absolute;inset:0;background:var(--felt)}
+/* there for one frame when the colours change, for the strips a phone fills itself: applySkin in js/settings.js */
+.edge{position:fixed;z-index:99;left:0;right:0;height:16px}
+.edge.top{top:0;background:var(--felt)}
+.edge.low{bottom:0;background:var(--page)}
 /* where the page is, ink is dark; what lies on the felt in front of you is still on the felt */
 #menu,#meSeat,#hero{color:var(--p-ink);--ink:var(--p-ink);--ink-2:var(--p-ink-2);--ink-3:var(--p-ink-3);--print:var(--p-print);--well:var(--p-well);--on-ink:var(--p-on-ink)}
 .spot.own{--ink:var(--f-ink);--ink-2:var(--f-ink-2)}

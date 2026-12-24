@@ -67,10 +67,12 @@ export function switchRule(k) {
   store.set('poker.rules', JSON.stringify(RULES));
 }
 
-// 设置 → 外观: by day and at night, and the colour of the felt then (css/tokens.css). It is set on the page itself, not on
-// what is drawn over it: opened from its icon, the game leaves the strip behind an iPhone's status bar to the system, which
-// fills it with what lies underneath, perhaps with the colour it found there first. So both pages also look for the night
-// on their own, before any file is there (index.html, landing.html)
+// 设置 → 外观: by day and at night, and the colour of the felt then (css/tokens.css). Both pages also look for the night on
+// their own, before any file is there (index.html, landing.html).
+// The strips behind an iPhone's status bar and behind Safari's lower bar are filled by the phone, with the colour of what is
+// fixed along that edge of the page. It looks when something fixed comes or goes, but where that is as large as the screen,
+// as our page is, it keeps the colour it found first. So whenever the colours are set, something small lies along both edges
+// for one frame (.edge in css/base.css): the phone takes its colour, and keeps it once it has gone.
 export const SKINS = [
   ['f1', N_('日间'), '#20694b'],
   ['f2', N_('夜间'), '#575d62'],
@@ -81,6 +83,11 @@ export function applySkin() {
   document.documentElement.dataset.skin = SKIN;
   const bar = document.querySelector('meta[name="theme-color"]');
   if (bar) bar.content = SKINS.find(([k]) => k === SKIN)[2];
+  const edges = ['top', 'low'].map(at =>
+    Object.assign(document.createElement('div'), { className: 'edge ' + at }),
+  );
+  document.body.append(...edges);
+  requestAnimationFrame(() => requestAnimationFrame(() => edges.forEach(el => el.remove())));
 }
 export function setSkin(v) {
   SKIN = validSkin(v) ? v : 'f1';
