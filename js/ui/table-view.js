@@ -2,7 +2,7 @@
 import { best5 } from '../cards.js';
 import { BOT } from '../config.js';
 import { MYHOLE, H, M, S, SUBMITTED } from '../state.js';
-import { N, bookKey, isAway, mySeat, nameOfUid, names, potTotal } from '../table.js';
+import { N, bookKey, heldBack, isAway, mySeat, nameOfUid, names, potTotal } from '../table.js';
 import { $, cdSpan, esc, fmt } from '../util.js';
 import { tr, tx } from '../i18n.js';
 import { GREW, dealCard, finesPaid, flipCard, stackNow, sync } from './anim.js';
@@ -295,7 +295,7 @@ function standing(p, i) {
   if (S.street === 'done') return p.shown && !S.board2 && N() < 9 ? tx(p.handName) : '';
   if (isAway(p)) return tr('离线');
   if (p.inHand && p.allIn) return tr('全下');
-  if (p.qBuy) return tr('买入待生效');
+  if (heldBack(p)) return tr('买入待生效');
   return tx(p.last);
 }
 

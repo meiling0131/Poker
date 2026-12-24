@@ -4,21 +4,12 @@ import { fetchRooms } from '../net.js';
 import { tr } from '../i18n.js';
 import { enterOnline, tableLeft } from '../modes.js';
 import { newRoomCode, normRoom } from '../online.js';
-import { PRESET, PRESETS, RULES } from '../settings.js';
+import { PRESET, PRESETS, RULES, buyOf } from '../settings.js';
 import { FLASH, LOBBY, M, setFLASH, view } from '../state.js';
 import { $, esc, fmt } from '../util.js';
-import { GAMES, canBuy, leftNote } from './lobby-view.js';
+import { GAMES, canBuy, cant, leftNote, tooPoor } from './lobby-view.js';
 import { icon, onOff } from './parts.js';
-import {
-  closeSheet,
-  closeSheets,
-  defineSheets,
-  onSheet,
-  openSheet,
-  renderSheet,
-  sheetData,
-  sheetNow,
-} from './sheet.js';
+import { closeSheets, defineSheets, onSheet, openSheet, renderSheet, sheetData, sheetNow } from './sheet.js';
 
 // what went wrong, else what happens to the chips left at a regular table
 const why = () => {
@@ -57,14 +48,15 @@ defineSheets({
     };
   },
   room({ code }) {
-    const p = stake();
+    const p = stake(),
+      poor = tooPoor();
     return {
       title: tr('新建房间'),
       body: `<form data-form="new-room"><label class="field"><span>${tr('房间号')}</span><input id="cpCode" maxlength="8" value="${esc(code)}" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"></label>
         <label class="field"><span>${tr('密码')}</span><input id="cpPw" maxlength="32" placeholder="${tr('选填')}" autocomplete="off"></label>
-        <p class="hint">${tr('盲注 {sb}/{bb}，带入 {buy}。满两人开始，最多十人。', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) })}</p><button hidden></button></form>
+        <p class="hint">${tr('盲注 {sb}/{bb}，带入 {buy}。满两人开始，最多十人。', { sb: p.sb, bb: p.bb, buy: fmt(buyOf(p, RULES)) })}</p><button hidden></button></form>
         <div class="rows">${GAMES.map(([k, name, about]) => onOff(`data-rule="${k}"`, RULES[k], tr(name), tr(about))).join('')}</div>${why()}`,
-      foot: `<button type="button" class="btn main" data-create-room="1">${tr('创建')}</button>`,
+      foot: `<button type="button" class="btn main" data-create-room="1"${poor ? ' disabled' : ''}>${poor ? cant(poor) : tr('创建')}</button>`,
     };
   },
 });
@@ -128,17 +120,13 @@ export const joinWithPassword = () => go(LOBBY.open, false, $('rjPw').value);
 export function newRoom() {
   setFLASH('');
   LOBBY.open = null;
-  if (!canBuy(stake().buy)) {
-    closeSheet('friends');
-    setFLASH(tr('余额不足 {n}，请选更低的盲注', { n: fmt(stake().buy) }));
-    view.render();
-    return;
-  }
+  // the squid game can still be switched off in the next sheet, the blinds only in the lobby
+  if (!canBuy(buyOf(stake()))) return say(tooPoor());
   openSheet('room', { code: newRoomCode() });
 }
 export function createRoom() {
   const code = normRoom($('cpCode').value),
     pw = $('cpPw').value;
   sheetData().code = code;
-  if (okCode(code)) go(code, true, pw);
+  if (okCode(code) && !tooPoor()) go(code, true, pw);
 }

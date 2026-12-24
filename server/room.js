@@ -24,7 +24,7 @@ import { approveBuy, commit, kick, reapplySeatDocs, unkick } from '../js/online.
 import { PRESETS, adoptStake, buyOf, stakeOf, useStake, validStake } from '../js/settings.js';
 import { setSPEED } from '../js/state.js';
 import { leaveFine } from '../js/squid.js';
-import { cashOutStack, ledger, setOnCashOut, setOnChips, upgradeBots } from '../js/table.js';
+import { applyMoney, cashOutStack, ledger, setOnCashOut, setOnChips, upgradeBots } from '../js/table.js';
 import { addBought, payChips } from '../js/chips.js';
 import { BETTING, BOT_NAMES } from '../js/config.js';
 import { getPlayer, identify } from './player.js';
@@ -175,6 +175,7 @@ export class Room {
         this.pw = saved.get('pw') || '';
         this.seen = saved.get('seen') || 0;
         this.fixStakes();
+        this.fixMoney();
         // woke up after an eviction: carry on where the hand was. A deploy hangs up on everybody without a word,
         // so whoever is not connected now is away until they are back.
         await this.run(() => {
@@ -238,13 +239,27 @@ export class Room {
     const t = stakesFor(this.code, S);
     if (!S.stakes || S.stakes.sb !== t.sb || S.stakes.bb !== t.bb) S.stakes = t;
   }
+  // A room saved when what somebody had bought and did not have yet was a number of buy-ins, of 100 big blinds each: now it
+  // is an amount.
+  fixMoney() {
+    const { S, SEATDOCS } = this.c;
+    if (!this.real) return;
+    for (const p of S.seats)
+      if (p.qBuy) {
+        p.moneyWait = (p.moneyWait || 0) + p.qBuy * buyOf(S.stakes);
+        p.qBuy = 0;
+      }
+    for (const [uid, paid] of Object.entries(this.held))
+      Object.assign((SEATDOCS[uid] ||= {}), { paid, buyN: 0 });
+  }
   // with a database bound, chips are bought with real cash and the browser's buy counters are ignored
   get real() {
     return !!this.env.DB;
   }
   // this table's minimum buy-in; money requests are checked outside room.run(), where the engine's BUY is not this room's
   get buy() {
-    return buyOf(this.c.S && this.c.S.stakes);
+    const { S } = this.c;
+    return buyOf(S?.stakes, S?.rules);
   }
 
   // ---- running engine code inside this room ----
@@ -400,7 +415,7 @@ export class Room {
       this.owed.push({ uid, amt: this.held[uid], ref: txId() });
       delete this.held[uid];
       delete this.scores[uid]; // a table_chips write still waiting for a retry
-      if (d) d.buyN = 0;
+      if (d) d.paid = 0;
     }
   }
 
@@ -447,8 +462,7 @@ export class Room {
   requestMoney(uid, delta) {
     if (!this.real) return this.tell(uid, { ok: false, code: 'offline' });
     if (this.c.S && this.c.S.closed) return this.tell(uid, { ok: false, code: 'closing' });
-    if (!Number.isInteger(delta) || !delta || delta % this.buy)
-      return this.tell(uid, { ok: false, code: 'amount' });
+    if (!Number.isInteger(delta) || !delta) return this.tell(uid, { ok: false, code: 'amount' });
     return this.queueMoney(async () => {
       const db = this.env.DB;
       // verified is memory only: a room woken from hibernation, or a name saved after connecting, checks again
@@ -464,6 +478,9 @@ export class Room {
       if (balance == null) return this.tell(uid, { ok: false, code: 'identity' });
       const p = this.seatOf(uid),
         stack = p ? p.stack : 0;
+      // whole buy-ins, or what makes a stack up to one (js/actions.js topUp)
+      if (delta % this.buy && !(stack > 0 && delta > 0 && stack + delta === this.buy))
+        return this.tell(uid, { ok: false, code: 'amount', balance, stack });
       if (delta > 0 && balance < delta) return this.tell(uid, { ok: false, code: 'funds', balance, stack });
       if (delta < 0 && !this.canTake(p, -delta))
         return this.tell(uid, { ok: false, code: 'chips', balance, stack });
@@ -550,15 +567,17 @@ export class Room {
         this.drain();
         return;
       }
-      // the engine adds the chips, seats a newcomer, and holds them back if a hand has started meanwhile
+      // the engine adds the chips, or holds them back if a hand has started meanwhile, and seats a newcomer
       this.run(() => {
-        const d = st.SEATDOCS[uid] || (st.SEATDOCS[uid] = {});
         const p = st.S.seats.find(q => q.uid === uid);
-        if (!p && st.S.mode === 'online') {
+        if (p) {
+          p.moneyReq = 0;
+          p.moneyWait = (p.moneyWait || 0) + move.delta;
+          applyMoney(p);
+        } else {
           this.held[uid] = (this.held[uid] || 0) + move.delta;
-          d.buyN = this.held[uid] / this.buy;
-        } else d.buyN = (Number(d.buyN) || 0) + move.delta / this.buy;
-        if (p) p.moneyReq = 0;
+          (st.SEATDOCS[uid] ||= {}).paid = this.held[uid];
+        }
         reapplySeatDocs();
         commit();
       });
@@ -765,7 +784,7 @@ export class Room {
       p = S?.seats.find(q => q.uid === uid);
     if (!p) return this.held[uid] || 0;
     const plays = this.liveHand() && p.inHand && !p.folded && (!p.leaving || S.kicked?.[uid]);
-    const has = p.stack + p.qBuy * this.buy,
+    const has = p.stack + (p.moneyWait || 0),
       home = has + (plays ? p.total : 0) - leaveFine(p, S, has);
     return home || Math.min(1, has); // with nothing here the lobby would not offer the way back
   }
@@ -1182,14 +1201,9 @@ export class Room {
           old = docs[uid] || {};
         // when they asked for a seat, by the room's clock: free seats go in that order
         const t = data.join && !old.join ? Date.now() : old.t || Date.now();
-        // counters are the server's; someone not seated has only what they paid while waiting
-        const seated = st.S && st.S.seats.some(p => p.uid === uid);
-        const kept = !this.real
-          ? {}
-          : seated
-            ? { buyN: old.buyN || 0, cashN: old.cashN || 0 }
-            : { buyN: (this.held[uid] || 0) / this.buy, cashN: 0 };
-        docs[uid] = { ...(m.op === 'set' ? {} : old), ...data, t, ...kept };
+        // what somebody who is still waiting for a seat has paid for it
+        const paid = this.held[uid] ? { paid: this.held[uid] } : {};
+        docs[uid] = { ...(m.op === 'set' ? {} : old), ...data, t, ...paid };
         reapplySeatDocs();
       });
       return;

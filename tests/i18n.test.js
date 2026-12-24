@@ -228,6 +228,7 @@ test("the dealer's text comes out in English", () => {
     ['@@u1@@ 取出 200', '@@u1@@ cashes out 200'],
     ['@@u1@@ 离桌带走 900', '@@u1@@ leaves with 900'],
     ['机器人重置为 200', 'The bots are back to 200 each'],
+    ['机器人补满到 600', 'The bots top up to 600 each'],
     ['@@u1@@ 申请买入，等待房主同意', '@@u1@@ asks to buy in, waiting for the host'],
     ['房主同意了 @@u1@@ 的买入', 'The host lets @@u1@@ buy in'],
     ['房主拒绝了 @@u1@@ 的买入', "The host declines @@u1@@'s buy-in"],
@@ -300,7 +301,7 @@ test("a run of hands in English: no Chinese left on the table but the bots' name
     .map(t => [t, names.reduce((s, n) => s.split(n).join(''), tx(t))])
     .filter(([, t]) => CJK.test(t));
   assert.ok(seen.size > 100, "saw plenty of the table's text");
-  for (const part of ['抓位 ', ' 条鱿鱼', '没抢到鱿鱼', '重新抽座位'])
+  for (const part of ['抓位 ', ' 条鱿鱼', '没抢到鱿鱼', '重新抽座位', '机器人补满到 '])
     assert.ok(
       [...seen].some(t => String(t).includes(part)),
       `saw ${part}`,

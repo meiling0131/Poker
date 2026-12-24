@@ -1,6 +1,7 @@
 // Read and write one human row in players. The browser sends poker.uid and poker.token.
-// The token is checked as a hash and is never stored. A new row starts at 1,000. A later save changes the name only.
-import { START_CASH, startingCash } from './bank.js';
+// The token is checked as a hash and is never stored. A new row starts at START_CASH. A later save changes the name only.
+import { START_CASH } from '../js/config.js';
+import { startingCash } from './bank.js';
 import { isDayOpen } from './day.js';
 
 const UID = /^u[a-z0-9]{15}$/;

@@ -7,6 +7,8 @@ import { N_ } from './i18n.js';
 export const SERVER_URL = 'https://verve.vpoker.workers.dev';
 export const STREET_CN = { flop: N_('翻牌'), turn: N_('转牌'), river: N_('河牌') };
 export const BETTING = ['preflop', 'flop', 'turn', 'river'];
+// what everyone begins the day with; at a practice table, pretend money
+export const START_CASH = 3000;
 export let BUY = 200;
 export function setBUY(n) {
   BUY = n;

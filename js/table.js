@@ -168,14 +168,16 @@ export function netOf(k) {
   return { in: b.in, out: b.out, onTable, net: onTable + b.out - b.in, seated: !!p };
 }
 
-export function ledger(p, kind, amt) {
+// quiet: the log says it in other words
+export function ledger(p, kind, amt, quiet = false) {
   const k = bookKey(p);
   const b = S.book[k] || (S.book[k] = { in: 0, out: 0 });
   if (kind === 'buy') b.in += amt;
   else b.out += amt;
   S.ledger.unshift({ t: Date.now(), k, kind, amt });
   if (S.ledger.length > 300) S.ledger.length = 300;
-  log(`${who(p)} ${kind === 'buy' ? '买入' : kind === 'cash' ? '取出' : '离桌带走'} ${fmt(amt)}`, 'h');
+  if (!quiet)
+    log(`${who(p)} ${kind === 'buy' ? '买入' : kind === 'cash' ? '取出' : '离桌带走'} ${fmt(amt)}`, 'h');
 }
 // Chips still in the stack go home. Chips already bet this hand stay in the pot.
 let ON_CASHOUT = null;
@@ -209,28 +211,30 @@ export function setOnChips(f) {
 export function chipMove(kind, p, amt) {
   if (ON_CHIPS && (amt > 0 || !p)) ON_CHIPS(kind, p, amt);
 }
-// a bot always has another buy-in
-export function rebuy(p) {
-  addBought(p, BUY);
-  ledger(p, 'buy', BUY);
-  chipMove('rebuy', p, BUY);
+// a bot always has another buy-in, or what one lacks of it
+export function rebuy(p, amt = BUY, quiet = false) {
+  addBought(p, amt);
+  ledger(p, 'buy', amt, quiet);
+  chipMove('rebuy', p, amt);
 }
 // Add or remove an exact amount. An empty stack buys in as the usual mix, a top-up in large chips (chips.js addBought).
+// What comes in has been paid for, however much it is; what goes out is a whole number of buy-ins and leaves one behind.
 export function settleAdjust(p, delta) {
   delta = Math.round(delta);
-  if (!delta || delta % BUY) return false;
   if (delta > 0) {
     addBought(p, delta);
     ledger(p, 'buy', delta);
     return true;
   }
-  if (p.stack + delta < BUY) return false;
+  if (!delta || delta % BUY || p.stack + delta < BUY) return false;
   const amt = -delta;
   payChips(p, amt);
   p.stack -= amt;
   ledger(p, 'cash', amt);
   return true;
 }
+// bought, and held back until the hand is over
+export const heldBack = p => p.qBuy > 0 || p.moneyWait > 0;
 export function applyMoney(p) {
   if (lockedIn(p)) return false;
   let ch = false;
@@ -281,9 +285,9 @@ export function upgradeBots(T) {
   return T;
 }
 export const heroReady = () =>
-  S.mode !== 'bots' || S.seats.some(p => p.kind === 'human' && (p.stack > 0 || p.qBuy > 0) && !isAway(p));
+  S.mode !== 'bots' || S.seats.some(p => p.kind === 'human' && (p.stack > 0 || heldBack(p)) && !isAway(p));
 export function eligibleCount() {
-  return S.seats.filter(p => (p.kind === 'bot' || p.stack > 0 || p.qBuy > 0) && !isAway(p)).length;
+  return S.seats.filter(p => (p.kind === 'bot' || p.stack > 0 || heldBack(p)) && !isAway(p)).length;
 }
 export const mySeat = () => (S ? S.seats.findIndex(p => p.uid === M.me) : -1);
 // the room's owner (房主): the browser running the game, or with the server, the player who opened it

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { advance, runNextTimer } from '../tools/headless.js';
 import { fakeCtx, settle, tokenOf } from './fake-room.js';
-import { Room, asked, database, dealt, ids, money, open, play, room, seatOf, sit } from './people.js';
+import { Room, START, asked, database, dealt, ids, money, open, play, room, seatOf, sit } from './people.js';
 const { NEXT_MS } = await import('../js/config.js');
 const { setPlayer } = await import('../server/player.js');
 const { seatWrite } = await import('../server/seat.js');
@@ -123,7 +123,7 @@ test('the one who is asked leaves, is removed, or drops out: the next one is ask
     people[3].straddle(1);
     assert.ok(dealt(r.c.S));
     straddles(r, d);
-    assert.equal(money(db, r, [a, b, c, d, e]), 5000);
+    assert.equal(money(db, r, [a, b, c, d, e]), 5 * START);
   }
 });
 
@@ -217,7 +217,7 @@ test('the server starts again: whoever was asked can still answer, before the de
     back.find(p => p.uid === uid).straddle(1);
     while (again.c.S.hand === hand) assert.ok(runNextTimer());
     straddles(again, uid);
-    assert.equal(money(db, again, [a, b, c, d]), 4000);
+    assert.equal(money(db, again, [a, b, c, d]), 4 * START);
   }
 });
 

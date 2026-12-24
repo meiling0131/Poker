@@ -55,6 +55,21 @@ everywhere('a buy-in comes in the usual mix, a top-up in the largest chips', ({ 
   assert.deepEqual(p.chips, chips({ ...mix, [DV[0]]: mix[DV[0]] + buy / DV[0] }));
 });
 
+everywhere(
+  'made up to a full buy-in, whatever is missing: in this table’s own chips, none of them loose',
+  ({ buy }) => {
+    for (let stack = UNIT; stack < buy; stack += UNIT) {
+      const p = { stack, chips: tidied({ [UNIT]: stack / UNIT }) };
+      ownChips(p.chips);
+      addBought(p, buy - stack);
+      assert.equal(p.stack, buy);
+      assert.equal(csum(p.chips), buy);
+      assert.deepEqual(Object.keys(p.chips).sort(), Object.keys(Z()).sort(), `${buy - stack} more`);
+      assert.ok(Object.values(p.chips).every(n => n >= 0));
+    }
+  },
+);
+
 test('exact payment prefers large chips and finds non-greedy sets', () => {
   assert.deepEqual(exactPick(chips({ 25: 2, 10: 3, 5: 1 }), 55), chips({ 25: 2, 5: 1 }));
   assert.deepEqual(exactPick(chips({ 25: 1, 10: 3 }), 30), chips({ 10: 3 })); // greedy 25 would fail

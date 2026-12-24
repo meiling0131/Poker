@@ -27,7 +27,7 @@ A bot's `players` row is permanent: it is never marked or deleted at night. It h
 
 Each bot id is 16 characters, the same length as `poker.uid`: `ubot`, then zeros, then the pinyin of the table name. A name that is already Latin is lowercased. The stored name is 🤖 plus the table name, except for the three bots renamed later: 老周 is now 🤖 ST and 阿芳 is 🤖 dwan (migration `0005_bot_names.sql`), and 奶龙 is 🤖 Turing (`0006_turing.sql`, capitalised in `0007_turing_name.sql`). They kept their ids, so their history and stats are still theirs.
 
-Each table gets its own copy of every bot. A copy starts with nothing and buys one minimum buy-in of chips from `ubank` when it has none, as often as it needs. Its chips are written under `<bot id>@<table>`, for example `ubot000000000joe@u3k9x0q2m7c1v8z5:2/5`. A player has one regular table per stake, named by their id and the blinds, so the same bot at that player's 1/2 table is another copy. The table's minimum buy-in is the stake's (200, 500 or 1,000), and so is the copy's. The copy's chips on that table are the chip rows it received minus the ones it sent. Player A beating the bots at A's table leaves the bots at B's table untouched: B's copies still start from their own first buy-in. The bot's own `players.balance` stays at 1,000; the copies have no cash.
+Each table gets its own copy of every bot. A copy starts with nothing and buys one buy-in of chips from `ubank` when it has none, as often as it needs. In the squid game it also makes its stack up to a full buy-in before every round. Its chips are written under `<bot id>@<table>`, for example `ubot000000000joe@u3k9x0q2m7c1v8z5:2/5`. A player has one regular table per stake, named by their id and the blinds, so the same bot at that player's 1/2 table is another copy. The table's buy-in is the stake's (200, 500 or 1,000), or three times that in the squid game (`buyOf` in `js/settings.js`), and the copy's is the same. The copy's chips on that table are the chip rows it received minus the ones it sent. Player A beating the bots at A's table leaves the bots at B's table untouched: B's copies still start from their own first buy-in. The bot's own `players.balance` never changes; the copies have no cash.
 
 The game knows a bot only by this id: its seat, play style, chat lines, profile, buy-in records and stats all use it. The name shown at the table is `players.name`. The Worker reads it before it builds a table, and the browser reads it from `/bots`. Changing a bot's `name` in `players` changes it on the next table. Practice without the server uses the stored names above.
 
@@ -44,7 +44,7 @@ The game knows a bot only by this id: its seat, play style, chat lines, profile,
 
 There is no sign-in. The browser keeps `poker.uid` and `poker.token` in local storage.
 
-`poker.uid` is 16 characters: `u` plus 15 letters or digits. That string is `players.id`. `poker.token` is 32 letters or digits. The database stores a hash of it in `token_hash`, never the token itself. Clearing site data creates a new player. Each day is a new player: once the new day opens, a browser whose row belongs to the closed day forgets its `poker.uid`, `poker.token` and name, makes a new pair, and asks for a name again. The new row starts at 1,000.
+`poker.uid` is 16 characters: `u` plus 15 letters or digits. That string is `players.id`. `poker.token` is 32 letters or digits. The database stores a hash of it in `token_hash`, never the token itself. Clearing site data creates a new player. Each day is a new player: once the new day opens, a browser whose row belongs to the closed day forgets its `poker.uid`, `poker.token` and name, makes a new pair, and asks for a name again. The new row starts at 3,000.
 
 ## The day
 
@@ -78,7 +78,7 @@ One row per person for the open day, plus the six permanent bot rows. A person's
 | `token_hash` | Hash of `poker.token`. Empty for a bot. |
 | `name` | Display name. A bot is stored as 🤖 plus its table name. |
 | `is_bot` | `1` for a bot, otherwise `0`. |
-| `balance` | Cash that is not on a table. Starts at 1,000. Used by regular and online play. Kept in step with `transactions`, which is the source of truth. Unused for a bot. |
+| `balance` | Cash that is not on a table. Starts at 3,000 (`START_CASH` in `js/config.js`). Used by regular and online play. Kept in step with `transactions`, which is the source of truth. Unused for a bot. |
 | `table_chips` | The stack in front of a person at their table, for the live 今日最佳 and for the way back the lobby offers. A buy-in or cash-out changes it in the same write as `balance`, a hand's result is written with the hand's rows, and leaving sets it to 0. During a hand it may still be the stack from before that hand; what they have put in the pot counts as theirs until they fold or lose. In the squid game it is less what getting up would cost them (see The squid game), but at least 1 while they have chips there: the lobby offers no way back to nothing. |
 | `table_at` | Which table those chips are on: a friends room's code, or a regular table's blinds (`1/2`). The lobby offers the way back to it. A table changes `table_chips` only to say what is there, or to take back what it wrote itself: someone who has lost everything in a room may be at a regular table by now. |
 | `is_previous_day` | `1` once the day has closed (23:55); the row is deleted at 00:06. Always `0` for a bot. |
@@ -113,7 +113,7 @@ A hand, a game, and a round are the same thing: preflop through the river, or un
 
 | Movement | Rows |
 | --- | --- |
-| New player | `ubank` to player, cash 1,000, `remarks` "Money for the day.". Written completed, in the same batch as the `players` row. |
+| New player | `ubank` to player, cash 3,000, `remarks` "Money for the day.". Written completed, in the same batch as the `players` row. |
 | Buy-in | Player to `ubank`, cash. `ubank` to player, chips. Same `ref`. |
 | Cash-out | Player to `ubank`, chips. `ubank` to player, cash. Same `ref`. |
 | Blind, straddle, call, raise, or all-in | Player to `game_id`, chips. `remarks` "Small blind.", "Big blind.", "Straddle.", "Call.", "Raise." or "All-in.". |
@@ -140,14 +140,14 @@ Who gets up in the middle of a round without a squid pays the fine first, at mos
 4. A `stats` row that differs from the sum of that player's `games` rows (the same `is_previous_day`) is rebuilt from them, ratios included. A player with `games` rows and no `stats` row gets one, and a `stats` row with no `games` behind it is deleted.
 
 ```json
-{ "fixed": [{ "id": "u3k9x0q2m7c1v8z5", "was": 1234, "now": 1000 }], "pots": [{ "game_id": "gq0c8x1m2v7z3k9a", "left": 20 }], "stale": 1, "stats": ["ubot00000nailong"] }
+{ "fixed": [{ "id": "u3k9x0q2m7c1v8z5", "was": 1234, "now": 3000 }], "pots": [{ "game_id": "gq0c8x1m2v7z3k9a", "left": 20 }], "stale": 1, "stats": ["ubot00000nailong"] }
 ```
 
 `fixed` lists the balances that were set back, `pots` the hands whose chips do not total zero, `stale` how many pending rows were cancelled, and `stats` the players whose `stats` row was rebuilt or removed. A clean run is `{ "fixed": [], "pots": [], "stale": 0, "stats": [] }`.
 
 ### Buy-in and cash-out
 
-1. The browser sends only the amount. The Worker checks it straight away: enough cash for a buy, or enough chips on the table for a cash-out. A cash-out must leave at least the minimum buy-in, unless it takes the whole stack.
+1. The browser sends only the amount. It is a whole number of the table's buy-ins; or, for a buy, exactly what the stack lacks of one, which the page offers before a round of the squid game (补满). The Worker checks it straight away: enough cash for a buy, or enough chips on the table for a cash-out. A cash-out must leave at least one buy-in, unless it takes the whole stack.
 2. The Worker writes the rows as `pending`. A player has at most one pending buy or cash-out per hand. A newer one can replace a waiting request until settlement begins.
 3. A player who is not playing runs it at once: no hand under way, sitting it out, or already folded. A player still in the hand waits until they fold or the hand ends.
 4. When it runs, the Worker checks again. If it still holds, both rows become `completed` and the chips and `balance` change. If not, both become `cancelled` with the reason in `remarks`.
@@ -161,9 +161,9 @@ Pending requests run in the order they were made, as each player stops playing. 
 
 Losing the connection or closing the page is not leaving: the seat and its chips stay, at a regular table until the day closes and in a friends room for 5 minutes (`AWAY_MS` in `server/room.js`). Meanwhile the clock checks or folds for the player, and they are not dealt in. 取回筹码 in the lobby leaves the table from outside, with the same two rows; so does sitting down at another table, because a player sits at one at a time.
 
-A refused request is answered with a code and the balance and stack the Worker holds, so the browser shows the real figures: `funds` (not enough cash), `chips` (not enough chips on the table), `amount` (not a multiple of the minimum buy-in), `identity` (no player row for this browser), `left`, `offline` (no database), `server` (the write failed).
+A refused request is answered with a code and the balance and stack the Worker holds, so the browser shows the real figures: `funds` (not enough cash), `chips` (not enough chips on the table), `amount` (neither a whole number of buy-ins nor what the stack lacks of one), `identity` (no player row for this browser), `left`, `offline` (no database), `server` (the write failed).
 
-Practice tables run in the browser with a pretend 1,000 and write nothing.
+Practice tables run in the browser with a pretend 3,000 and write nothing.
 
 ## games
 
@@ -263,6 +263,8 @@ The lobby banner reads `GET /leaderboard`, when the lobby opens and every 30 sec
 Each slot shows a name and money only.
 
 Players are ranked by money (`balance`). A tie on money goes to the bigger `biggest_win_amount`, then to the higher share of hands won (`hands_won / hands`; a player with no hands has 0). If all three are equal, one is chosen at random. A player who never played can only win a tie by chance, and only against others who never played.
+
+The day's money was 1,000 until migration `0011_daily_3000.sql` made it 3,000. The bests saved before then were given the other 2,000 as well, so old and new can be compared.
 
 `period = yesterday` is the best of the day that just closed. The `day` column is the date it was won. Only people who played at least one hand are ranked, and a bot is ranked by its best table copy.
 

@@ -9,6 +9,8 @@ const { BETTING } = await import('../js/config.js');
 const { fakeD1 } = await import('./fake-d1.js');
 const { setPlayer } = await import('../server/player.js');
 const { seedBots } = await import('../server/bots.js');
+// what everyone begins the day with
+export const { START_CASH: START } = await import('../js/config.js');
 
 export const ids = names => [...names].map(n => `uleaving0000000${n}`);
 export const dealt = S => BETTING.includes(S.street);

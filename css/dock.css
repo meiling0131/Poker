@@ -44,6 +44,7 @@
 .acts{display:flex;gap:.1rem;height:var(--acts)}
 .act.main{flex-grow:1.65}
 .one .act.main,.two .act.main{flex-grow:1}
+[lang="en"] .three .act{flex-basis:auto;font-size:max(12px,.145rem)}
 .sure-fold .act.main{flex-grow:1}.sure-fold .act:last-child{flex-grow:2.65}
 .sure-raise .act.main{flex-grow:1}.sure-raise .act:first-child{flex-grow:2.65}
 .sure-call .act{flex-grow:1}

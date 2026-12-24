@@ -1,4 +1,4 @@
-// The bank: bring more chips to the table or take some off it, in whole buy-ins.
+// The bank: bring more chips to the table or take some off it, in whole buy-ins. (补满 is in the row: hero-view.js.)
 import { AUTO_TIDY, adjustMoney, hasBank, tableCash, tookAlong } from '../actions.js';
 import { DV } from '../chips.js';
 import { BUY } from '../config.js';
@@ -90,6 +90,7 @@ view.moneyDone = (p, delta) => {
   if (p.uid !== M.me) return;
   sfx('bank');
   const n = fmt(Math.abs(delta));
-  if (!tookAlong()) setFLASH(delta > 0 ? tr('已买入 {n}', { n }) : tr('已取出 {n}', { n }));
+  if (!tookAlong())
+    setFLASH(delta % BUY ? tr('已补满') : delta > 0 ? tr('已买入 {n}', { n }) : tr('已取出 {n}', { n }));
   if (sheetNow() === 'bank') renderSheet();
 };

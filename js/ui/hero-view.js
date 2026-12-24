@@ -17,6 +17,7 @@ import {
   setRaiseAt,
   sizerIsOpen,
   tableCash,
+  topUp,
 } from '../actions.js';
 import { DV, Z, csum } from '../chips.js';
 import { BETTING, BUY, ONLINE_MAX } from '../config.js';
@@ -34,7 +35,7 @@ import {
   setPUSH_TURN,
   view,
 } from '../state.js';
-import { canAct, canRaise, isKicked, isOwner, mySeat, myTurn } from '../table.js';
+import { canAct, canRaise, heldBack, isKicked, isOwner, mySeat, myTurn } from '../table.js';
 import { EMOJIS, EMO_OPEN } from '../talk.js';
 import { tr } from '../i18n.js';
 import { $, cdSpan, esc, fmt } from '../util.js';
@@ -211,19 +212,25 @@ onTrack('raise', at => {
   if (m >= 0 && sizerIsOpen()) setRaiseAt(amountAt(raiseStops(S.seats[m]), at));
 });
 
-// Not your turn: what you can choose ahead of it, the vote on running it twice, the straddle, the next hand, or why you
-// wait.
+// Not your turn: what you can choose ahead of it, the vote on running it twice, the straddle, making your stack up before
+// a round of the squid game, the next hand, or why you wait.
 function waitRow(p, m) {
   const R = S.runout,
     over = S.street === 'done' || S.street === 'idle',
-    broke = p.stack === 0 && !p.qBuy && !p.moneyWait && !p.moneyReq;
+    broke = p.stack === 0 && !heldBack(p) && !p.moneyReq,
+    lacks = topUp(),
+    fill = lacks ? button('', `data-buy="${lacks}"`, tr('补满') + num(lacks)) : '';
   if (over && S.closing) return words(tr('今日已结束，美东时间零点重新开放'));
   if (broke && (over || !p.inHand) && hasBank()) return buyRow();
-  if (over && S.ask?.key === M.me) return straddleRow();
+  if (over && S.ask?.key === M.me) return straddleRow(fill);
   if (S.street === 'done') {
     if (S.mode === 'bots')
-      return { key: 'next', cls: 'one', html: button('main', 'data-a="next"', tr('下一手') + kbd('N')) };
-    return words(S.nextAt ? tr('{s} 秒后发牌', { s: cdSpan(S.nextAt) }) : '');
+      return {
+        key: fill ? 'fill' : 'next',
+        cls: fill ? '' : 'one',
+        html: fill + button('main', 'data-a="next"', tr('下一手') + kbd('N')),
+      };
+    return words(S.nextAt ? tr('{s} 秒后发牌', { s: cdSpan(S.nextAt) }) : '', fill);
   }
   if (S.street === 'idle') return S.mode === 'online' && !S.drawn && !S.ask ? inviteRow() : words('');
   if (!p.inHand) return words(tr('下一手加入'));
@@ -250,20 +257,21 @@ function waitRow(p, m) {
   };
 }
 // 抓位, before the next hand: the big button goes on without it. Bots wait for the answer. Friends don't for good, so there
-// it also says how long it will be until that happens by itself.
-function straddleRow() {
+// it also says how long it will be until that happens by itself. fill: the button that makes your stack up, if it is due.
+function straddleRow(fill) {
   const { yes = answered(S.ask.turn), turn } = S.ask,
     waits = S.mode === 'bots';
   if (yes != null) {
     if (S.street !== 'done' || waits) return words('');
     const s = cdSpan(S.nextAt);
-    return words(yes ? tr('已选抓位，{s} 秒后发牌', { s }) : tr('{s} 秒后发牌', { s }));
+    return words(yes ? tr('已选抓位，{s} 秒后发牌', { s }) : tr('{s} 秒后发牌', { s }), fill);
   }
   const no = tr('不抓') + (waits ? '' : `<small>${tr('{s} 秒', { s: cdSpan(S.nextAt) })}</small>`);
   return {
-    key: 'straddle' + turn,
-    cls: '',
+    key: `straddle${turn}${fill && ' fill'}`,
+    cls: fill && 'three',
     html:
+      fill +
       button('', 'data-a="straddle"', tr('抓位') + num(2 * BB) + kbd('S')) +
       button('main', 'data-a="next"', no + kbd('N')),
   };
@@ -274,7 +282,9 @@ function buyRow() {
   return {
     key: 'buy',
     cls: 'buy',
-    html: button('main', 'data-buy="1"', tr('买入') + num(BUY)) + button('', 'data-bank="1"', tr('其他金额')),
+    html:
+      button('main', `data-buy="${BUY}"`, tr('买入') + num(BUY)) +
+      button('', 'data-bank="1"', tr('其他金额')),
   };
 }
 const inviteRow = () => ({ key: 'invite', cls: 'one', html: button('main', 'data-invite="1"', tr('邀请')) });

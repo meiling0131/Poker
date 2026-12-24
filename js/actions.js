@@ -1,10 +1,11 @@
 // What you do at the table: check, call, bet and raise (by the slider or chip by chip), fold, what you choose ahead of
 // your turn, and the money you bring or take away. The buttons themselves are in ui/hero-view.js.
 import { DV, STEP, Z, csum, pickChips, tidied } from './chips.js';
-import { BETTING, BUY } from './config.js';
+import { BETTING, BUY, START_CASH } from './config.js';
 import { castStraddle, castVote, doAction, maybeStart, proceed } from './engine.js';
 import { commit } from './online.js';
 import { serverMoney } from './net.js';
+import { roundDue } from './squid.js';
 import {
   M,
   MYDOC,
@@ -22,6 +23,8 @@ import {
 } from './state.js';
 import {
   canRaise,
+  handLive,
+  heldBack,
   lockedIn,
   maxRaiseTo,
   minRaiseTo,
@@ -318,13 +321,21 @@ export function straddle(yes) {
 // ---- your money ----
 // Real money, or a practice table's pretend money: a table without a cashier (a friends room off the database) has neither.
 export const hasBank = () => !!S && (S.mode === 'bots' || !!S.realMoney);
-// Cash a table can buy with: the database balance on the worker, a pretend 1,000 in practice.
-const PRETEND = 1000;
-export const tableCash = () => (M.host ? PRETEND : (M.player && M.player.balance) || 0);
-// Buy in or cash out an exact amount, in whole buy-ins. During a live hand it waits until the hand ends.
+// Cash a table can buy with: the database balance on the worker, in practice as much as there is for a day.
+export const tableCash = () => (M.host ? START_CASH : (M.player && M.player.balance) || 0);
+// 补满: what your stack lacks of a full buy-in, when you may make it up: before a round of the squid game, as the bots do,
+// with enough money for it. 0 when you may not.
+export function topUp() {
+  const p = hasBank() && me();
+  if (!p?.stack || !roundDue() || handLive() || S.closing || heldBack(p) || p.moneyReq) return 0;
+  const lacks = BUY - p.stack;
+  return lacks > 0 && lacks <= tableCash() ? lacks : 0;
+}
+// Buy in or cash out an exact amount, in whole buy-ins, or make a stack up to one. During a live hand it waits until the
+// hand ends.
 export async function adjustMoney(delta) {
   delta = Math.round(delta);
-  if (!delta || delta % BUY) return;
+  if (!delta || (delta % BUY && delta !== topUp())) return;
   const m = mySeat();
   if (m < 0 || !hasBank()) return;
   const p = S.seats[m];
@@ -361,7 +372,7 @@ export function runBuyIn() {
   if (m < 0) return;
   FIRST = 'asked';
   const p = S.seats[m];
-  if (!p.stack && !p.qBuy && !p.moneyWait && !p.moneyReq && !S.closing) setTimeout(() => adjustMoney(BUY), 0);
+  if (!p.stack && !heldBack(p) && !p.moneyReq && !S.closing) setTimeout(() => adjustMoney(BUY), 0);
 }
 let LOCAL_T = 0;
 // 整理: change the stack into the usual mix (chips.js tidyTarget), at any time, also in the middle of a hand

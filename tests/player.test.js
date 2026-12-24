@@ -5,6 +5,7 @@ import { cleanPlayerName, getPlayer, setPlayer } from '../server/player.js';
 import worker from '../server/worker.js';
 import { fakeD1 } from './fake-d1.js';
 import { seedBots } from '../server/bots.js';
+import { checkBooks } from '../server/audit.js';
 import { BOT_PLAYERS } from '../js/config.js';
 
 const UID = 'u1234567890abcde';
@@ -21,14 +22,14 @@ test('a name cannot start with the bot mark', () => {
   assert.equal(cleanPlayerName('林🤖'), '林🤖');
 });
 
-test('a new name writes a player at 1000, and the token has to match to read it back', async () => {
+test('a new name writes a player at 3,000, and the token has to match to read it back', async () => {
   const db = fakeD1();
   const made = await setPlayer(db, UID, TOKEN, '🤖林');
   assert.equal(made.created, true);
-  assert.deepEqual(made.player, { id: UID, name: '林', balance: 1000 });
+  assert.deepEqual(made.player, { id: UID, name: '林', balance: 3000 });
   assert.notEqual(players(db)[0].token_hash, TOKEN);
   assert.equal(await getPlayer(db, UID, OTHER), null);
-  const row = { id: UID, name: '林', balance: 1000, table: 0, at: '', old: false };
+  const row = { id: UID, name: '林', balance: 3000, table: 0, at: '', old: false };
   assert.deepEqual(await getPlayer(db, UID, TOKEN), row);
   db.sql.prepare("UPDATE players SET table_chips = 412, table_at = '2/5'").run(); // left on a table: the lobby offers the way back
   assert.deepEqual(await getPlayer(db, UID, TOKEN), { ...row, table: 412, at: '2/5' });
@@ -49,7 +50,7 @@ test('a name has to be text', async () => {
   assert.equal(players(db).length, 0);
 });
 
-test('a new player gets one completed 1,000 cash row from the bank', async () => {
+test('a new player gets one completed 3,000 cash row from the bank', async () => {
   const db = fakeD1();
   await setPlayer(db, UID, TOKEN, '林');
   const rows = db.rows('SELECT * FROM transactions');
@@ -57,12 +58,61 @@ test('a new player gets one completed 1,000 cash row from the bank', async () =>
   const r = rows[0];
   assert.deepEqual(
     [r.sender_id, r.receiver_id, r.asset, r.amount, r.status, r.remarks],
-    ['ubank', UID, 1, 1000, 'completed', 'Money for the day.'],
+    ['ubank', UID, 1, 3000, 'completed', 'Money for the day.'],
   );
   assert.equal(r.ref, r.id);
   assert.ok(r.created_at > 0 && r.completed_at === r.created_at);
   await setPlayer(db, UID, TOKEN, '梅');
   assert.equal(db.rows('SELECT * FROM transactions').length, 1);
+});
+
+test('the day 1,000 becomes 3,000: whoever is playing gets the rest, the saved bests go up by as much, the books balance', async () => {
+  const db = fakeD1('0010'),
+    at = Date.now();
+  await seedBots(db);
+  const cash = (id, from, to, amount, prev, status = 'completed') =>
+    `('${id}', '${id}', '${from}', '${to}', 1, ${amount}, '${status}', NULL, ${at}, ${at}, ${prev})`;
+  db.sql.exec(`INSERT INTO players (id, name, balance, table_chips, table_at, is_previous_day) VALUES
+      ('utoday0000000001', 'A', 1000, 0, '', 0), ('utoday0000000002', 'B', 340, 200, '1/2', 0), ('uclosing00000003', 'C', 1700, 0, '', 1);
+    INSERT INTO transactions (id, ref, sender_id, receiver_id, asset, amount, status, remarks, created_at, completed_at, is_previous_day) VALUES
+      ${cash('t1', 'ubank', 'utoday0000000001', 1000, 0)}, ${cash('t2', 'ubank', 'utoday0000000002', 1000, 0)},
+      ${cash('t3', 'utoday0000000002', 'ubank', 660, 0)}, ${cash('t4', 'utoday0000000002', 'ubank', 200, 0, 'cancelled')},
+      ${cash('t5', 'ubank', 'uclosing00000003', 1000, 1)}, ${cash('t6', 'ubank', 'uclosing00000003', 700, 1)};
+    INSERT INTO leaderboard (period, player_id, name, is_bot, balance, day) VALUES
+      ('yesterday', 'ubot000000000joe', '🤖 Joe', 1, 3005, '2026-12-22'), ('all_time', 'uold', 'D', 0, 7040, '2026-12-01');`);
+  const bots = db.rows('SELECT id, balance FROM players WHERE is_bot = 1');
+  db.migrate();
+  assert.deepEqual(
+    db
+      .rows('SELECT name, balance, table_chips FROM players WHERE is_bot = 0 ORDER BY name')
+      .map(Object.values),
+    [
+      ['A', 3000, 0],
+      ['B', 2340, 200],
+      ['C', 3700, 0],
+    ],
+  );
+  assert.deepEqual(db.rows('SELECT id, balance FROM players WHERE is_bot = 1'), bots);
+  assert.deepEqual(db.rows('SELECT balance FROM leaderboard ORDER BY balance').map(Object.values), [
+    [5005],
+    [9040],
+  ]);
+  const given = db.rows('SELECT * FROM transactions WHERE amount = 2000 ORDER BY receiver_id');
+  assert.deepEqual(
+    given.map(r => [r.receiver_id, r.sender_id, r.asset, r.status, r.remarks, r.is_previous_day]),
+    [
+      ['uclosing00000003', 'ubank', 1, 'completed', 'Money for the day.', 1],
+      ['utoday0000000001', 'ubank', 1, 'completed', 'Money for the day.', 0],
+      ['utoday0000000002', 'ubank', 1, 'completed', 'Money for the day.', 0],
+    ],
+  );
+  const { now } = db.rows("SELECT strftime('%s', 'now') * 1000 AS now")[0]; // the database's own clock
+  for (const r of given) {
+    assert.match(r.id, /^t[a-z0-9]{15}$/);
+    assert.equal(r.ref, r.id);
+    assert.ok(now - r.created_at < 60000 && r.completed_at === r.created_at);
+  }
+  assert.deepEqual(await checkBooks(db), { fixed: [], pots: [], stale: 0, stats: [] });
 });
 
 test('a new player cannot start with #', async () => {
@@ -115,7 +165,7 @@ test('the worker get and set routes talk to the database', async () => {
     );
   const made = await (await send('/player/set', { uid: UID, token: TOKEN, name: '林' })).json();
   assert.equal(made.created, true);
-  assert.equal(made.player.balance, 1000);
+  assert.equal(made.player.balance, 3000);
   assert.equal(made.player.token_hash, undefined);
   const missed = await (await send('/player/get', { uid: UID, token: OTHER })).json();
   assert.equal(missed.player, null);

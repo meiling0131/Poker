@@ -46,7 +46,9 @@ const {
 const { joinTable } = await import('../js/online.js');
 const { setBrain } = await import('../js/engine.js');
 const { M, view } = await import('../js/state.js');
-const { applyPreset } = await import('../js/settings.js');
+const { adoptStake, applyPreset, switchRule } = await import('../js/settings.js');
+const { adjustMoney, runBuyIn, topUp } = await import('../js/actions.js');
+const { freshHuman } = await import('../js/table.js');
 view.askName = () => {
   page.asked++;
 };
@@ -327,6 +329,45 @@ test("a page that slept through the night: yesterday's player is gone, so it sta
   assert.equal(localStorage.getItem('poker.uid'), null);
 });
 
+test('the squid game: a seat costs three times as much, and between two rounds 补满 asks for what the stack lacks', async () => {
+  row.balance = 3000;
+  switchRule('squid');
+  await open();
+  enterBots('normal');
+  await settle();
+  const bought = () => sockets[0].sent.filter(m => m.t === 'money').map(m => m.delta),
+    me = freshHuman(ME),
+    table = {
+      v: 6,
+      mode: 'bots',
+      realMoney: true,
+      rules: { squid: true },
+      stakes: { sb: 1, bb: 2 },
+      kicked: {},
+    };
+  assert.match(sockets[0].url, /squid=1/);
+  // every drawing of the table does this (js/ui/render.js)
+  const hear = async (rev, S) => {
+    sockets[0].hear({ t: 'table', rev, S });
+    await settle();
+    adoptStake();
+    runBuyIn();
+    advance(0);
+  };
+  sockets[0].up({ join: true });
+  await settle();
+  await hear(2, { ...table, street: 'idle', seats: [me] });
+  assert.deepEqual(bought(), [600]);
+  const round = { round: 1, total: 11, left: 0, more: 0, got: {}, last: null, over: true, msg: [], due: {} },
+    after = { ...table, hand: 9, street: 'done', squid: round, seats: [{ ...me, stack: 360 }] };
+  await hear(3, after);
+  for (const n of [239, 241, topUp()]) adjustMoney(n);
+  assert.deepEqual(bought(), [600, 240], 'that much and nothing else');
+  await hear(4, { ...after, squid: { ...round, over: false } });
+  adjustMoney(240);
+  assert.deepEqual(bought(), [600, 240], 'not during a round');
+  switchRule('squid');
+});
 test('getting up waits for the chips, and its time limit never closes the next table', async () => {
   await open();
   enterBots('normal');

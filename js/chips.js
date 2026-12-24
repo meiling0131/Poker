@@ -186,7 +186,7 @@ export function addBought(p, amt) {
   const empty = p.stack <= 0;
   p.stack += amt;
   if (empty) p.chips = tidyTarget(amt);
-  else cadd(p.chips, fewest(amt));
+  else ownChips(cadd(p.chips, fewest(amt)));
 }
 export function tidyChips(p) {
   const t = tidied(p.chips);

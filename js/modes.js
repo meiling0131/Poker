@@ -16,7 +16,16 @@ import {
 } from './net.js';
 import { dayIsOver, fetchPlayer, forgetIdentity } from './player.js';
 import { commit, leaveTable, normRoom, startOnline } from './online.js';
-import { PLAY_MODE, PRESET, PRESETS, RULES, applyPreset, loadStake, setPLAY_MODE } from './settings.js';
+import {
+  PLAY_MODE,
+  PRESET,
+  PRESETS,
+  RULES,
+  adoptStake,
+  applyPreset,
+  loadStake,
+  setPLAY_MODE,
+} from './settings.js';
 import {
   GEN,
   LOBBY,
@@ -184,6 +193,7 @@ export function enterBots(mode = PLAY_MODE, buy = true) {
   M.ready = true;
   newBotsTable();
   S.rules = { ...RULES };
+  adoptStake();
   commit();
   maybeStart();
 }
@@ -310,7 +320,7 @@ onServerError((code, room) => {
 const MONEY_ERR = {
   funds: N_('余额不足，金额已更新'),
   chips: N_('桌上筹码不足，金额已更新'),
-  amount: N_('金额必须是最低买入的整数倍'),
+  amount: N_('金额有变化，请再试一次'),
   identity: N_('账号不存在，请回大厅重新设置昵称'),
   left: N_('已离座，买入已取消'),
   offline: N_('暂时无法买入或取出'),

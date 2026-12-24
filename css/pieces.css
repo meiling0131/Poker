@@ -63,6 +63,9 @@
 /* and on a sheet of paper */
 .btn.main{background:var(--text);color:var(--paper)}
 .btn.main:disabled{background:var(--paper-3);color:var(--text-3)}
+/* why it cannot be pressed */
+.btn .cant{font-size:max(12px,.145rem);line-height:1.3;font-weight:400;color:var(--ink-2);white-space:normal;text-wrap:balance}
+.btn.main .cant{color:var(--text-2)}
 .btn.quiet{background:var(--paper-2);color:var(--text)}
 .btn.quiet:disabled{color:var(--text-3)}
 .btn.danger{background:var(--red);color:var(--on-red)}

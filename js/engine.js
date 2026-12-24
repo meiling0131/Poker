@@ -25,10 +25,10 @@ import {
   STREET_CN,
   dealTime,
 } from './config.js';
-import { commit, syncDoc } from './online.js';
+import { commit, inLine, syncDoc } from './online.js';
 import { BB, SB } from './settings.js';
 import { DECK, GEN, H, M, S, SEATDOCS, SPEED, TT, setDECK, setGEN, setH, setS, setTT } from './state.js';
-import { PLAYERS, ROUNDS, payFines, squidDeal, squidHandOver } from './squid.js';
+import { PLAYERS, ROUNDS, payFines, roundDue, squidDeal, squidHandOver } from './squid.js';
 import { loadMyStats, recordStats } from './stats.js';
 import {
   N,
@@ -166,15 +166,7 @@ export function applySeatChanges() {
     } else keep.push(p);
   });
   S.seats = keep;
-  const pend = Object.keys(SEATDOCS)
-    .filter(
-      u =>
-        SEATDOCS[u].join &&
-        (Number(SEATDOCS[u].buyN) || 0) > 0 &&
-        !isKicked(u) &&
-        !S.seats.some(p => p.uid === u),
-    )
-    .sort((a, b) => (SEATDOCS[a].t || 0) - (SEATDOCS[b].t || 0));
+  const pend = inLine();
   for (const u of pend) {
     if (S.seats.length >= ONLINE_MAX) break;
     const p = freshHuman(u);
@@ -241,6 +233,13 @@ function resetBots() {
   if (S.ledger.length > 300) S.ledger.length = 300;
   S.resetBots = false;
   log(`机器人重置为 ${fmt(BUY)}`, 'h');
+}
+// A new round of the squid game: every bot is back to a full buy-in, or whoever lost the last one could not stay in for
+// the squids of this one.
+function fillBots() {
+  const short = S.seats.filter(p => p.kind === 'bot' && p.stack < BUY);
+  for (const p of short) rebuy(p, BUY - p.stack, true);
+  if (short.length) log(`机器人补满到 ${fmt(BUY)}`, 'h');
 }
 // ---- 抓位, the straddle ----
 // Where it is on, whoever comes after the big blind may put in twice that before the cards are dealt. They then act last
@@ -314,6 +313,7 @@ async function startHandInner() {
     if (p.kind === 'bot' && p.stack === 0) rebuy(p); // at once
     ownChips(p.chips);
   });
+  if (roundDue()) fillBots();
   const elig = P.map((p, i) => i).filter(i => plays(P[i]));
   S.board = [];
   S.board2 = null;

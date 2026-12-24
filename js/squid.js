@@ -78,6 +78,8 @@ export function payFines() {
 }
 
 // ---- a round ----
+// The next hand begins one. Its bots come to it with a full buy-in (engine.js), and a person may (actions.js topUp).
+export const roundDue = () => !!S.rules?.squid && (!S.squid || S.squid.over);
 // A hand is dealt. Everyone in it takes part: whoever comes in the middle of a round brings one more squid.
 export function squidDeal() {
   const was = S.squid,

@@ -7,7 +7,7 @@ import { advance, runNextTimer, virtualNow } from '../tools/headless.js';
 import { fakeCtx, lastSocket, settle, tokenOf } from './fake-room.js';
 
 const { Room, AWAY_MS } = await import('../server/room.js');
-const { BETTING } = await import('../js/config.js');
+const { BETTING, START_CASH: START } = await import('../js/config.js');
 const { fakeD1 } = await import('./fake-d1.js');
 const { setPlayer } = await import('../server/player.js');
 
@@ -168,7 +168,7 @@ test('away too long in a friends room: the seat is given up and the stack goes b
   await r.alarm();
   await settle(r);
   assert.equal(seatOf(r, b), undefined);
-  assert.equal(balance(db, b), 800 + r.c.S.book[b].out, 'the stack came home');
+  assert.equal(balance(db, b), START - 200 + r.c.S.book[b].out, 'the stack came home');
   assert.ok(!r.c.S.away[b]);
 });
 
@@ -238,7 +238,7 @@ test('a made-up token cannot open or reserve somebody else’s table', async () 
   );
   assert.ok(!r.c.S, 'no table was opened in their name');
   const me = await open(r, '/solo', uid, q);
-  assert.equal(me.ws.last('money').balance, 1000, 'the owner is let in');
+  assert.equal(me.ws.last('money').balance, START, 'the owner is let in');
 });
 
 test('a seat already bound to the wrong token goes back to its owner, and the stranger is hung up on', async () => {

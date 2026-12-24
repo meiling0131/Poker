@@ -1,8 +1,9 @@
 // How the bots do in the squid game (js/squid.js), over whole rounds:
 //   node tools/bench/squid.js <folder> [tables] [--straddle] [--no-squid]
-// Seven bots at a table (in your seat a second Turing) play two rounds from 100 big blinds each. Three or four of them
-// are today's, the others the older ones of the folder (freeze.js); then the same table is played once more the other way
-// round. Without squids it is ten hands, always from 100 big blinds. Every number is given with its 95% range.
+// Seven bots at a table (in your seat a second Turing) play two rounds, each from the buy-in of the squid game, 300 big
+// blinds. Three or four of them are today's, the others the older ones of the folder (freeze.js); then the same table is
+// played once more the other way round. Without squids it is ten hands, always from 100. Every number is given with its
+// 95% range.
 import { availableParallelism } from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +27,9 @@ if (part) {
     { runNextTimer } = await import('../headless.js'),
     { castStraddle, castVote, doAction, proceed, setBrain, startHand } = await import('../../js/engine.js'),
     { enterBots } = await import('../../js/modes.js'),
+    { adoptStake } = await import('../../js/settings.js'),
     { tidyTarget } = await import('../../js/chips.js'),
+    config = await import('../../js/config.js'),
     fresh = await brain('now'),
     older = await brain(folder),
     { bookKey } = table,
@@ -43,6 +46,7 @@ if (part) {
       turn = {};
     let hand = 0;
     S.rules = rules;
+    adoptStake();
     const decide = (p, i) => {
       const k = bookKey(p);
       DECIDE.seed(session, hand, Object.keys(S.book).indexOf(k), (turn[k] = (turn[k] || 0) + 1));
@@ -54,7 +58,7 @@ if (part) {
       hand++;
       if (!S.squid || S.squid.over)
         for (const p of S.seats)
-          Object.assign(p, { stack: 100 * BB, chips: tidyTarget(100 * BB), qBuy: 0, qCash: 0 });
+          Object.assign(p, { stack: config.BUY, chips: tidyTarget(config.BUY), qBuy: 0, qCash: 0 });
       const you = S.seats.find(p => p.kind === 'human');
       if (!you.stack) you.qBuy = 1;
       const before = new Map(S.seats.map(p => [p, has(p)]));

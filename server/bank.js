@@ -1,8 +1,9 @@
 // Real money in D1: the day's starting cash, buy-ins and cash-outs. transactions is the source of truth;
 // players.balance changes in the same batch as each completed cash row.
 // The bank's supply is unlimited: it has no players row and its side of a movement is never checked.
+import { START_CASH } from '../js/config.js';
+
 export const BANK = 'ubank';
-export const START_CASH = 1000;
 const CHIPS = 0,
   CASH = 1;
 const ALPHA = 'abcdefghijklmnopqrstuvwxyz0123456789';

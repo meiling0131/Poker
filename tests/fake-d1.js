@@ -1,15 +1,20 @@
 // A D1 stand-in over node:sqlite with the real migrations applied. batch() is one transaction, like D1.
+// upTo: only as far as this one ('0010'), as the database was before the others; migrate() then applies those.
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 
 const DIR = new URL('../migrations/', import.meta.url);
 
-export function fakeD1() {
-  const sql = new DatabaseSync(':memory:');
-  for (const f of readdirSync(DIR)
-    .filter(n => n.endsWith('.sql'))
-    .sort())
-    sql.exec(readFileSync(new URL(f, DIR), 'utf8'));
+export function fakeD1(upTo = '9999') {
+  const sql = new DatabaseSync(':memory:'),
+    files = readdirSync(DIR)
+      .filter(n => n.endsWith('.sql'))
+      .sort();
+  const migrate = (last = '9999') => {
+    while (files.length && files[0].slice(0, 4) <= last)
+      sql.exec(readFileSync(new URL(files.shift(), DIR), 'utf8'));
+  };
+  migrate(upTo);
   const exec = (q, args, how) => {
     const st = sql.prepare(q);
     if (how === 'first') return st.get(...args) ?? null;
@@ -19,6 +24,7 @@ export function fakeD1() {
   };
   const db = {
     sql,
+    migrate,
     prepare(q) {
       const stmt = {
         args: [],

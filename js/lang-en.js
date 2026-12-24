@@ -25,7 +25,9 @@ export const EN = {
   '桌上筹码 {n}': '{n} on the table',
   正在取回: 'Bringing them back',
   取回筹码: 'Bring the chips back',
+  '余额不足 {n}': 'Your balance is under {n}.',
   '余额不足 {n}，请选更低的盲注': 'Your balance is under {n}. Choose lower blinds.',
+  '余额不足 {n}，可以关掉鱿鱼游戏': 'Your balance is under {n}. You can turn the squid game off.',
   '{sb}/{bb} 桌上的 {n} 会先退回余额': 'The {n} at {sb}/{bb} comes back to your balance first',
   '房间 {code} 桌上的 {n} 会先退回余额': 'The {n} in room {code} comes back to your balance first',
   单挑: 'Heads-up',
@@ -124,8 +126,8 @@ export const EN = {
 
   // ---- about
   余额: 'Balance',
-  '每天 1,000 筹码。美东时间零点重置，昵称也需要重新设置。':
-    '1,000 chips a day. It resets at midnight US Eastern, and you choose a name again.',
+  '每天 3,000 筹码。美东时间零点重置，昵称也需要重新设置。':
+    '3,000 chips a day. It resets at midnight US Eastern, and you choose a name again.',
   常规桌: 'Regular tables',
   '盲注 1/2、2/5、5/10，和六个机器人同桌。买入、下注和输赢由服务器记录，计入排行榜。':
     'Blinds of 1/2, 2/5 or 5/10, with six bots. The server keeps every buy-in, bet and result, and they count for the leaderboard.',
@@ -196,7 +198,7 @@ export const EN = {
   这个房间需要密码: 'This room needs a password',
   '余额不足，金额已更新': 'Not enough balance. The figure has been updated.',
   '桌上筹码不足，金额已更新': 'Not enough chips on the table. The figure has been updated.',
-  金额必须是最低买入的整数倍: 'The amount must be a multiple of the minimum buy-in',
+  '金额有变化，请再试一次': 'The amount has changed. Please try again',
   '账号不存在，请回大厅重新设置昵称': 'No such account. Choose a name again in the lobby.',
   '已离座，买入已取消': 'You left the seat, so the buy-in was cancelled',
   暂时无法买入或取出: "Buying in and cashing out aren't available for now",
@@ -246,6 +248,8 @@ export const EN = {
     'A squid is worth one big blind. With 3 or more each is worth 2, from 5 on 4, from 7 on 8 and from 9 on 16.',
   '没抢到就离开，也要先付钱。满三人才开始，两轮后重新抽座位。':
     'Leaving without a squid costs the same. It takes three players, and after two rounds new seats are drawn.',
+  '带入是平时的 3 倍。每轮开始前，机器人会补满到这个数，你也可以。':
+    'The buy-in is three times the usual. Before each round the bots top up to it, and so can you.',
   这轮鱿鱼还没抢完: 'The squid round is still on',
   '你还没抢到鱿鱼，离开要先付 {n}。': 'You have no squid yet, so leaving costs {n}.',
   '付 {n} 并离开': 'Pay {n} and leave',
@@ -322,6 +326,8 @@ export const EN = {
   '筹码 {n}，买入或取出': '{n} in chips, buy in or cash out',
   拖动买入或取出: 'Drag to buy in or cash out',
   买入: 'Buy in',
+  补满: 'Top up',
+  已补满: 'Topped up',
   其他金额: 'Other amount',
   '买入 {n}': 'Buy in {n}',
   '取出 {n}': 'Cash out {n}',
@@ -579,6 +585,7 @@ export const EN_RULES = [
   [/^(.+) 取出 ([\d,]+)$/, m => `${m[1]} cashes out ${m[2]}`],
   [/^(.+) 离桌带走 ([\d,]+)$/, m => `${m[1]} leaves with ${m[2]}`],
   [/^机器人重置为 ([\d,]+)$/, m => `The bots are back to ${m[1]} each`],
+  [/^机器人补满到 ([\d,]+)$/, m => `The bots top up to ${m[1]} each`],
   [/^(.+) 申请买入，等待房主同意$/, m => `${m[1]} asks to buy in, waiting for the host`],
   [/^房主同意了 (.+) 的买入$/, m => `The host lets ${m[1]} buy in`],
   [/^房主拒绝了 (.+) 的买入$/, m => `The host declines ${m[1]}'s buy-in`],

@@ -8,6 +8,7 @@ import { fakeCtx, settle } from './fake-room.js';
 import { cards } from './helpers.js';
 import {
   Room,
+  START,
   allIn,
   balance,
   database,
@@ -32,7 +33,7 @@ test('leaving while the cards of an all-in come: the pot is paid once', async ()
   await settle(r);
   for (let i = 0; i < 6; i++) runNextTimer();
   await settle(r);
-  assert.equal(money(db, r, uids), 2000);
+  assert.equal(money(db, r, uids), 2 * START);
   assert.equal(seatOf(r, uids[0]).stack, 400);
   assert.equal(db.rows(`SELECT hands FROM stats WHERE player_id = '${uids[0]}'`)[0].hands, 1);
 });
@@ -56,7 +57,7 @@ test('all in, and the page is closed: the lobby still knows what they had before
   const before = uids.map(uid => seatOf(r, uid).stack);
   allIn(r, people);
   r.webSocketClose(people[1].ws);
-  seatOf(r, uids[2]).qBuy = 1; // paid for as the hand was dealt: held back for the next one
+  seatOf(r, uids[2]).moneyWait = 200; // paid for as the hand was dealt: held back for the next one
   before[2] += 200;
   await settle(r); // the hand before is only written now
   assert.deepEqual(
@@ -95,7 +96,7 @@ test('nothing left here, and chips at another table by now: they stay as that ta
 test('the owner removes someone who is all in: the hand is still theirs to win', async () => {
   const uids = ids('ab');
   const ends = new Set();
-  for (let n = 0; n < 60 && !(ends.has(1200) && ends.has(800)); n++) {
+  for (let n = 0; n < 60 && !(ends.has(START + 200) && ends.has(START - 200)); n++) {
     const { db, r, people } = await room(uids);
     allIn(r, people);
     people[0].send({ t: 'cmd', name: 'kick', args: [uids[1]] });
@@ -103,11 +104,11 @@ test('the owner removes someone who is all in: the hand is still theirs to win',
     play(r, people, S => S.street === 'done');
     await settle(r);
     assert.ok(!seatOf(r, uids[1]), 'out once the hand is over');
-    assert.equal(money(db, r, uids), 2000);
+    assert.equal(money(db, r, uids), 2 * START);
     assert.equal(player(db, uids[1]).table_chips, 0, 'won or lost, nothing is left here');
     ends.add(balance(db, uids[1]));
   }
-  assert.ok(ends.has(1200), 'and what they win goes home with them');
+  assert.ok(ends.has(START + 200), 'and what they win goes home with them');
 });
 
 test('the owner removes someone on their turn: folded, and the rest of the stack goes home', async () => {
@@ -120,7 +121,7 @@ test('the owner removes someone on their turn: folded, and the rest of the stack
   people[0].send({ t: 'cmd', name: 'kick', args: [uids[1]] });
   await settle(r);
   assert.ok(seatOf(r, uids[1]).folded);
-  assert.equal(balance(db, uids[1]), 800 + stack);
+  assert.equal(balance(db, uids[1]), START - 200 + stack);
 });
 
 test('removed while away, then let back in: no seat and no chips without a new buy-in', async () => {
@@ -135,7 +136,7 @@ test('removed while away, then let back in: no seat and no chips without a new b
   play(r, [people[0], people[2]], S => S.hand === 2 && dealt(S));
   await settle(r);
   assert.ok(!seatOf(r, uids[1]));
-  assert.equal(money(db, r, uids), 3000);
+  assert.equal(money(db, r, uids), 3 * START);
 });
 
 test('removed in the middle of a hand, asks to sit down again, and is let back in: no chips without a new buy-in', async () => {
@@ -152,7 +153,7 @@ test('removed in the middle of a hand, asks to sit down again, and is let back i
   play(r, people, S => S.hand === 2 && dealt(S));
   await settle(r);
   assert.ok(!seatOf(r, uids[1]), 'the last buy-in went home with the last seat');
-  assert.equal(money(db, r, uids), 3000);
+  assert.equal(money(db, r, uids), 3 * START);
 });
 
 test('the dealer gets up: the button goes to the next player, not back to somebody who has had it', async () => {
@@ -214,7 +215,7 @@ test('leaving before the first buy-in has been checked: nothing is bought', asyn
   p.send({ t: 'leave' });
   await settle(r);
   assert.equal(seatOf(r, uid).stack, 0);
-  assert.equal(balance(db, uid), 1000);
+  assert.equal(balance(db, uid), START);
 });
 
 test('leaving with a buy-in still held back for the next hand: it goes home too', async () => {
@@ -227,12 +228,12 @@ test('leaving with a buy-in still held back for the next hand: it goes home too'
     if (r.c.S.street === 'done') p.send({ t: 'cmd', name: 'next', args: [] });
     runNextTimer();
   }
-  seatOf(r, uid).qBuy = 1; // paid for as the hand was dealt
+  seatOf(r, uid).moneyWait = 200; // paid for as the hand was dealt
   db.sql.prepare('UPDATE players SET balance = balance - 200 WHERE id = ?').run(uid);
   const before = balance(db, uid),
     { stack } = seatOf(r, uid);
   p.send({ t: 'leave' });
   await settle(r);
-  assert.equal(seatOf(r, uid).qBuy, 0);
+  assert.equal(seatOf(r, uid).moneyWait, 0);
   assert.equal(balance(db, uid), before + stack + 200);
 });

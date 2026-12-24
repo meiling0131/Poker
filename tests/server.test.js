@@ -8,7 +8,7 @@ import { fakeCtx, lastSocket, settle, tokenOf } from './fake-room.js';
 
 const { Room } = await import('../server/room.js');
 const { Lobby } = await import('../server/lobby.js');
-const { BETTING } = await import('../js/config.js');
+const { BETTING, START_CASH: START } = await import('../js/config.js');
 const { csum } = await import('../js/chips.js');
 
 async function connect(room, code, uid, create, pw = '', more = '') {
@@ -437,7 +437,7 @@ async function realSolo(uid, sb = 1, bb = 2) {
 test('real money: the balance comes from D1, and the browser cannot add chips with its counters', async () => {
   const uid = 'ureal00000000001';
   const t = await realSolo(uid);
-  assert.deepEqual(t.ws.last('money'), { t: 'money', ok: true, balance: 1000 });
+  assert.deepEqual(t.ws.last('money'), { t: 'money', ok: true, balance: START });
   t.send({ t: 'seat', op: 'set', data: { name: '林', join: true, buyN: 9, cashN: 0 } });
   t.send({ t: 'seat', op: 'update', data: { buyN: 50 } });
   assert.equal(t.me().stack, 0, 'buyN from the browser is ignored');
@@ -449,7 +449,7 @@ test('real money: buy-ins and cash-outs move cash and chips together; a first bu
   const t = await realSolo(uid);
   const got = await t.money(400);
   assert.equal(got.ok, true);
-  assert.equal(got.balance, 600);
+  assert.equal(got.balance, START - 400);
   assert.equal(got.done, 400);
   assert.equal(t.me().stack, 400);
   assert.deepEqual(
@@ -457,7 +457,7 @@ test('real money: buy-ins and cash-outs move cash and chips together; a first bu
     { 1: 10, 5: 6, 10: 6, 25: 12 },
     'an empty seat buys in as 白10 红6 蓝6 and the rest in 25s',
   );
-  assert.equal(balance(t.db, uid), 600);
+  assert.equal(balance(t.db, uid), START - 400);
   await t.money(200);
   assert.deepEqual(
     { ...t.me().chips },
@@ -467,7 +467,7 @@ test('real money: buy-ins and cash-outs move cash and chips together; a first bu
   await t.money(-200);
   const out = await t.money(-200);
   assert.equal(out.ok, true);
-  assert.equal(out.balance, 800);
+  assert.equal(out.balance, START - 200);
   assert.equal(t.me().stack, 200);
   const rows = t.db.rows('SELECT * FROM transactions WHERE remarks IS NULL ORDER BY created_at');
   assert.equal(rows.length, 8);
@@ -480,10 +480,11 @@ test('real money: a request the database cannot cover is refused with a code and
   const uid = 'ureal00000000003';
   const t = await realSolo(uid);
   await t.money(200);
-  assert.deepEqual(await t.money(-400), { t: 'money', ok: false, code: 'chips', balance: 800, stack: 200 });
+  const had = { balance: START - 200, stack: 200 };
+  assert.deepEqual(await t.money(-400), { t: 'money', ok: false, code: 'chips', ...had });
   assert.equal((await t.money(-100)).code, 'amount');
-  assert.equal((await t.money(1000)).code, 'funds');
-  t.db.sql.prepare('UPDATE players SET balance = 20 WHERE id = ?').run(uid); // the browser still thinks 800
+  assert.equal((await t.money(START)).code, 'funds');
+  t.db.sql.prepare('UPDATE players SET balance = 20 WHERE id = ?').run(uid); // the browser still thinks there is more
   assert.deepEqual(await t.money(200), { t: 'money', ok: false, code: 'funds', balance: 20, stack: 200 });
   assert.equal(t.me().stack, 200);
   assert.equal(t.db.rows("SELECT * FROM transactions WHERE status = 'pending'").length, 0);
@@ -501,7 +502,7 @@ test('real money: a request during a hand waits for the hand to end, and a newer
   assert.equal(t.me().moneyReq, 400);
   assert.equal(t.db.rows("SELECT * FROM transactions WHERE status = 'cancelled'").length, 2);
   assert.equal(t.db.rows("SELECT * FROM transactions WHERE status = 'pending'").length, 2);
-  assert.equal(balance(t.db, uid), 600, 'nothing moves mid-hand');
+  assert.equal(balance(t.db, uid), START - 400, 'nothing moves mid-hand');
   for (let guard = 0; guard < 5000 && !['done', 'idle'].includes(t.r.c.S.street); guard++) {
     const live = t.ws.last('table')?.S;
     if (live && BETTING.includes(live.street) && live.actor >= 0 && live.seats[live.actor].uid === uid) {
@@ -516,7 +517,7 @@ test('real money: a request during a hand waits for the hand to end, and a newer
     runNextTimer();
   }
   await settle(t.r);
-  assert.equal(balance(t.db, uid), 200);
+  assert.equal(balance(t.db, uid), START - 800);
   assert.equal(t.me().moneyReq || 0, 0);
   assert.equal(t.db.rows("SELECT * FROM transactions WHERE status = 'pending'").length, 0);
   ledgerMatches(t.db, uid);
@@ -551,7 +552,7 @@ test('real money: an online player who leaves takes the stack home to the balanc
     r.c.S.seats.map(p => p.stack),
     [400, 400],
   );
-  assert.equal(balance(db, a), 600);
+  assert.equal(balance(db, a), START - 400);
   pb.send({ t: 'leave' });
   for (let i = 0; i < 400 && r.c.S.seats.some(p => p.uid === b); i++) {
     if (!playTurns([pa])) if (!runNextTimer()) break;
@@ -559,7 +560,7 @@ test('real money: an online player who leaves takes the stack home to the balanc
   assert.ok(!r.c.S.seats.some(p => p.uid === b), 'left the table');
   await settle(r);
   const home = r.c.S.book[b].out;
-  assert.equal(balance(db, b), 600 + home);
+  assert.equal(balance(db, b), START - 400 + home);
   ledgerMatches(db, a);
   ledgerMatches(db, b);
 });
@@ -585,8 +586,8 @@ test('real money: cash paid while waiting for a seat goes back if the player is 
   sb({ t: 'money', delta: 200 });
   await settle(r);
   assert.ok(!r.c.S.seats.some(p => p.uid === b));
-  assert.equal(balance(db, b), 1000, 'the 200 came back');
-  assert.equal(r.c.SEATDOCS[b].buyN, 0);
+  assert.equal(balance(db, b), START, 'the 200 came back');
+  assert.ok(!r.c.SEATDOCS[b].paid);
   ledgerMatches(db, b);
 });
 
@@ -620,13 +621,13 @@ test('real money: a player who has folded can buy in and cash out at once, witho
   await settle(t.r);
   assert.ok(t.me().folded);
   assert.ok(BETTING.includes(t.r.c.S.street), 'the hand is still going');
-  assert.equal(balance(t.db, uid), 400, 'the waiting buy-in ran on the fold');
+  assert.equal(balance(t.db, uid), START - 600, 'the waiting buy-in ran on the fold');
   const stack = t.me().stack;
   const out = await t.money(-200);
   assert.equal(out.ok, true);
   assert.ok(!out.pending);
   assert.equal(t.me().stack, stack - 200);
-  assert.equal(balance(t.db, uid), 600);
+  assert.equal(balance(t.db, uid), START - 400);
   ledgerMatches(t.db, uid);
 });
 
@@ -637,7 +638,7 @@ test('real money: a room that lost its memory (hibernation) checks the account a
   const got = await t.money(200);
   assert.equal(got.ok, true);
   assert.equal(got.done, 200);
-  assert.equal(balance(t.db, uid), 800);
+  assert.equal(balance(t.db, uid), START - 200);
 });
 
 test('real money: each stake checks against its own minimum buy-in', async () => {
@@ -652,7 +653,7 @@ test('real money: each stake checks against its own minimum buy-in', async () =>
     const got = await t.money(buy);
     assert.equal(got.ok, true, `${sb}/${bb} takes ${buy}`);
     assert.equal(t.me().stack, buy);
-    assert.equal(balance(t.db, uid), 1000 - buy);
+    assert.equal(balance(t.db, uid), START - buy);
     ledgerMatches(t.db, uid);
   }
 });
@@ -689,10 +690,10 @@ test('real money: 离开牌桌 folds a player still in the hand and takes the re
   await settle(t.r);
   assert.ok(t.me().folded, 'folded');
   assert.equal(t.me().stack, 0);
-  assert.equal(balance(t.db, uid), 1000 - inPot, 'only the chips already in the pot are lost');
+  assert.equal(balance(t.db, uid), START - inPot, 'only the chips already in the pot are lost');
   const reply = t.ws.last('money');
   assert.equal(reply.left, true);
-  assert.equal(reply.balance, 1000 - inPot);
+  assert.equal(reply.balance, START - inPot);
   ledgerMatches(t.db, uid);
 });
 
@@ -756,7 +757,7 @@ test("real money: every bet and payout is written under the hand's game_id, and 
     const who = p.kind === 'bot' ? `${p.id}@${uid}:1/2` : p.uid;
     assert.equal(chipsOf(t.db, who), p.stack, `${who} has its stack in D1`);
   }
-  assert.equal(balance(t.db, 'ubot000000000joe'), 1000, "a bot's own balance does not move");
+  assert.equal(balance(t.db, 'ubot000000000joe'), START, "a bot's own balance does not move");
   ledgerMatches(t.db, uid);
   // games: one row per seat dealt in, under the same game_id as the hand's chips; bots under their own id
   const rows = t.db.rows('SELECT * FROM games');
@@ -1022,8 +1023,8 @@ test('books: a drifted balance is set back, a pot still holding chips is reporte
   ins.run('t5', 't5', b, 'ubank', 1, 200, 'pending', null, now - STALE_MS - 1, null);
   ins.run('t6', 't6', b, 'ubank', 1, 200, 'pending', null, now, null);
   const got = await checkBooks(db, now);
-  assert.deepEqual(got.fixed, [{ id: a, was: 1234, now: 1000 }]);
-  assert.equal(balance(db, a), 1000);
+  assert.deepEqual(got.fixed, [{ id: a, was: 1234, now: START }]);
+  assert.equal(balance(db, a), START);
   assert.deepEqual(
     got.pots.map(r => ({ ...r })),
     [{ game_id: 'gleak', left: 20 }],
@@ -1221,13 +1222,13 @@ test('lost buy and cash-out replies resume once after hibernation', async () => 
     if (cash) await t.money(400);
     loseResponse(t.db, 'balance=balance-', arrives);
     await t.money(cash ? -200 : 200);
-    assert.equal(balance(t.db, uid), arrives ? 800 : cash ? 600 : 1000);
+    assert.equal(balance(t.db, uid), START - (arrives ? 200 : cash ? 400 : 0));
     assert.ok(t.r.retry);
     // the stack as it is now, written down before the retry
     await setTableChips(t.db, [[uid, t.r.seatOf(uid).stack]], '1/2');
     const r = await wakeAndRetry(t);
     assert.equal(r.seatOf(uid).stack, 200);
-    assert.equal(balance(t.db, uid), 800);
+    assert.equal(balance(t.db, uid), START - 200);
     assert.equal(player(t.db, uid).table_chips, 200, `cash ${cash}, arrives ${arrives}`);
     assert.deepEqual(r.moves, {});
     ledgerMatches(t.db, uid);
@@ -1241,11 +1242,11 @@ test('lost leave reply retries one durable reference and never credits twice', a
   loseResponse(t.db, 'balance=balance+?, table_chips');
   t.send({ t: 'leave' });
   await settle(t.r);
-  assert.equal(balance(t.db, uid), 1000);
+  assert.equal(balance(t.db, uid), START);
   const ref = t.r.owed[0].ref;
   const restored = await wakeAndRetry(t);
   assert.equal(restored.owed.length, 0);
-  assert.equal(balance(t.db, uid), 1000);
+  assert.equal(balance(t.db, uid), START);
   assert.equal(t.db.sql.prepare('SELECT COUNT(*) n FROM transactions WHERE ref=?').get(ref).n, 2);
   ledgerMatches(t.db, uid);
 });
@@ -1356,12 +1357,12 @@ test('leave retries on alarms without a connected player or another turn', async
   for (const attempt of [1, 2]) {
     assert.equal(t.r.retry.attempt, attempt);
     assert.equal(alarm, t.r.retry.at);
-    assert.equal(balance(t.db, uid), 800);
+    assert.equal(balance(t.db, uid), START - 200);
     t.r.retry.at = Date.now();
     await t.r.alarm();
   }
   assert.equal(t.r.retry, null);
   assert.equal(t.r.owed.length, 0);
-  assert.equal(balance(t.db, uid), 1000);
+  assert.equal(balance(t.db, uid), START);
   ledgerMatches(t.db, uid);
 });

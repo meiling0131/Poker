@@ -1,8 +1,7 @@
 // The six bots are players too, with fixed ids. Their players rows are never wiped at night and hold no money:
 // each table's copy of a bot buys its chips from the bank (server/room.js). Safe to run any number of times.
-import { BOT_PLAYERS, setBotNames } from '../js/config.js';
+import { BOT_PLAYERS, START_CASH, setBotNames } from '../js/config.js';
 import { easternDay } from '../js/util.js';
-import { START_CASH } from './bank.js';
 
 import { cacheFor } from './cache.js';
 

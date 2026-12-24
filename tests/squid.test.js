@@ -5,11 +5,14 @@ import { runNextTimer } from '../tools/headless.js';
 import { cards } from './helpers.js';
 import { act, deal } from './by-hand.js';
 const { enterBots } = await import('../js/modes.js');
+const { RULES } = await import('../js/settings.js');
 await import('../js/bots.js');
 const { castVote, doAction, proceed, startHand } = await import('../js/engine.js');
 const state = await import('../js/state.js');
 const { bookKey, myTurn, setOnChips } = await import('../js/table.js');
-const { csum } = await import('../js/chips.js');
+const { csum, tidyTarget } = await import('../js/chips.js');
+const config = await import('../js/config.js');
+const { adjustMoney, topUp } = await import('../js/actions.js');
 const { best7 } = await import('../js/cards.js');
 const { fineNow, leaveFine, nextPot, squidsOf, times, worth } = await import('../js/squid.js');
 
@@ -19,8 +22,8 @@ const total = () =>
 const bought = () => Object.values(S().book).reduce((a, b) => a + b.in - b.out, 0);
 function table(rules) {
   state.setSPEED(0);
+  Object.assign(RULES, { squid: false, straddle: false }, rules); // as the lobby has it
   enterBots('practice');
-  S().rules = rules;
   S().seats[0].qBuy = 1;
 }
 const mine = () => S().seats.find(p => p.kind === 'human');
@@ -153,6 +156,120 @@ test('a hundred hands: every squid is won, fines are paid in full, the books bal
 });
 
 // Everyone all in before the flop with these cards; the rest of the board comes once, or twice
+// whether a new round began with the hand just dealt, and what everyone sat down to it with
+const began = () => S().squid.left === S().squid.total && !S().squid.more;
+const stacks = () => S().seats.map(p => p.stack + (S().street === 'done' ? 0 : p.total));
+
+test('a round starts with every bot made up to a full buy-in; in the middle of one, and for you, nothing is', async () => {
+  table({ squid: true });
+  assert.equal(config.BUY, 600);
+  const added = {}; // what the server would write down for each bot
+  setOnChips((kind, p, amt) => {
+    if (kind === 'rebuy') added[p.id] = (added[p.id] || 0) + amt;
+  });
+  await nextHand();
+  assert.deepEqual(
+    stacks(),
+    S().seats.map(() => 600),
+  );
+  const seen = { up: 0, kept: 0, within: 0 };
+  for (let n = 0; n < 80; n++) {
+    await playOut();
+    const had = Object.fromEntries(S().seats.map(p => [bookKey(p), p.stack])),
+      over = S().squid.over;
+    S().log = [];
+    await nextHand();
+    assert.equal(began(), over);
+    const up = [];
+    for (const [i, p] of S().seats.entries()) {
+      const was = had[bookKey(p)],
+        now = stacks()[i];
+      if (p.kind === 'human') assert.equal(now, was || 600);
+      else if (!over) {
+        assert.equal(now, was || 600);
+        seen.within += was > 0 && was < 600;
+      } else {
+        assert.equal(now, Math.max(was, 600));
+        seen.kept += was > 600;
+        if (was < 600) up.push(p);
+      }
+    }
+    seen.up += up.length;
+    // said once, not once for every bot
+    assert.equal(S().log.filter(l => l.t === '机器人补满到 600').length, up.length ? 1 : 0);
+    assert.equal(total(), bought());
+  }
+  setOnChips(null);
+  assert.ok(seen.up > 5 && seen.kept > 5 && seen.within > 5, JSON.stringify(seen));
+  for (const p of S().seats) if (p.kind === 'bot') assert.equal(added[p.id], S().book[p.id].in);
+});
+
+test('between two rounds you can make your stack up to a full buy-in: what is missing, no more and no less', async () => {
+  const { M } = state;
+  table({ squid: true });
+  // so much in front of you, with the books to match
+  const have = n => {
+    S().book[bookKey(mine())].in += n - mine().stack;
+    Object.assign(mine(), { stack: n, chips: tidyTarget(n) });
+  };
+  await nextHand();
+  have(300);
+  assert.equal(topUp(), 0, 'not in a hand');
+  await playOut();
+  have(360);
+  S().squid.over = false;
+  assert.equal(topUp(), 0, 'nor between two hands of a round');
+  S().squid.over = true;
+  assert.equal(topUp(), 240);
+  for (const other of [100, 239, 241, -240]) adjustMoney(other);
+  assert.equal(mine().stack, 360);
+  const b = S().book[bookKey(mine())],
+    paid = b.in;
+  adjustMoney(topUp());
+  assert.deepEqual([mine().stack, csum(mine().chips), b.in - paid], [600, 600, 240]);
+  assert.deepEqual([S().ledger[0].kind, S().ledger[0].amt], ['buy', 240]);
+  assert.equal(total(), bought());
+  assert.equal(topUp(), 0, 'once');
+  have(840);
+  assert.equal(topUp(), 0, 'who has more keeps it');
+  have(0);
+  assert.equal(topUp(), 0, 'who has nothing buys in');
+  // at a table on the server it is paid for with the balance
+  have(360);
+  M.host = false;
+  M.player = { balance: 239 };
+  assert.equal(topUp(), 0);
+  M.player.balance = 240;
+  assert.equal(topUp(), 240);
+  mine().moneyReq = 240;
+  assert.equal(topUp(), 0, 'on its way');
+  mine().moneyReq = 0;
+  S().closing = true;
+  assert.equal(topUp(), 0, 'the last hand of the day has been played');
+  Object.assign(M, { host: true, player: null });
+  // no squid game, no rounds
+  table({});
+  await nextHand();
+  await playOut();
+  have(150);
+  assert.equal(topUp(), 0);
+});
+
+test('without the squid game a bot buys in again only when it has nothing left', async () => {
+  table({});
+  assert.equal(config.BUY, 200);
+  await nextHand();
+  let short = 0;
+  for (let n = 0; n < 30; n++) {
+    await playOut();
+    const had = S().seats.map(p => p.stack);
+    await nextHand();
+    for (const [i, now] of stacks().entries()) assert.equal(now, had[i] || 200);
+    short += had.filter(x => x > 0 && x < 200).length;
+  }
+  assert.ok(short > 5);
+});
+
 async function runOut(holes, boards, stacks = {}) {
   await deal({ squid: true }, { seats: holes.length, dealer: holes.length - 1, stacks });
   while (!S().runout) S().actor < 0 ? runNextTimer() : act('raise', 1e6);

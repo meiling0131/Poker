@@ -42,9 +42,15 @@ export function syncDoc(p) {
   // pull cumulative buy/cash counters from the player's own seat doc
   const d = SEATDOCS[p.uid];
   if (!d) return false;
-  const cap = S.realMoney ? Infinity : 50; // real counters are paid for on the server
-  const nb = Math.max(0, Math.min(cap, (Number(d.buyN) || 0) - p.seenB)),
-    nc = Math.max(0, Math.min(cap, (Number(d.cashN) || 0) - p.seenC));
+  if (d.paid) {
+    // on the server, while they waited for this seat (server/room.js); it takes no counters from anybody
+    p.moneyWait = (p.moneyWait || 0) + d.paid;
+    d.paid = 0;
+    applyMoney(p);
+    return true;
+  }
+  const nb = Math.max(0, Math.min(50, (Number(d.buyN) || 0) - p.seenB)),
+    nc = Math.max(0, Math.min(50, (Number(d.cashN) || 0) - p.seenC));
   const nt = (Number(d.tidyN) || 0) - (p.seenT || 0);
   if (nt > 0) {
     p.seenT = Number(d.tidyN);
@@ -54,7 +60,7 @@ export function syncDoc(p) {
   if (!nb && !nc) return false;
   // 联机：入座时的第一手自动生效，之后每次买入都要房主同意（房主自己除外）
   let ok = nb;
-  if (S.mode === 'online' && p.uid !== S.ownerUid && nb > 0 && !S.realMoney) {
+  if (S.mode === 'online' && p.uid !== S.ownerUid && nb > 0) {
     const first = p.seenB === 0 && !((S.book[p.uid] || {}).in > 0) ? 1 : 0;
     ok = first;
     p.askB = (p.askB || 0) + nb - first;
@@ -67,6 +73,14 @@ export function syncDoc(p) {
   applyMoney(p);
   return true;
 }
+// who has asked for a seat and brought something for it, in the order they came
+export const inLine = () =>
+  Object.keys(SEATDOCS)
+    .filter(u => {
+      const { join, paid, buyN } = SEATDOCS[u];
+      return join && (paid || Number(buyN)) > 0 && !isKicked(u) && !S.seats.some(p => p.uid === u);
+    })
+    .sort((a, b) => (SEATDOCS[a].t || 0) - (SEATDOCS[b].t || 0));
 // the table changed: redraw here; on the server that also sends it to everyone in the room
 export function commit() {
   S.updated = Date.now();
@@ -124,13 +138,7 @@ function onSeatDocs(snap) {
   if (!handLive()) {
     if (applySeatChanges()) changed = true;
   } else {
-    const pend = Object.keys(SEATDOCS).filter(
-      u =>
-        SEATDOCS[u].join &&
-        (Number(SEATDOCS[u].buyN) || 0) > 0 &&
-        !isKicked(u) &&
-        !S.seats.some(p => p.uid === u),
-    );
+    const pend = inLine();
     if (JSON.stringify(pend) !== JSON.stringify(S.pending)) {
       S.pending = pend;
       changed = true;

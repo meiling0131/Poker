@@ -12,7 +12,7 @@ Date.now = () => NOW;
 const ET = s => Date.parse(`${s}-04:00`);
 
 const { Room } = await import('../server/room.js');
-const { BETTING } = await import('../js/config.js');
+const { BETTING, START_CASH: START } = await import('../js/config.js');
 const { cancelHand } = await import('../js/engine.js');
 const { fakeD1 } = await import('./fake-d1.js');
 const { setPlayer, getPlayer } = await import('../server/player.js');
@@ -144,7 +144,7 @@ test('a night: tables close at 23:55, an overtime hand that finishes counts, one
   assert.ok(a.r.c.S.closed, 'A was between hands: the table closes at once');
   assert.ok(a.ws.last('closed'), 'and A is sent to the lobby');
   assert.equal(a.me().stack, 0);
-  assert.equal(balance(db, A), 600 + aStack, "A's stack went home");
+  assert.equal(balance(db, A), START - 400 + aStack, "A's stack went home");
   assert.ok(b.r.c.S.closing && !b.r.c.S.closed, 'B is mid-hand: the table is closing');
   b.send({ t: 'cmd', name: 'next', args: [] });
   assert.equal(
@@ -216,7 +216,7 @@ test('a night: tables close at 23:55, an overtime hand that finishes counts, one
     0,
     'every chip went back',
   );
-  assert.equal(balance(db, C), 600 + cBefore, 'C has their stack and their bets back');
+  assert.equal(balance(db, C), START - 400 + cBefore, 'C has their stack and their bets back');
 
   // 00:06: the books, the leaderboard, and the closing day's rows go
   const staged = rows(db, 'SELECT * FROM staging');
@@ -245,7 +245,7 @@ test('a night: tables close at 23:55, an overtime hand that finishes counts, one
     [N],
     "only the new day's player is left",
   );
-  assert.equal(balance(db, N), 800, "the new day's money is untouched: 1,000 less the 200 on the table");
+  assert.equal(balance(db, N), START - 200, "the new day's money is untouched, less the 200 on the table");
   assert.equal(rows(db, 'SELECT COUNT(*) AS n FROM transactions')[0].n, nTx, 'and so are its transactions');
   assert.ok(
     rows(db, 'SELECT COUNT(*) AS n FROM games WHERE is_previous_day = 0')[0].n > 0,
@@ -512,7 +512,7 @@ test('23:55 with somebody still waiting for a seat: what they paid goes home', a
   await r.alarm();
   await settle(r);
   assert.equal(r.c.S.seats.length, 0);
-  assert.deepEqual(uids.map(uid => balance(db, uid)), uids.map(() => 1000)); // prettier-ignore
+  assert.deepEqual(uids.map(uid => balance(db, uid)), uids.map(() => START)); // prettier-ignore
 });
 
 test('chips cashed out after 23:55, while the last hand is still going: they count for the best of the day', async () => {
@@ -546,11 +546,11 @@ test('chips cashed out after 23:55, while the last hand is still going: they cou
   p.send({ t: 'leave' });
   play(S => !S.seats.length);
   await settle(r);
-  assert.equal(balance(db, first.uid), 1500);
+  assert.equal(balance(db, first.uid), START + 500);
   NOW = ET('2026-10-30T00:06:00');
   await dayTick(db);
   assert.deepEqual(rows(db, "SELECT player_id, balance FROM leaderboard WHERE period = 'yesterday'"), [
-    { player_id: first.uid, balance: 1500 },
+    { player_id: first.uid, balance: START + 500 },
   ]);
 });
 
@@ -640,9 +640,9 @@ test('ties at the top: more money, then the bigger biggest win, then the higher 
     .run();
   db.sql
     .prepare(
-      "INSERT INTO leaderboard (period, player_id, name, balance, day, hands, hands_won, biggest_win_amount) VALUES ('all_time', 'uold', 'old', 1500, '2026-10-01', 10, 1, 500)",
+      "INSERT INTO leaderboard (period, player_id, name, balance, day, hands, hands_won, biggest_win_amount) VALUES ('all_time', 'uold', 'old', ?, '2026-10-01', 10, 1, 500)",
     )
-    .run();
+    .run(START + 500);
   // real hands (games rows behind the stats, or the books check would remove the stats): one win, one loss each
   const { gameStatements } = await import('../server/games.js');
   const hand = (id, won) => ({
@@ -678,7 +678,7 @@ test('ties at the top: more money, then the bigger biggest win, then the higher 
   await dayTick(db);
   NOW = ET('2026-10-16T00:06:00');
   const done = await dayTick(db);
-  assert.deepEqual(done[0][2].winner, { id: 'utie00000000000b', score: 1500 });
+  assert.deepEqual(done[0][2].winner, { id: 'utie00000000000b', score: START + 500 });
   assert.equal(done[0][2].tied, 2);
   const board = Object.fromEntries(
     rows(db, 'SELECT period, player_id FROM leaderboard').map(r => [r.period, r.player_id]),

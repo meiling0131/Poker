@@ -3,21 +3,30 @@
 import { fetchBoard } from '../player.js';
 import { tr, N_ } from '../i18n.js';
 import { tableLeft } from '../modes.js';
-import { PRESET, PRESETS, RULES } from '../settings.js';
+import { PRESET, PRESETS, RULES, buyOf } from '../settings.js';
 import { FLASH, M } from '../state.js';
 import { displayName } from '../player.js';
 import { $, dayPhase, esc, fmt, msUntilEasternMidnight, resetInLabel } from '../util.js';
-import { BOT } from '../config.js';
+import { BOT, START_CASH } from '../config.js';
 import { emptyMug, mugHTML } from './faces.js';
 import { draw } from './morph.js';
 import { icon, plain } from './parts.js';
 import { sheetNow } from './sheet.js';
 
-const START = 1000; // what everyone begins the day with
 export const myName = () => displayName((M.player && M.player.name) || '');
-export const balance = () => (M.player && Number.isInteger(M.player.balance) ? M.player.balance : START);
+export const balance = () => (M.player && Number.isInteger(M.player.balance) ? M.player.balance : START_CASH);
 // enough for this buy-in? Chips left at another table come home first, so they count.
 export const canBuy = n => balance() + (tableLeft()?.chips || 0) >= n;
+// Too little for a seat at the chosen blinds: what would help. '' when there is enough. The button that cannot be pressed
+// says it: a line of its own would push everything about with every change of the blinds and the rules.
+export function tooPoor() {
+  const p = PRESETS[PRESET],
+    n = fmt(buyOf(p, RULES));
+  if (canBuy(buyOf(p, RULES))) return '';
+  if (RULES.squid && canBuy(buyOf(p))) return tr('余额不足 {n}，可以关掉鱿鱼游戏', { n });
+  return PRESET ? tr('余额不足 {n}，请选更低的盲注', { n }) : tr('余额不足 {n}', { n });
+}
+export const cant = text => `<span class="cant">${text}</span>`;
 // 23:55 Eastern until the new day opens (DATABASE.md, "The day"): no new games and no names
 const isClosing = () => dayPhase() === 'closing' || M.closing;
 // MM:SS to midnight; 00:00 once it has passed and the server is still finishing the close
@@ -49,9 +58,9 @@ function purseHTML(named) {
   else if (named)
     when = tr('{t} 后重置为 {n}', {
       t: `<span class="num" id="balReset">${resetInLabel()}</span>`,
-      n: fmt(START),
+      n: fmt(START_CASH),
     });
-  else when = tr('每天 {n} 筹码', { n: fmt(START) });
+  else when = tr('每天 {n} 筹码', { n: fmt(START_CASH) });
   return `<div class="purse-row"><div>
       ${M.lost ? `<button type="button" class="who" data-retry="1">${tr('重试')}</button>` : `<button type="button" class="who" data-greet="1"${M.booted && !isClosing() ? '' : ' disabled'}>${who}${M.booted ? icon('next') : ''}</button>`}
       <div class="when">${when}</div>
@@ -59,8 +68,9 @@ function purseHTML(named) {
 }
 function stakesHTML() {
   return `<div class="lay" role="radiogroup" aria-label="${tr('盲注')}">${PRESETS.map((p, i) => {
-    const on = i === PRESET;
-    return `<button type="button" role="radio" aria-checked="${on}" data-stake="${i}" aria-label="${tr('盲注 {sb}/{bb}，带入 {buy}', { sb: p.sb, bb: p.bb, buy: fmt(p.buy) })}"><b class="num">${p.sb}/${p.bb}</b><small>${tr('带入 {n}', { n: fmt(p.buy) })}</small></button>`;
+    const on = i === PRESET,
+      buy = fmt(buyOf(p, RULES));
+    return `<button type="button" role="radio" aria-checked="${on}" data-stake="${i}" aria-label="${tr('盲注 {sb}/{bb}，带入 {buy}', { sb: p.sb, bb: p.bb, buy })}"><b class="num">${p.sb}/${p.bb}</b><small>${tr('带入 {n}', { n: buy })}</small></button>`;
   }).join('')}</div>`;
 }
 // What else is played (settings.js RULES), at the tables you sit down at and in the rooms you open.
@@ -85,15 +95,15 @@ function sitHTML(named) {
     quiet = (attrs, text, off) =>
       `<button type="button" class="btn plain" ${attrs}${off ? ' disabled' : ''}>${text}</button>`,
     away = !M.booted || M.lost || isClosing() || M.taking,
-    poor = named && !canBuy(p.buy);
+    poor = named && tooPoor();
   const sit = named ? tr('入座') : tr('设置昵称');
   const homeFirst = left && !here && left.chips > 0 ? leftNote(left) : '';
   if (left && left.room)
     return `${main('data-return="1"', tr('返回房间 {code}', { code: `<span class="num">${esc(left.room)}</span>` }), away)}${quiet('data-sit="1"', tr('入座 {sb}/{bb}', { sb: p.sb, bb: p.bb }), away || poor)}${homeFirst && !poor ? `<p class="hint">${homeFirst}</p>` : ''}`;
   if (here)
     return `${main('data-return="1"', `${tr('返回牌桌')}<small>${tr('桌上筹码 {n}', { n: fmt(left.chips) })}</small>`, away)}${quiet('data-takeback="1"', M.taking ? tr('正在取回') : tr('取回筹码'), away)}`;
-  const note = poor ? tr('余额不足 {n}，请选更低的盲注', { n: fmt(p.buy) }) : homeFirst;
-  return `${main('data-sit="1"', sit, away || poor)}${note ? `<p class="hint">${note}</p>` : ''}`;
+  if (poor) return main('data-sit="1"', cant(poor), true);
+  return `${main('data-sit="1"', sit, away)}${homeFirst ? `<p class="hint">${homeFirst}</p>` : ''}`;
 }
 const WAYS = () => {
   const off = !M.server || M.lost || !M.booted || isClosing(),

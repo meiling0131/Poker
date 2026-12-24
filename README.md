@@ -67,7 +67,7 @@ If you can't hold it in, send it. The laugh, the smirk and the eye roll are all 
 
 When you choose the blinds, you can turn on two more things.
 
-In the squid game, every pot comes with a squid. A round has four more squids than players. Win a pot and you take one, or two if it's the first pot or the last. When they're all gone, everyone without a squid pays everyone who has some. One squid is worth a big blind, but once you have three, each of them is worth two, and once you have five, four. So when the last two squids come up, people go all in with things they would rather not show. After two rounds everyone draws a new seat. The rules follow the poker show [KPC](https://www.kpclive.com/).
+In the squid game, every pot comes with a squid. A round has four more squids than players. Win a pot and you take one, or two if it's the first pot or the last. When they're all gone, everyone without a squid pays everyone who has some. One squid is worth a big blind, but once you have three, each of them is worth two, and once you have five, four. So when the last two squids come up, people go all in with things they would rather not show. There's more to fight for, so everyone sits down with three times the usual chips, and you can top them up before each round. After two rounds everyone draws a new seat. The rules follow the poker show [KPC](https://www.kpclive.com/).
 
 <p align="center"><img src="docs/squid.svg" width="100%" alt="Seven poker faces at the end of a squid round. Four have squids on their heads, one of them five, and three have none."><br><sub>The end of a round. There were eleven squids, and three players didn't get one.</sub></p>
 
@@ -86,7 +86,7 @@ The bots know what a squid is worth, too, and they'll fight you for it.
 
 The squid game and the straddle can be turned on everywhere but in heads-up.
 
-Everyone gets 1,000 chips a day, and the question is who ends the day with the most. The leaderboard has one name each for today, this week, this month and all time, and sometimes it's a bot's. If you lose everything, you'll have another 1,000 tomorrow.
+Everyone gets 3,000 chips a day, and the question is who ends the day with the most. The leaderboard has one name each for today, this week, this month and all time, and sometimes it's a bot's. If you lose everything, you'll have another 3,000 tomorrow.
 
 ## If you know the game
 

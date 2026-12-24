@@ -16,7 +16,6 @@ import {
   toggleAutoTidy,
   vote,
 } from '../actions.js';
-import { BUY } from '../config.js';
 import { requestBotReset, startHand } from '../engine.js';
 import { setLang } from '../i18n.js';
 import { backToTable, enterBots, enterHU, exitTable, refreshBalance, takeBack } from '../modes.js';
@@ -76,7 +75,7 @@ const WAY = {
   practice: () => enterBots('practice'),
   friends: () => (M.player ? openFriends() : askName('friends')),
 };
-let BOUGHT = 0; // when 买入 was last pressed
+let BOUGHT = 0; // when 买入 or 补满 was last pressed
 const CLICK = {
   // the lobby
   greet: () => (M.player ? openStats() : askName()),
@@ -147,10 +146,10 @@ const CLICK = {
   emo: sendEmoji,
   // the bank
   bank: openBank,
-  buy() {
+  buy(n) {
     if (Date.now() - BOUGHT < 1000) return; // a second tap, before the server's answer
     BOUGHT = Date.now();
-    adjustMoney(BUY);
+    adjustMoney(Number(n));
   },
   moneyGo: confirmBank,
   async tidy() {

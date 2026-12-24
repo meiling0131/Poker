@@ -42,13 +42,18 @@ export function validStake(sb, bb) {
   return Number.isSafeInteger(sb) && Number.isSafeInteger(bb) && sb >= 1 && bb > sb && bb <= 100;
 }
 export const stakeOf = (sb, bb) => PRESETS.find(p => p.sb === sb && p.bb === bb) || null;
-// the minimum buy-in of a table's stakes: the preset's, else 100 big blinds (every preset is 100 BB too)
-export function buyOf(t) {
-  return t && validStake(t.sb, t.bb) ? (stakeOf(t.sb, t.bb) || { buy: t.bb * 100 }).buy : PRESETS[0].buy;
+// The minimum buy-in at these stakes: the preset's, else 100 big blinds (every preset is 100 BB too). In the squid game a
+// pot is worth a lot more than the chips in it. With 100 big blinds everyone goes all in for it, one hand in five; so it
+// is played this many times as deep, where that is as rare as at any other table (tools/bench/squid.js).
+const DEEP = 3;
+export function buyOf(t, rules) {
+  const p = t && validStake(t.sb, t.bb) ? stakeOf(t.sb, t.bb) || { buy: t.bb * 100 } : PRESETS[0];
+  return p.buy * (rules?.squid ? DEEP : 1);
 }
+// this table's blinds, buy-in and chips
 export function adoptStake() {
   const t = S && S.stakes;
-  if (t && validStake(t.sb, t.bb)) useStake(stakeOf(t.sb, t.bb) || { ...t, buy: buyOf(t) });
+  if (t && validStake(t.sb, t.bb)) useStake({ ...t, ...stakeOf(t.sb, t.bb), buy: buyOf(t, S.rules) });
   else if (S && S.mode === 'online') useStake(PRESETS[0]);
 }
 export function setPLAY_MODE(v) {
