@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { runNextTimer } from '../tools/headless.js';
+import { cards } from './helpers.js';
 const state = await import('../js/state.js');
-const { isTuring, loadTuringFrom, turingHandOver } = await import('../js/turing.js');
+const { isTuring, loadTuringFrom, turingDecide, turingHandOver } = await import('../js/turing.js');
 const { enterHU } = await import('../js/modes.js');
 const { botDecide } = await import('../js/bots.js');
 const { castVote, doAction, proceed, setBrain, startHand } = await import('../js/engine.js');
@@ -99,4 +100,35 @@ test('单挑: you and Turing alone; Turing plays from its engine, legally, and c
     bought,
     'chips are conserved',
   );
+});
+
+// a hand of 100 big blinds each at a new 单挑 table: Turing, on the button, limped, both checked down to the river of
+// K♠ J♦ 8♣ 5♥ 2♠, and there you bet so many times the pot. What Turing does with `hole`
+const RIVER = cards('Ks Jd 8c 5h 2s');
+async function facing(pots, hole) {
+  await enterHU();
+  state.S.seats[0].qBuy = 1;
+  await startHand();
+  const S = state.S,
+    [you, it] = S.seats,
+    bb = S.stakes.bb,
+    bet = Math.min(99, 2 * pots) * bb;
+  Object.assign(S, { board: [...RIVER], street: 'river', sbPos: 1, bbPos: 0, dealer: 1, actor: 1 });
+  Object.assign(S, { hstart: [100 * bb, 100 * bb], currentBet: bet, minRaise: bet });
+  Object.assign(you, { stack: 99 * bb - bet, bet, total: bb + bet, allIn: bet === 99 * bb });
+  Object.assign(it, { stack: 99 * bb, bet: 0, total: bb, allIn: false, actedStreet: false });
+  const checks = [1, 2].flatMap(s => [0, 1].map(k => ({ k, s, t: 'check', tot: bb })));
+  S.acts = [{ k: 1, s: 0, t: 'call', tot: bb }, { k: 0, s: 0, t: 'check', tot: bb }, ...checks];
+  S.acts.push({ k: 0, s: 3, t: 'raise', tot: bb + bet });
+  state.H[1] = cards(hole);
+  return turingDecide(it, 1).type;
+}
+
+test('on the river Turing takes a bet of many pots for a strong hand: a pair of jacks folds, three kings do not', async () => {
+  for (const pots of [5, 20, 49.5])
+    assert.equal(await facing(pots, 'Jh 3c'), 'fold', `the pair of jacks facing ${pots} pots`);
+  for (const pots of [5, 20, 49.5])
+    assert.notEqual(await facing(pots, 'Kd Kh'), 'fold', `three kings facing ${pots} pots`);
+  // a usual bet is still for its engine to judge
+  assert.notEqual(await facing(0.5, 'Jh 3c'), 'fold', 'the pair of jacks facing half the pot');
 });

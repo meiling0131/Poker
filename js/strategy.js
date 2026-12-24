@@ -3,7 +3,7 @@
 // kind of pot, the board, its own hand, the price — and gets back how often to take each of five actions and what each
 // is worth. The classes here and in tools/bots/policy.h are the same (tests/strategy.test.js plays hands of the
 // training through both). Everything is in big blinds, and everything is public except the seat's own two cards.
-import { rankOf, suitOf, valueOf } from './cards.js';
+import { rankOf, strengthNow, suitOf, suits } from './cards.js';
 import { BB } from './settings.js';
 import { S } from './state.js';
 import { NETS } from './strategy-net.js';
@@ -12,46 +12,7 @@ import { canAct, canRaise, maxRaiseTo, potTotal } from './table.js';
 const EPS = 1e-4;
 
 // ---- how good a hand is ----
-// Ranks as bits, one set per suit, as cards.js keeps them.
-const suits = cards => {
-  const m = [0, 0, 0, 0];
-  for (const c of cards) m[suitOf(c)] |= 1 << (c % 13);
-  return m;
-};
-const DECK = new Uint8Array(52);
-// the share of all other hands this one beats on a full board (a tie is half); on a flop or a turn, as it stands
-export function strengthNow(hole, board, x = -1, y = -1) {
-  const [b0, b1, b2, b3] = suits(x < 0 ? board : y < 0 ? [...board, x] : [...board, x, y]),
-    h = suits(hole),
-    m = [b0 | h[0], b1 | h[1], b2 | h[2], b3 | h[3]],
-    mine = valueOf(m[0], m[1], m[2], m[3]);
-  let n = 0,
-    won = 0;
-  for (let c = 0; c < 52; c++) if (!((m[(c / 13) | 0] >> (c % 13)) & 1)) DECK[n++] = c;
-  for (let i = 1; i < n; i++) {
-    const s = (DECK[i] / 13) | 0,
-      r = 1 << (DECK[i] % 13),
-      m0 = s === 0 ? b0 | r : b0,
-      m1 = s === 1 ? b1 | r : b1,
-      m2 = s === 2 ? b2 | r : b2,
-      m3 = s === 3 ? b3 | r : b3;
-    for (let j = 0; j < i; j++) {
-      const t = (DECK[j] / 13) | 0,
-        q = 1 << (DECK[j] % 13),
-        v =
-          t === 0
-            ? valueOf(m0 | q, m1, m2, m3)
-            : t === 1
-              ? valueOf(m0, m1 | q, m2, m3)
-              : t === 2
-                ? valueOf(m0, m1, m2 | q, m3)
-                : valueOf(m0, m1, m2, m3 | q);
-      won += v < mine ? 2 : v === mine ? 1 : 0;
-    }
-  }
-  return won / (n * (n - 1));
-}
-// The same on the river still to come, on average: over every river on the turn, over 98 run-outs on the flop (each
+// strengthNow on the river still to come, on average: over every river on the turn, over 98 run-outs on the flop (each
 // other card, in order, with the ones 7 and 23 places on: close to the average over all 1,081, in a tenth of the time)
 const STEPS = [7, 23];
 export function strengthLater(hole, board) {

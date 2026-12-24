@@ -14,7 +14,8 @@ const { useStake } = await import('../js/settings.js');
 const { bookKey } = await import('../js/table.js');
 const { tidyTarget } = await import('../js/chips.js');
 const { kindOf } = await import('../js/bots.js');
-const { boardKind, choices, classesOf, draws, look, startPlace, strengthLater, strengthNow } =
+const { strengthNow } = await import('../js/cards.js');
+const { boardKind, choices, classesOf, draws, look, startPlace, strengthLater } =
   await import('../js/strategy.js');
 
 test('the game sees every decision, and pays every hand, the way the training did', async () => {

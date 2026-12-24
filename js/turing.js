@@ -8,6 +8,7 @@
 // Worker (turing/worker.js): the table asks as soon as Turing is to act (turingThink) and plays the answer when it comes
 // (turingAnswer). It also hears how each hand went (turingHandOver), from which Turing learns how you play.
 // Node (the tests) loads the module in-process instead and asks it directly (turingDecide).
+import { strengthNow } from './cards.js';
 import { GEN, H, S } from './state.js';
 import { BB } from './settings.js';
 import { canRaise, maxRaiseTo, minRaiseTo, potTotal } from './table.js';
@@ -133,7 +134,17 @@ function actsOf(i) {
 const board5 = b => [0, 1, 2, 3, 4].map(k => b[k] ?? -1);
 const startOf = k => (S.hstart && S.hstart[k]) || 0;
 
-// the module's decide input for Turing in seat i, with what it has to call; null when there is nothing to ask
+// To the engine the size of a bet says nothing about the hand behind it, so on the river it answers a bet of any size
+// with about the same hands: facing fifty pots it called with one hand in two. For a bet of more than HUGE pots (it
+// moves in for no more itself) the hand has to be worth it too: facing x pots, one of the best 1 in 1 + x of all hands.
+// That is often enough for bluffing with such a bet not to pay.
+const HUGE = 2;
+function tooDear(hole, toCall) {
+  const pots = toCall / (potTotal() - toCall);
+  return S.board.length === 5 && pots > HUGE && strengthNow(hole, S.board) < pots / (1 + pots);
+}
+// the module's decide input for Turing in seat i, with what it has to call and whether that is too much for its hand;
+// null when there is nothing to ask
 function question(p, i) {
   if (!S || !S.hu) return null;
   const o = S.seats.findIndex((q, k) => k !== i && q.inHand);
@@ -143,6 +154,7 @@ function question(p, i) {
     acts = actsOf(i);
   return {
     toCall,
+    dear: tooDear(H[i], toCall),
     v: Int32Array.from([
       1,
       H[i][0],
@@ -168,8 +180,8 @@ function question(p, i) {
 }
 // the module's answer (0 fold or check, 1 call or check, 2 raise to amount) as the table's {type, to}; null when
 // it has none (the core plays it)
-function action(k, toCall, amount) {
-  if (k === 0) return { type: toCall > 0 ? 'fold' : 'check' };
+function action({ toCall, dear }, k, amount) {
+  if (k === 0 || (k > 0 && dear)) return { type: toCall > 0 ? 'fold' : 'check' };
   if (k === 1) return { type: toCall > 0 ? 'call' : 'check' };
   if (k === 2) return { type: 'raise', to: amount };
   return null;
@@ -180,7 +192,7 @@ export function turingDecide(p, i) {
   const q = question(p, i);
   if (!q) return null;
   const k = call('decide', q.v);
-  return action(k, q.toCall, k === 2 && W ? W.amount() : 0);
+  return action(q, k, k === 2 && W ? W.amount() : 0);
 }
 
 // the page: Turing's answers come from the worker, so later (turingThink, then turingAnswer)
@@ -191,7 +203,7 @@ function ask(p, i) {
   if (!q) return Promise.resolve(null);
   const id = ++SEQ;
   return new Promise(res => {
-    PENDING.set(id, m => res(action(m.k, q.toCall, m.amount)));
+    PENDING.set(id, m => res(action(q, m.k, m.amount)));
     WK.postMessage({ id, op: 'decide', v: q.v });
   });
 }
