@@ -1,0 +1,55 @@
+rules_version = '2';
+
+// Assumed Data Model (Server-Only Persistence for Verve Poker on Cloud Run):
+// - Collection players (doc ID: player id string) -> fields: id, token_hash, name, is_bot, balance, is_previous_day, table_chips, table_at
+// - Collection transactions (doc ID: tx id string) -> fields: id, ref, sender_id, receiver_id, asset, amount, status, remarks, created_at, completed_at, is_previous_day
+// - Collection games (doc ID: {game_id}__{player_id}) -> fields: game_id, player_id, mode, won, won_chop, won_amount, won_pot, won_hand, vpip, pfr, ats, ats_opp, 3bet, saw_flop, wtsd, wsd, wwsf, is_previous_day
+// - Collection stats (doc ID: {player_id}__{is_previous_day}) -> fields: player_id, is_previous_day, day, hands, hands_won, biggest_win_amount, biggest_win_hand, vpip..wwsf_pct
+// - Collection day_state (doc ID: "1") -> fields: id, closed_day, finished_day
+// - Collection staging (doc ID: player id string) -> fields: player_id, score, label
+// - Collection leaderboard (doc ID: {period}__{player_id}) -> fields: period, player_id, name, is_bot, balance, day, hands..wwsf_pct
+// - Collection do_storage (doc ID: encoded room/lobby key) -> fields: entries (map of JSON-encoded authoritative game state including hole cards, deck, and seat tokens), updatedAt
+//
+// Access Matrix:
+// - All collections above -> get/list/create/update/delete: SERVER ONLY via Cloud Run backend IAM (@google-cloud/firestore).
+// - Direct browser/client SDK access to Firestore is strictly forbidden because documents contain private hole cards, decks, player token hashes, and authoritative chip ledgers.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /players/{playerId} {
+      allow read, write: if false;
+    }
+
+    match /transactions/{txId} {
+      allow read, write: if false;
+    }
+
+    match /games/{gameDocId} {
+      allow read, write: if false;
+    }
+
+    match /stats/{statDocId} {
+      allow read, write: if false;
+    }
+
+    match /day_state/{stateId} {
+      allow read, write: if false;
+    }
+
+    match /staging/{playerId} {
+      allow read, write: if false;
+    }
+
+    match /leaderboard/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /do_storage/{storageId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

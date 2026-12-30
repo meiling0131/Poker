@@ -1,0 +1,20 @@
+{
+  "name": "poker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "lint": "npx -y eslint@10 .",
+    "stamp": "node tools/stamp.js",
+    "check": "npm run lint && npm test",
+    "start": "node server/cloudrun.js",
+    "build": "mkdir -p dist && rm -rf dist/* && cp landing.html dist/index.html && cp index.html dist/game.html && cp -r css js fonts icons sounds manifest.webmanifest _headers dist/",
+    "dev": "npm run build && LOCAL_DEV=1 node server/cloudrun.js",
+    "serve": "python3 -m http.server 8000",
+    "bench": "node tools/bench/bench.js"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
+    "ws": "^8.23.4"
+  }
+}

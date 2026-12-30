@@ -1,0 +1,23 @@
+# Cloud Run --no-build upload exclusions (keep dist/, server/, js/, migrations/, node_modules/)
+.git/
+.github/
+.gitignore
+.env*
+.wrangler/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.cache/
+.turbo/
+node_modules/.cache/
+coverage/
+*.map
+*.d.ts
+*.tsbuildinfo
+tests/
+tools/
+docs/
+README*.md
+DATABASE.md
+DEPLOY.md

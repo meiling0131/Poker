@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#20694b">
+<title>Surpr!se Poker</title>
+<script>
+// an invite goes straight to its room
+if (/[?&](room|server)=/.test(location.search)) location.replace('./game' + location.search + location.hash);
+// by day or at night from the first moment, for the strip behind a phone's status bar too (js/settings.js), and again when
+// one comes back from the game: the page is then as it was left
+const dress = () => {
+  let night = false;
+  try { night = localStorage.getItem('poker.skin') === 'f2'; } catch {}
+  document.documentElement.dataset.skin = night ? 'f2' : 'f1';
+  document.querySelector('meta[name="theme-color"]').content = night ? '#575d62' : '#20694b';
+};
+dress();
+addEventListener('pageshow', dress);
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/tab.svg" type="image/svg+xml">
+<link rel="icon" href="icons/tab-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/app-180.png">
+<link rel="preload" href="fonts/figures-700.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="css/tokens.css?v=d8294dec">
+<style>
+/* The same table as in the lobby (css/lobby.css), seen from further back: the name, the six over its edge, one button. */
+*{box-sizing:border-box}
+html{background:var(--felt)}
+body{margin:0;color:var(--f-ink);font:var(--t)/1.5 var(--sans);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+main{position:fixed;inset:0;overflow:hidden;--at:calc(100*var(--vh) - 2.7rem);--m:1.32rem;--gap:.95rem;--round:7.5rem;--bend:.0602rem}
+button,a{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;text-decoration:none}
+:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:.06rem}
+#help{position:absolute;z-index:2;top:calc(var(--top) + .06rem);right:calc(var(--right) + .1rem);min-width:max(44px,.5rem);height:max(44px,.48rem);padding:0 .12rem;font-size:var(--t-l)}
+h1{position:absolute;left:0;right:0;top:0;height:calc(var(--at) - .72*var(--m));margin:0;display:grid;place-items:center;font:700 .96rem/1 var(--fig);letter-spacing:-.025em}
+.crowd{position:absolute;left:50%;top:var(--at)}
+.crowd>div{position:absolute;left:calc(var(--k)*var(--gap));top:calc(var(--k)*var(--k)*var(--bend));translate:-50% var(--up)}
+.mug{display:block;width:var(--m);height:var(--m);animation:rise .5s cubic-bezier(.2,.9,.3,1.12) calc(.12s + var(--i)*70ms) backwards}
+.mug svg{display:block;width:100%;height:100%;overflow:visible}
+.mug.free path{fill:none;stroke:var(--f-ink);stroke-opacity:.62;stroke-width:2.6;stroke-dasharray:6.5 6.5;stroke-linecap:round}
+.crowd .mug:active{--awake:none;--glad:inline}
+@keyframes rise{from{translate:0 80%}}
+.hill{position:absolute;left:50%;top:var(--at);width:calc(2*var(--round));height:calc(2*var(--round));margin-left:calc(-1*var(--round));border-radius:50%;background:var(--page)}
+.foot{position:absolute;left:0;right:0;top:calc(var(--at) + .62rem);display:grid;justify-items:center;gap:.16rem;color:var(--p-ink-2);text-align:center}
+.foot p{margin:0;font-size:max(12px,.145rem)}
+.foot a{width:min(3.46rem,100% - .44rem);height:.62rem;display:grid;place-items:center;border-radius:var(--r);background:var(--p-ink);color:var(--p-on-ink);font-size:max(15px,.18rem);font-weight:600}
+.foot a:active{scale:.985}
+dialog{width:min(4.6rem,100vw);max-width:none;margin:auto auto 0;padding:.26rem .24rem calc(max(var(--bottom),.12rem) + .12rem);border:0;border-radius:.24rem .24rem 0 0;background:var(--paper);color:var(--text);font-size:max(14px,.155rem);line-height:1.65}
+dialog::backdrop{background:rgb(12 22 17/.5)}
+dialog h2{margin:0 0 .12rem;font-size:max(18px,.22rem);line-height:1.3}
+dialog p{margin:0 0 .12rem;color:var(--text-2)}
+dialog button{width:100%;height:max(44px,.54rem);margin-top:.08rem;border-radius:var(--r);background:var(--text);color:var(--paper);font-weight:600}
+@media (hover:hover){.crowd .mug:hover{--awake:none;--glad:inline}}
+@media (min-width:900px) and (min-height:501px){
+  main{--at:calc(100*var(--vh) - 2.86rem);--m:2.5rem;--gap:1.8rem;--round:28rem;--bend:.0579rem}
+  h1{font-size:2.5rem}
+  .foot{top:calc(var(--at) + .72rem);gap:.2rem}
+  .foot a{width:3.4rem;height:.7rem;font-size:.2rem}
+  .foot p{font-size:.16rem}
+  #help{right:.3rem;top:.2rem}
+  dialog{margin:auto;padding:.32rem;border-radius:.24rem}
+}
+@media (max-height:500px) and (min-aspect-ratio:1/1){
+  main{--at:calc(100*var(--vh) - 1.42rem);--m:1.06rem;--gap:.86rem;--round:28rem;--bend:.0132rem}
+  h1{font-size:1.02rem}
+  .foot{top:calc(var(--at) + .3rem);gap:.08rem}
+  .foot a{width:3rem;height:.5rem}
+  dialog{margin:auto;border-radius:.2rem}
+}
+@media (prefers-reduced-motion:reduce){.mug{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<button type="button" id="help">规则</button>
+<h1>Surpr!se</h1>
+<div class="crowd" aria-hidden="true"></div>
+<div class="hill"></div>
+<div class="foot"><a href="./game">进入</a><p>无限注德州扑克</p></div>
+</main>
+<dialog aria-labelledby="how"><h2 id="how">规则</h2><p>每人两张底牌，桌上依次翻开五张公共牌，从七张牌里选出最大的五张。</p><p>轮到你时，可以过牌、跟注、加注或弃牌。其他玩家都弃牌，或摊牌时你的牌最大，就赢得底池。</p><p>第一次玩，可以从“练习”开始。</p><form method="dialog"><button>关闭</button></form></dialog>
+<script>
+// the language chosen in the game, or the browser's
+{
+  let lang;
+  try { lang = localStorage.getItem('poker.lang'); } catch {}
+  if (lang === 'en' || (!lang && navigator.language && !/^zh/i.test(navigator.language))) {
+    document.documentElement.lang = 'en';
+    const EN = {
+      '#help': 'Rules',
+      '.foot a': 'Enter',
+      '.foot p': 'No-limit Texas Hold’em',
+      'dialog h2': 'Rules',
+      'dialog p:nth-of-type(1)': 'Two cards each, then five shared cards turned up in stages. Your hand is the best five of the seven.',
+      'dialog p:nth-of-type(2)': 'On your turn, check, call, raise or fold. The pot is yours when everyone else folds, or when your hand is best at the showdown.',
+      'dialog p:nth-of-type(3)': 'New to the game? Begin with Practice.',
+      'dialog button': 'Close',
+    };
+    for (const [where, text] of Object.entries(EN)) document.querySelector(where).textContent = text;
+  }
+}
+document.getElementById('help').onclick = () => document.querySelector('dialog').showModal();
+document.querySelector('dialog').onclick = e => e.target === e.currentTarget && e.target.close();
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "./js/config.js": "./js/config.js?v=57785102",
+    "./js/i18n.js": "./js/i18n.js?v=6e8cacd5",
+    "./js/lang-en.js": "./js/lang-en.js?v=e8506425",
+    "./js/ui/faces.js": "./js/ui/faces.js?v=5ff466a6",
+    "./js/util.js": "./js/util.js?v=72f743e8"
+  }
+}
+</script>
+<link rel="modulepreload" href="js/config.js?v=57785102">
+<link rel="modulepreload" href="js/i18n.js?v=6e8cacd5">
+<link rel="modulepreload" href="js/lang-en.js?v=e8506425">
+<link rel="modulepreload" href="js/util.js?v=72f743e8">
+<link rel="modulepreload" href="js/ui/faces.js?v=5ff466a6">
+<script type="module">
+import { BOT } from './js/config.js';
+import { emptyMug, faceDefs, mugHTML } from './js/ui/faces.js';
+import { store } from './js/util.js';
+// who sits where, how far each head stands over the edge, and the place in the middle that is free: yours, once you have
+// chosen a face
+const SEATS = [[BOT.DWAN, 72], [BOT.KMETSCH, 78], [BOT.TURING, 70], [null, 74], [BOT.SC, 77], [BOT.ST, 71], [BOT.JOE, 74]],
+  YOU = store.get('poker.face');
+document.querySelector('.crowd').innerHTML =
+  `<svg width="0" height="0"><defs>${faceDefs()}</defs></svg>` +
+  SEATS.map(([id, up], i) => `<div style="--k:${i - 3};--up:-${up}%;--i:${Math.abs(i - 3)}">${id || YOU ? mugHTML(id || YOU) : emptyMug()}</div>`).join('');
+// the lobby's files, fetched while this page is being looked at, so it opens at once
+addEventListener('load', async () => {
+  const html = await fetch('./game').then(r => r.text(), () => '');
+  for (const [, url] of html.matchAll(/="((?:js|css)\/[^"]+)"/g)) fetch(url, { priority: 'low' }).catch(() => {});
+});
+</script>
+</body>
+</html>

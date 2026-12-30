@@ -1,0 +1,570 @@
+// Cloud Run Node.js server hosting Verve Poker (static site + HTTP API + WebSockets + Firestore).
+// Bridges Cloudflare Worker/Durable Object interfaces (server/worker.js, server/room.js, server/lobby.js)
+// onto a single-instance Cloud Run Node.js process backed by Firestore Enterprise.
+import http from 'node:http';
+import { createReadStream, statSync } from 'node:fs';
+import { extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { createFirestoreD1 } from './firestore-db.js';
+
+// Capture native timers before server/room.js wraps globalThis.setTimeout for room-scoped callbacks.
+const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
+const nativeClearTimeout = globalThis.clearTimeout.bind(globalThis);
+const nativeSetInterval = globalThis.setInterval.bind(globalThis);
+const nativeClearInterval = globalThis.clearInterval.bind(globalThis);
+
+// Allow `new Response(null, { status: 101, webSocket })` used by server/room.js without breaking fetch().
+const NativeResponse = globalThis.Response;
+if (!NativeResponse.__cloudRun101) {
+  class CloudRunResponse extends NativeResponse {
+    constructor(body, init) {
+      if (init && init.status === 101) {
+        super(null, { status: 200 });
+        Object.defineProperty(this, 'status', { value: 101 });
+        this.webSocket = init.webSocket;
+        return;
+      }
+      super(body, init);
+    }
+  }
+  CloudRunResponse.__cloudRun101 = true;
+  globalThis.Response = CloudRunResponse;
+}
+
+class BridgeServerSocket {
+  constructor() {
+    this._ws = null;
+    this._pendingSends = [];
+    this._pendingClose = null;
+    this._listeners = { close: [], error: [] };
+    this._attachment = null;
+    this._managed = false;
+    this._room = null;
+    this._onDrop = null;
+    this.closed = false;
+    this.tags = [];
+  }
+  get readyState() {
+    if (this.closed) return 3;
+    return this._ws ? this._ws.readyState : 1;
+  }
+  accept() {}
+  addEventListener(type, fn) {
+    if (this._listeners[type]) this._listeners[type].push(fn);
+  }
+  serializeAttachment(val) {
+    this._attachment = val == null ? null : structuredClone(val);
+  }
+  deserializeAttachment() {
+    return this._attachment == null ? null : structuredClone(this._attachment);
+  }
+  send(data) {
+    if (this.closed) return;
+    if (this._ws) {
+      if (this._ws.readyState === 1) this._ws.send(data);
+    } else {
+      this._pendingSends.push(data);
+    }
+  }
+  close(code, reason) {
+    if (this.closed) return;
+    this.closed = true;
+    if (this._ws) {
+      try {
+        if (code != null) this._ws.close(code, reason);
+        else this._ws.close();
+      } catch (e) {
+        /* already closing */
+      }
+    } else {
+      this._pendingClose = [code, reason];
+    }
+  }
+  _attach(realWs) {
+    this._ws = realWs;
+    for (const msg of this._pendingSends) {
+      if (realWs.readyState === 1) realWs.send(msg);
+    }
+    this._pendingSends.length = 0;
+
+    if (this._pendingClose) {
+      const [code, reason] = this._pendingClose;
+      this._pendingClose = null;
+      nativeSetTimeout(() => {
+        try {
+          if (code != null) realWs.close(code, reason);
+          else realWs.close();
+        } catch (e) {
+          /* ignore */
+        }
+      }, 20);
+    }
+
+    let ended = false;
+    const finish = isError => {
+      if (ended) return;
+      ended = true;
+      this.closed = true;
+      const list = isError ? this._listeners.error : this._listeners.close;
+      for (const fn of list) {
+        try {
+          fn();
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      if (this._managed && this._room) {
+        if (isError && this._room.webSocketError) this._room.webSocketError(this);
+        else if (this._room.webSocketClose) this._room.webSocketClose(this);
+      }
+      if (this._onDrop) this._onDrop(this);
+    };
+
+    realWs.on('message', raw => {
+      const str = typeof raw === 'string' ? raw : raw.toString('utf8');
+      if (str === 'ping') {
+        try {
+          if (realWs.readyState === 1) realWs.send('pong');
+        } catch (e) {
+          /* ignore */
+        }
+        return;
+      }
+      if (this._managed && this._room && this._room.webSocketMessage) {
+        this._room.webSocketMessage(this, str);
+      }
+    });
+    realWs.on('close', () => finish(false));
+    realWs.on('error', () => finish(true));
+  }
+}
+
+class BridgeClientHandle {
+  constructor(serverEnd) {
+    this.serverEnd = serverEnd;
+  }
+  _attach(realWs) {
+    this.serverEnd._attach(realWs);
+  }
+}
+
+globalThis.WebSocketPair = class CloudRunWebSocketPair {
+  constructor() {
+    const serverEnd = new BridgeServerSocket();
+    const clientEnd = new BridgeClientHandle(serverEnd);
+    return [clientEnd, serverEnd];
+  }
+};
+
+// Dynamic import after Response 101 & WebSocketPair shims are installed.
+const { default: worker, Room, Lobby } = await import('./worker.js');
+
+const DO_COLLECTION = 'do_storage';
+const safeDoId = key => encodeURIComponent(String(key));
+
+function createDONamespace(DOClass, prefix, firestore, getEnv) {
+  const instances = new Map();
+  const pendingWrites = new Set();
+
+  function getOrCreate(name) {
+    let entry = instances.get(name);
+    if (entry) return entry;
+
+    const docRef = firestore.collection(DO_COLLECTION).doc(safeDoId(`${prefix}:${name}`));
+    const store = new Map();
+    let loaded = false;
+    let loadPromise = null;
+    let writeChain = Promise.resolve();
+    let alarmTimer = null;
+    const sockets = [];
+    let instance = null;
+
+    async function ensureLoaded() {
+      if (loaded) return;
+      if (!loadPromise) {
+        loadPromise = (async () => {
+          const snap = await docRef.get();
+          if (snap.exists) {
+            const entries = snap.data()?.entries || {};
+            for (const [k, raw] of Object.entries(entries)) {
+              try {
+                store.set(k, JSON.parse(raw));
+              } catch (e) {
+                /* ignore corrupt entry */
+              }
+            }
+          }
+          loaded = true;
+        })();
+      }
+      await loadPromise;
+    }
+
+    function persistStore() {
+      const entries = {};
+      for (const [k, v] of store.entries()) {
+        if (v !== undefined) entries[k] = JSON.stringify(v);
+      }
+      const p = writeChain.then(() => docRef.set({ entries, updatedAt: Date.now() }));
+      writeChain = p.catch(err => {
+        console.error(`do_storage write error (${prefix}:${name}):`, err?.message || err);
+      });
+      pendingWrites.add(writeChain);
+      writeChain.finally(() => pendingWrites.delete(writeChain));
+      return p;
+    }
+
+    let ready = Promise.resolve();
+    const ctx = {
+      storage: {
+        async get(keyOrKeys) {
+          await ensureLoaded();
+          if (Array.isArray(keyOrKeys)) {
+            const out = new Map();
+            for (const k of keyOrKeys) {
+              if (store.has(k)) out.set(k, structuredClone(store.get(k)));
+            }
+            return out;
+          }
+          return store.has(keyOrKeys) ? structuredClone(store.get(keyOrKeys)) : undefined;
+        },
+        async put(k, v) {
+          await ensureLoaded();
+          if (typeof k === 'object' && k !== null) {
+            for (const [a, b] of Object.entries(k)) store.set(a, structuredClone(b));
+          } else {
+            store.set(k, structuredClone(v));
+          }
+          return persistStore();
+        },
+        async deleteAll() {
+          await ensureLoaded();
+          store.clear();
+          const p = writeChain.then(() => docRef.delete());
+          writeChain = p.catch(() => {});
+          pendingWrites.add(writeChain);
+          writeChain.finally(() => pendingWrites.delete(writeChain));
+          return p;
+        },
+        async setAlarm(at) {
+          if (alarmTimer) nativeClearTimeout(alarmTimer);
+          const delay = Math.max(0, Number(at) - Date.now());
+          alarmTimer = nativeSetTimeout(() => {
+            alarmTimer = null;
+            if (instance && instance.alarm) {
+              Promise.resolve(instance.alarm()).catch(err => {
+                console.error(`alarm error (${prefix}:${name}):`, err?.message || err);
+              });
+            }
+          }, delay);
+          if (alarmTimer.unref) alarmTimer.unref();
+        },
+      },
+      blockConcurrencyWhile(fn) {
+        const p = ready.then(fn);
+        ready = p.catch(err => {
+          console.error(`DO init error (${prefix}:${name}):`, err?.message || err);
+        });
+        return p;
+      },
+      waitUntil(promise) {
+        const p = Promise.resolve(promise).catch(() => {});
+        pendingWrites.add(p);
+        p.finally(() => pendingWrites.delete(p));
+      },
+      acceptWebSocket(ws, tags = []) {
+        ws.tags = tags;
+        ws._managed = true;
+        ws._room = instance;
+        ws._onDrop = sock => {
+          const i = sockets.indexOf(sock);
+          if (i >= 0) sockets.splice(i, 1);
+        };
+        sockets.push(ws);
+      },
+      getWebSockets() {
+        return sockets.slice();
+      },
+      getTags(ws) {
+        return ws.tags || [];
+      },
+    };
+
+    instance = new DOClass(ctx, getEnv());
+    entry = {
+      instance,
+      async fetch(input, init) {
+        await ready;
+        const req = input instanceof Request ? input : new Request(input, init);
+        return instance.fetch(req);
+      },
+      stop() {
+        if (alarmTimer) nativeClearTimeout(alarmTimer);
+        for (const ws of sockets.slice()) ws.close(1001, 'shutdown');
+      },
+    };
+    instances.set(name, entry);
+    return entry;
+  }
+
+  return {
+    idFromName: name => String(name),
+    get: id => ({
+      fetch: (input, init) => getOrCreate(String(id)).fetch(input, init),
+    }),
+    async flush() {
+      await Promise.all([...pendingWrites]);
+    },
+    stopAll() {
+      for (const entry of instances.values()) entry.stop();
+    },
+  };
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.wasm': 'application/wasm',
+  '.bin': 'application/octet-stream',
+};
+
+const CACHEABLE_PREFIX = /^\/(js|css|fonts|icons|sounds)\//;
+
+function resolveStaticFile(distDir, pathname) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch (e) {
+    return null;
+  }
+  const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
+  const clean = normalize(rel).replace(/^(\.\.(\/|\\|$))+/, '');
+  const candidates = [join(distDir, clean)];
+  if (!extname(clean)) candidates.push(join(distDir, `${clean}.html`));
+  if (clean.endsWith('/')) candidates.push(join(distDir, clean, 'index.html'));
+
+  const root = resolve(distDir);
+  for (const cand of candidates) {
+    const abs = resolve(cand);
+    if (!abs.startsWith(root + '/') && abs !== root) continue;
+    try {
+      const st = statSync(abs);
+      if (st.isFile()) return { path: abs, size: st.size };
+    } catch (e) {
+      /* try next */
+    }
+  }
+  return null;
+}
+
+const API_EXACT = new Set([
+  '/rooms',
+  '/health',
+  '/bots',
+  '/player/get',
+  '/player/set',
+  '/player/stats',
+  '/stats',
+  '/leaderboard',
+  '/d1',
+  '/audit',
+]);
+
+function isApiPath(pathname) {
+  return API_EXACT.has(pathname) || pathname === '/solo' || /^\/room\/[A-Z0-9]{3,8}$/.test(pathname);
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+function buildUrl(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = req.headers.host || 'localhost';
+  return `${proto}://${host}${req.url || '/'}`;
+}
+
+export async function createPokerServer({
+  firestore = null,
+  projectId = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT,
+  databaseId = process.env.FIRESTORE_DATABASE_ID || 'verve-poker-db',
+  distDir = fileURLToPath(new URL('../dist', import.meta.url)),
+  localDev = process.env.LOCAL_DEV === '1',
+  enableCron = true,
+} = {}) {
+  const db = await createFirestoreD1({ firestore, projectId, databaseId });
+  const env = { DB: db, LOCAL_DEV: localDev ? '1' : '0' };
+  const roomNS = createDONamespace(Room, 'room', db.firestore, () => env);
+  const lobbyNS = createDONamespace(Lobby, 'lobby', db.firestore, () => env);
+  env.ROOM = roomNS;
+  env.LOBBY = lobbyNS;
+
+  const runDayTick = () => {
+    let task = Promise.resolve();
+    const ctx = {
+      waitUntil(p) {
+        task = Promise.resolve(p).catch(err => {
+          console.error('dayTick error:', err?.message || err);
+        });
+      },
+    };
+    return Promise.resolve(worker.scheduled({ scheduledTime: Date.now() }, env, ctx)).then(() => task);
+  };
+
+  let cronTimer = null;
+  if (enableCron) {
+    await runDayTick();
+    cronTimer = nativeSetInterval(() => {
+      runDayTick();
+    }, 60_000);
+    if (cronTimer.unref) cronTimer.unref();
+  }
+
+  const wss = new WebSocketServer({ noServer: true });
+
+  const server = http.createServer(async (nodeReq, nodeRes) => {
+    const urlStr = buildUrl(nodeReq);
+    let url;
+    try {
+      url = new URL(urlStr);
+    } catch (e) {
+      nodeRes.writeHead(400);
+      nodeRes.end('bad request');
+      return;
+    }
+
+    if (isApiPath(url.pathname)) {
+      try {
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(nodeReq.headers)) {
+          if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
+        }
+        const hasBody = nodeReq.method !== 'GET' && nodeReq.method !== 'HEAD';
+        const body = hasBody ? await readBody(nodeReq) : undefined;
+        const webReq = new Request(urlStr, { method: nodeReq.method, headers, body });
+        const webRes = await worker.fetch(webReq, env);
+        const resHeaders = {};
+        webRes.headers.forEach((v, k) => {
+          resHeaders[k] = v;
+        });
+        nodeRes.writeHead(webRes.status, resHeaders);
+        if (nodeReq.method === 'HEAD' || webRes.body == null) {
+          nodeRes.end();
+        } else {
+          const buf = Buffer.from(await webRes.arrayBuffer());
+          nodeRes.end(buf);
+        }
+      } catch (err) {
+        console.error('request error:', err?.message || err);
+        if (!nodeRes.headersSent) {
+          nodeRes.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+        }
+        nodeRes.end('internal error');
+      }
+      return;
+    }
+
+    if (nodeReq.method !== 'GET' && nodeReq.method !== 'HEAD') {
+      nodeRes.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' });
+      nodeRes.end('method not allowed');
+      return;
+    }
+
+    const file = resolveStaticFile(distDir, url.pathname);
+    if (!file) {
+      nodeRes.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      nodeRes.end('not found');
+      return;
+    }
+
+    const ext = extname(file.path).toLowerCase();
+    const contentType = MIME[ext] || 'application/octet-stream';
+    const cacheControl = CACHEABLE_PREFIX.test(url.pathname)
+      ? 'public, max-age=600, stale-while-revalidate=2592000'
+      : 'no-cache';
+
+    nodeRes.writeHead(200, {
+      'content-type': contentType,
+      'content-length': file.size,
+      'cache-control': cacheControl,
+    });
+    if (nodeReq.method === 'HEAD') {
+      nodeRes.end();
+      return;
+    }
+    createReadStream(file.path).pipe(nodeRes);
+  });
+
+  server.on('upgrade', async (nodeReq, socket, head) => {
+    const urlStr = buildUrl(nodeReq);
+    try {
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(nodeReq.headers)) {
+        if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
+      }
+      const webReq = new Request(urlStr, { method: 'GET', headers });
+      const webRes = await worker.fetch(webReq, env);
+      if (webRes.status === 101 && webRes.webSocket) {
+        wss.handleUpgrade(nodeReq, socket, head, realWs => {
+          webRes.webSocket._attach(realWs);
+        });
+      } else {
+        const text = await webRes.text().catch(() => 'upgrade rejected');
+        socket.write(
+          `HTTP/1.1 ${webRes.status} Error\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(text)}\r\nConnection: close\r\n\r\n${text}`,
+        );
+        socket.destroy();
+      }
+    } catch (err) {
+      console.error('upgrade error:', err?.message || err);
+      socket.destroy();
+    }
+  });
+
+  return {
+    server,
+    db,
+    env,
+    runDayTick,
+    async shutdown() {
+      if (cronTimer) nativeClearInterval(cronTimer);
+      roomNS.stopAll();
+      lobbyNS.stopAll();
+      await Promise.all([db.flush(), roomNS.flush(), lobbyNS.flush()]);
+      await new Promise(res => server.close(() => res()));
+      db.close();
+    },
+  };
+}
+
+// Direct CLI entrypoint for Cloud Run (`npm start` / `node server/cloudrun.js`)
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const port = Number(process.env.PORT || 8080);
+  const app = await createPokerServer();
+  app.server.listen(port, '0.0.0.0', () => {
+    console.log(`Verve Poker server listening on http://0.0.0.0:${port}`);
+  });
+  const onSignal = async () => {
+    await app.shutdown();
+    process.exit(0);
+  };
+  process.on('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
+}
