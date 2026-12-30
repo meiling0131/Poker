@@ -5,7 +5,6 @@
 // collections after every mutating run() or batch().
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
-import { Firestore } from '@google-cloud/firestore';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 const MAX_BATCH_OPS = 450;
@@ -49,12 +48,14 @@ export async function createFirestoreD1({
   databaseId = process.env.FIRESTORE_DATABASE_ID || 'verve-poker-db',
   migrationsDir = MIGRATIONS_DIR,
 } = {}) {
-  const fsClient =
-    firestore ||
-    new Firestore({
+  let fsClient = firestore;
+  if (!fsClient) {
+    const { Firestore } = await import('@google-cloud/firestore');
+    fsClient = new Firestore({
       ...(projectId ? { projectId } : {}),
       databaseId,
     });
+  }
 
   const sql = new DatabaseSync(':memory:');
   const files = readdirSync(migrationsDir)

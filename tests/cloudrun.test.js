@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { createPokerServer } from '../server/cloudrun.js';
 
-function createMemoryFirestore() {
+function createMemoryFirestore({ delayGetMs = 0 } = {}) {
   const cols = new Map();
   const colMap = name => {
     if (!cols.has(name)) cols.set(name, new Map());
@@ -16,6 +16,7 @@ function createMemoryFirestore() {
       const m = colMap(name);
       return {
         async get() {
+          if (delayGetMs > 0) await new Promise(r => setTimeout(r, delayGetMs));
           const docs = [];
           for (const [id, data] of m.entries()) {
             docs.push({ id, exists: true, data: () => structuredClone(data) });
@@ -117,14 +118,28 @@ test('Cloud Run server serves static files, HTTP APIs, WebSocket rooms, and pers
     const port1 = app1.server.address().port;
     const base1 = `http://127.0.0.1:${port1}`;
 
-    // 1. Health + static site routes (/ and /game)
+    // 1. Health + static site routes (/ and /game) with Brotli, ETag 304, and immutable ?v= caching
     const health = await fetch(`${base1}/health`);
     assert.equal(health.status, 200);
     assert.equal(await health.text(), 'ok');
 
-    const landing = await fetch(`${base1}/`);
+    const landing = await fetch(`${base1}/`, { headers: { 'accept-encoding': 'br, gzip' } });
     assert.equal(landing.status, 200);
+    assert.equal(landing.headers.get('content-encoding'), 'br');
+    assert.match(landing.headers.get('vary') || '', /Accept-Encoding/i);
+    const etag = landing.headers.get('etag');
+    assert.ok(etag, 'landing page returns an ETag');
     assert.match(await landing.text(), /Verve|Poker|德州/);
+
+    const notModified = await fetch(`${base1}/`, { headers: { 'if-none-match': etag } });
+    assert.equal(notModified.status, 304);
+
+    const stampedJs = await fetch(`${base1}/js/config.js?v=test123`, {
+      headers: { 'accept-encoding': 'gzip' },
+    });
+    assert.equal(stampedJs.status, 200);
+    assert.equal(stampedJs.headers.get('content-encoding'), 'gzip');
+    assert.equal(stampedJs.headers.get('cache-control'), 'public, max-age=31536000, immutable');
 
     const game = await fetch(`${base1}/game`);
     assert.equal(game.status, 200);
@@ -192,5 +207,21 @@ test('Cloud Run server serves static files, HTTP APIs, WebSocket rooms, and pers
   } finally {
     await app1.shutdown().catch(() => {});
     if (app2) await app2.shutdown().catch(() => {});
+  }
+});
+
+test('Static landing page and /health respond immediately without waiting for slow Firestore hydration', async () => {
+  const slowFs = createMemoryFirestore({ delayGetMs: 400 });
+  const t0 = performance.now();
+  const app = await createPokerServer({ firestore: slowFs, enableCron: false, eagerInit: false });
+  await new Promise(res => app.server.listen(0, '127.0.0.1', res));
+  try {
+    const port = app.server.address().port;
+    const res = await fetch(`http://127.0.0.1:${port}/`);
+    const elapsed = performance.now() - t0;
+    assert.equal(res.status, 200);
+    assert.ok(elapsed < 250, `expected landing page before 400ms DB hydration, got ${Math.round(elapsed)}ms`);
+  } finally {
+    await app.shutdown().catch(() => {});
   }
 });

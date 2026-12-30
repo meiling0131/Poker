@@ -1,10 +1,17 @@
 // Cloud Run Node.js server hosting Verve Poker (static site + HTTP API + WebSockets + Firestore).
 // Bridges Cloudflare Worker/Durable Object interfaces (server/worker.js, server/room.js, server/lobby.js)
 // onto a single-instance Cloud Run Node.js process backed by Firestore Enterprise.
+//
+// Performance design for Cloud Run Starter Tier (min-instances=0, --no-cpu-boost):
+// - Non-blocking startup: HTTP server listens immediately and serves static assets (/, /game, /js/*, /css/*)
+//   and /health without waiting for @google-cloud/firestore import, Firestore hydration, or dayTick().
+// - In-memory static cache with Brotli (br) & Gzip compression, ETag / 304, and immutable caching for ?v= assets.
 import http from 'node:http';
-import { createReadStream, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { createFirestoreD1 } from './firestore-db.js';
 
@@ -157,8 +164,12 @@ globalThis.WebSocketPair = class CloudRunWebSocketPair {
   }
 };
 
-// Dynamic import after Response 101 & WebSocketPair shims are installed.
-const { default: worker, Room, Lobby } = await import('./worker.js');
+// Lazy worker module import so cold-start HTTP server boot doesn't wait for game engine + worker modules.
+let workerModulePromise = null;
+function loadWorkerModule() {
+  if (!workerModulePromise) workerModulePromise = import('./worker.js');
+  return workerModulePromise;
+}
 
 const DO_COLLECTION = 'do_storage';
 const safeDoId = key => encodeURIComponent(String(key));
@@ -342,7 +353,10 @@ const MIME = {
   '.bin': 'application/octet-stream',
 };
 
+const COMPRESSIBLE_EXT = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg', '.wasm']);
 const CACHEABLE_PREFIX = /^\/(js|css|fonts|icons|sounds)\//;
+const MAX_MEM_CACHE_BYTES = 2 * 1024 * 1024;
+const BROTLI_OPTS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } };
 
 function resolveStaticFile(distDir, pathname) {
   let decoded;
@@ -363,7 +377,7 @@ function resolveStaticFile(distDir, pathname) {
     if (!abs.startsWith(root + '/') && abs !== root) continue;
     try {
       const st = statSync(abs);
-      if (st.isFile()) return { path: abs, size: st.size };
+      if (st.isFile()) return { path: abs, size: st.size, mtimeMs: st.mtimeMs };
     } catch (e) {
       /* try next */
     }
@@ -371,9 +385,24 @@ function resolveStaticFile(distDir, pathname) {
   return null;
 }
 
+function chooseEncoding(acceptHeader) {
+  const acc = String(acceptHeader || '');
+  if (/\bbr\b/i.test(acc)) return 'br';
+  if (/\bgzip\b/i.test(acc)) return 'gzip';
+  return 'identity';
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (!ifNoneMatch) return false;
+  const clean = s => s.trim().replace(/^W\//, '');
+  const target = clean(etag);
+  return String(ifNoneMatch)
+    .split(',')
+    .some(part => part.trim() === '*' || clean(part) === target);
+}
+
 const API_EXACT = new Set([
   '/rooms',
-  '/health',
   '/bots',
   '/player/get',
   '/player/set',
@@ -407,33 +436,110 @@ export async function createPokerServer({
   distDir = fileURLToPath(new URL('../dist', import.meta.url)),
   localDev = process.env.LOCAL_DEV === '1',
   enableCron = true,
+  eagerInit = false,
 } = {}) {
-  const db = await createFirestoreD1({ firestore, projectId, databaseId });
-  const env = { DB: db, LOCAL_DEV: localDev ? '1' : '0' };
-  const roomNS = createDONamespace(Room, 'room', db.firestore, () => env);
-  const lobbyNS = createDONamespace(Lobby, 'lobby', db.firestore, () => env);
-  env.ROOM = roomNS;
-  env.LOBBY = lobbyNS;
-
-  const runDayTick = () => {
-    let task = Promise.resolve();
-    const ctx = {
-      waitUntil(p) {
-        task = Promise.resolve(p).catch(err => {
-          console.error('dayTick error:', err?.message || err);
-        });
-      },
-    };
-    return Promise.resolve(worker.scheduled({ scheduledTime: Date.now() }, env, ctx)).then(() => task);
-  };
-
   let cronTimer = null;
-  if (enableCron) {
-    await runDayTick();
-    cronTimer = nativeSetInterval(() => {
+  let closed = false;
+  let backendState = null;
+
+  const backendReady = (async () => {
+    const [{ default: worker, Room, Lobby }, db] = await Promise.all([
+      loadWorkerModule(),
+      createFirestoreD1({ firestore, projectId, databaseId }),
+    ]);
+    const env = { DB: db, LOCAL_DEV: localDev ? '1' : '0' };
+    const roomNS = createDONamespace(Room, 'room', db.firestore, () => env);
+    const lobbyNS = createDONamespace(Lobby, 'lobby', db.firestore, () => env);
+    env.ROOM = roomNS;
+    env.LOBBY = lobbyNS;
+
+    const runDayTick = () => {
+      let task = Promise.resolve();
+      const ctx = {
+        waitUntil(p) {
+          task = Promise.resolve(p).catch(err => {
+            console.error('dayTick error:', err?.message || err);
+          });
+        },
+      };
+      return Promise.resolve(worker.scheduled({ scheduledTime: Date.now() }, env, ctx)).then(() => task);
+    };
+
+    backendState = { worker, db, env, roomNS, lobbyNS, runDayTick };
+
+    if (enableCron && !closed) {
+      // Run initial dayTick in background so first API/WS requests aren't stalled behind it.
       runDayTick();
-    }, 60_000);
-    if (cronTimer.unref) cronTimer.unref();
+      cronTimer = nativeSetInterval(() => {
+        runDayTick();
+      }, 60_000);
+      if (cronTimer.unref) cronTimer.unref();
+    }
+    return backendState;
+  })();
+
+  // Prevent unhandled rejection if backend init fails before an API route awaits it.
+  backendReady.catch(err => {
+    console.error('backend init error:', err?.message || err);
+  });
+
+  if (eagerInit) await backendReady;
+
+  const staticCache = new Map();
+  function getStaticEntry(filePath, size, mtimeMs) {
+    const cached = staticCache.get(filePath);
+    if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached;
+    const ext = extname(filePath).toLowerCase();
+    const contentType = MIME[ext] || 'application/octet-stream';
+    const compressible = COMPRESSIBLE_EXT.has(ext) && size >= 512;
+    if (size > MAX_MEM_CACHE_BYTES) {
+      const entry = {
+        streamed: true,
+        path: filePath,
+        size,
+        mtimeMs,
+        contentType,
+        compressible: false,
+        etag: `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`,
+      };
+      staticCache.set(filePath, entry);
+      return entry;
+    }
+    const raw = readFileSync(filePath);
+    const hash = createHash('sha1').update(raw).digest('base64url').slice(0, 16);
+    const entry = {
+      streamed: false,
+      path: filePath,
+      size,
+      mtimeMs,
+      contentType,
+      compressible,
+      etag: `"${hash}"`,
+      raw,
+      br: null,
+      gz: null,
+    };
+    staticCache.set(filePath, entry);
+    return entry;
+  }
+
+  function encodedPayload(entry, encoding) {
+    if (!entry.compressible || encoding === 'identity') return { body: entry.raw, encoding: null };
+    if (encoding === 'br') {
+      if (entry.br === null) {
+        const comp = brotliCompressSync(entry.raw, BROTLI_OPTS);
+        entry.br = comp.length < entry.raw.length ? comp : false;
+      }
+      return entry.br ? { body: entry.br, encoding: 'br' } : { body: entry.raw, encoding: null };
+    }
+    if (encoding === 'gzip') {
+      if (entry.gz === null) {
+        const comp = gzipSync(entry.raw, { level: 6 });
+        entry.gz = comp.length < entry.raw.length ? comp : false;
+      }
+      return entry.gz ? { body: entry.gz, encoding: 'gzip' } : { body: entry.raw, encoding: null };
+    }
+    return { body: entry.raw, encoding: null };
   }
 
   const wss = new WebSocketServer({ noServer: true });
@@ -449,8 +555,16 @@ export async function createPokerServer({
       return;
     }
 
+    // Fast-path /health immediately without waiting for Firestore initialization.
+    if (url.pathname === '/health') {
+      nodeRes.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      nodeRes.end(nodeReq.method === 'HEAD' ? undefined : 'ok');
+      return;
+    }
+
     if (isApiPath(url.pathname)) {
       try {
+        const { worker, env } = await backendReady;
         const headers = new Headers();
         for (const [k, v] of Object.entries(nodeReq.headers)) {
           if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
@@ -463,11 +577,22 @@ export async function createPokerServer({
         webRes.headers.forEach((v, k) => {
           resHeaders[k] = v;
         });
-        nodeRes.writeHead(webRes.status, resHeaders);
         if (nodeReq.method === 'HEAD' || webRes.body == null) {
+          nodeRes.writeHead(webRes.status, resHeaders);
           nodeRes.end();
         } else {
-          const buf = Buffer.from(await webRes.arrayBuffer());
+          let buf = Buffer.from(await webRes.arrayBuffer());
+          const enc = chooseEncoding(nodeReq.headers['accept-encoding']);
+          if (buf.length >= 1024 && enc !== 'identity' && !resHeaders['content-encoding']) {
+            const comp = enc === 'br' ? brotliCompressSync(buf, BROTLI_OPTS) : gzipSync(buf, { level: 6 });
+            if (comp.length < buf.length) {
+              buf = comp;
+              resHeaders['content-encoding'] = enc;
+              resHeaders.vary = resHeaders.vary ? `${resHeaders.vary}, Accept-Encoding` : 'Accept-Encoding';
+            }
+          }
+          resHeaders['content-length'] = buf.length;
+          nodeRes.writeHead(webRes.status, resHeaders);
           nodeRes.end(buf);
         }
       } catch (err) {
@@ -493,27 +618,53 @@ export async function createPokerServer({
       return;
     }
 
-    const ext = extname(file.path).toLowerCase();
-    const contentType = MIME[ext] || 'application/octet-stream';
-    const cacheControl = CACHEABLE_PREFIX.test(url.pathname)
-      ? 'public, max-age=600, stale-while-revalidate=2592000'
-      : 'no-cache';
+    const entry = getStaticEntry(file.path, file.size, file.mtimeMs);
+    const isStamped = url.searchParams.has('v') && CACHEABLE_PREFIX.test(url.pathname);
+    const cacheControl = isStamped
+      ? 'public, max-age=31536000, immutable'
+      : CACHEABLE_PREFIX.test(url.pathname)
+        ? 'public, max-age=600, stale-while-revalidate=2592000'
+        : 'no-cache';
 
-    nodeRes.writeHead(200, {
-      'content-type': contentType,
-      'content-length': file.size,
+    const headers = {
+      'content-type': entry.contentType,
       'cache-control': cacheControl,
-    });
+      etag: entry.etag,
+    };
+    if (entry.compressible) headers.vary = 'Accept-Encoding';
+
+    if (etagMatches(nodeReq.headers['if-none-match'], entry.etag)) {
+      nodeRes.writeHead(304, headers);
+      nodeRes.end();
+      return;
+    }
+
+    if (entry.streamed) {
+      headers['content-length'] = entry.size;
+      nodeRes.writeHead(200, headers);
+      if (nodeReq.method === 'HEAD') {
+        nodeRes.end();
+        return;
+      }
+      createReadStream(entry.path).pipe(nodeRes);
+      return;
+    }
+
+    const { body, encoding } = encodedPayload(entry, chooseEncoding(nodeReq.headers['accept-encoding']));
+    if (encoding) headers['content-encoding'] = encoding;
+    headers['content-length'] = body.length;
+    nodeRes.writeHead(200, headers);
     if (nodeReq.method === 'HEAD') {
       nodeRes.end();
       return;
     }
-    createReadStream(file.path).pipe(nodeRes);
+    nodeRes.end(body);
   });
 
   server.on('upgrade', async (nodeReq, socket, head) => {
     const urlStr = buildUrl(nodeReq);
     try {
+      const { worker, env } = await backendReady;
       const headers = new Headers();
       for (const [k, v] of Object.entries(nodeReq.headers)) {
         if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
@@ -539,16 +690,28 @@ export async function createPokerServer({
 
   return {
     server,
-    db,
-    env,
-    runDayTick,
+    ready: backendReady,
+    get db() {
+      return backendState?.db || null;
+    },
+    get env() {
+      return backendState?.env || null;
+    },
+    async runDayTick() {
+      const b = await backendReady;
+      return b.runDayTick();
+    },
     async shutdown() {
+      closed = true;
       if (cronTimer) nativeClearInterval(cronTimer);
-      roomNS.stopAll();
-      lobbyNS.stopAll();
-      await Promise.all([db.flush(), roomNS.flush(), lobbyNS.flush()]);
       await new Promise(res => server.close(() => res()));
-      db.close();
+      const b = await backendReady.catch(() => null);
+      if (b) {
+        b.roomNS.stopAll();
+        b.lobbyNS.stopAll();
+        await Promise.all([b.db.flush(), b.roomNS.flush(), b.lobbyNS.flush()]);
+        b.db.close();
+      }
     },
   };
 }
@@ -557,7 +720,7 @@ export async function createPokerServer({
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const port = Number(process.env.PORT || 8080);
-  const app = await createPokerServer();
+  const app = await createPokerServer({ eagerInit: false });
   app.server.listen(port, '0.0.0.0', () => {
     console.log(`Verve Poker server listening on http://0.0.0.0:${port}`);
   });
